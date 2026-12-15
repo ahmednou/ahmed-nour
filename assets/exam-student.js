@@ -1,5 +1,9 @@
 import { EXAM_CONFIG } from './exam-config.js';
-import { normalizeEgyptPhone, validateSubmissionReadiness } from './exam-core.js';
+import {
+  normalizeEgyptPhone,
+  validateStudentPin,
+  validateSubmissionReadiness
+} from './exam-core.js';
 import { renderQuestionCanvas } from './exam-canvas.js';
 import { openCameraCropModal } from './exam-camera.js';
 
@@ -7,6 +11,7 @@ const params = new URLSearchParams(window.location.search);
 const examId = params.get('exam')?.trim() || '';
 
 const state = {
+  authMode: 'register',
   attempt: null,
   student: null,
   exam: null,
@@ -342,6 +347,26 @@ async function submitExam(isCutoff = false) {
     : 'تم استلام إجاباتك وصور الخطوات بنجاح — ستظهر النتيجة بعد مراجعة وتأكيد المعلم.';
 }
 
+function setAuthMode(mode) {
+  state.authMode = mode === 'login' ? 'login' : 'register';
+  document.querySelectorAll('[data-auth-mode]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.authMode === state.authMode);
+  });
+  el('pane-register').classList.toggle('hidden', state.authMode !== 'register');
+  el('pane-login').classList.toggle('hidden', state.authMode !== 'login');
+  el('login-error').textContent = '';
+}
+
+document.querySelectorAll('[data-auth-mode]').forEach((btn) => {
+  btn.onclick = () => setAuthMode(btn.dataset.authMode);
+});
+
+const savedPhone = localStorage.getItem('exam_student_phone');
+if (savedPhone) {
+  el('inp-login-phone').value = savedPhone;
+  setAuthMode('login');
+}
+
 async function startExamFlow() {
   el('login-error').textContent = '';
   if (!examId) {
@@ -349,21 +374,48 @@ async function startExamFlow() {
     return;
   }
 
-  const fullName = el('inp-name').value.trim();
-  const phone = normalizeEgyptPhone(el('inp-phone').value);
-  const guardian = normalizeEgyptPhone(el('inp-guardian').value);
-  if (fullName.length < 3 || !phone || !guardian) {
-    el('login-error').textContent = 'اكتب اسمك ثلاثياً ورقم هاتفك ورقم هاتف ولي الأمر بشكل صحيح.';
-    return;
-  }
+  let payload;
+  if (state.authMode === 'register') {
+    const fullName = el('inp-name').value.trim();
+    const phone = normalizeEgyptPhone(el('inp-phone').value);
+    const guardian = normalizeEgyptPhone(el('inp-guardian').value);
+    const pinCheck = validateStudentPin(el('inp-reg-pin').value, el('inp-reg-pin2').value);
 
-  try {
-    const res = await callEdge('student-auth-start', {
+    if (fullName.length < 3 || !phone || !guardian) {
+      el('login-error').textContent = 'اكتب اسمك ثلاثياً ورقم هاتفك ورقم هاتف ولي الأمر بشكل صحيح.';
+      return;
+    }
+    if (!pinCheck.ok) {
+      el('login-error').textContent = pinCheck.error;
+      return;
+    }
+    payload = {
+      mode: 'register',
       exam_id: examId,
       full_name: fullName,
       student_phone: phone,
-      guardian_phone: guardian
-    });
+      guardian_phone: guardian,
+      pin_code: pinCheck.pin,
+      pin_confirm: pinCheck.pin
+    };
+  } else {
+    const phone = normalizeEgyptPhone(el('inp-login-phone').value);
+    const pinCheck = validateStudentPin(el('inp-login-pin').value);
+    if (!phone || !pinCheck.ok) {
+      el('login-error').textContent = 'اكتب رقم هاتفك المصري والكود السري (4–6 أرقام).';
+      return;
+    }
+    payload = {
+      mode: 'login',
+      exam_id: examId,
+      student_phone: phone,
+      pin_code: pinCheck.pin
+    };
+  }
+
+  try {
+    const res = await callEdge('student-auth-start', payload);
+    localStorage.setItem('exam_student_phone', res.student.student_phone);
 
     state.student = res.student;
     state.exam = res.exam;

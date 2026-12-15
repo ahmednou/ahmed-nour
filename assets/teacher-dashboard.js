@@ -153,6 +153,7 @@ function renderStudents() {
       <td><strong>${escapeHtml(s.full_name)}</strong></td>
       <td class="math-ltr">${escapeHtml(s.student_phone)}</td>
       <td class="math-ltr">${escapeHtml(s.guardian_phone)}</td>
+      <td class="math-ltr"><code>${escapeHtml(s.pin_code)}</code></td>
     `;
     tbody.appendChild(tr);
   }

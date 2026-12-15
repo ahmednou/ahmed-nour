@@ -3,6 +3,7 @@ import { corsHeaders, jsonResponse } from '../_shared/cors.ts';
 import { getAdminClient } from '../_shared/supabase.ts';
 import {
   normalizeEgyptPhone,
+  validateStudentPin,
   computeEffectiveDeadline,
   isWithinAvailabilityWindow
 } from '../_shared/exam-core.ts';
@@ -12,16 +13,28 @@ serve(async (req) => {
   if (req.method !== 'POST') return jsonResponse({ error: 'Method not allowed' }, 405);
 
   try {
-    const { exam_id, full_name, student_phone, guardian_phone } = await req.json();
-    const cleanName = String(full_name ?? '').trim();
-    const phone = normalizeEgyptPhone(student_phone);
-    const guardian = normalizeEgyptPhone(guardian_phone);
+    const body = await req.json();
+    const mode = body.mode === 'register' ? 'register' : 'login';
+    const exam_id = String(body.exam_id ?? '').trim();
+    const phone = normalizeEgyptPhone(body.student_phone);
 
-    if (!exam_id || cleanName.length < 3 || !phone || !guardian) {
-      return jsonResponse(
-        { error: 'اكتب اسمك ثلاثياً ورقم هاتفك ورقم هاتف ولي الأمر بشكل صحيح.' },
-        400
-      );
+    if (!exam_id || !phone) {
+      return jsonResponse({ error: 'اكتب رقم هاتف مصري صحيح.' }, 400);
+    }
+
+    const pinCheck =
+      mode === 'register'
+        ? validateStudentPin(body.pin_code, body.pin_confirm)
+        : validateStudentPin(body.pin_code);
+
+    if (!pinCheck.ok) {
+      return jsonResponse({ error: pinCheck.error }, 400);
+    }
+
+    const cleanName = String(body.full_name ?? '').trim();
+    const guardian = mode === 'register' ? normalizeEgyptPhone(body.guardian_phone) : null;
+    if (mode === 'register' && (cleanName.length < 3 || !guardian)) {
+      return jsonResponse({ error: 'اكتب اسمك ثلاثياً ورقم هاتف ولي الأمر بشكل صحيح.' }, 400);
     }
 
     const admin = getAdminClient();
@@ -35,21 +48,47 @@ serve(async (req) => {
       return jsonResponse({ error: 'هذا الامتحان غير متاح حالياً.' }, 404);
     }
 
-    const { data: student, error: stuErr } = await admin
-      .from('students')
-      .upsert(
-        {
+    let student = null;
+
+    if (mode === 'register') {
+      const { data: existing } = await admin
+        .from('students')
+        .select('id')
+        .eq('student_phone', phone)
+        .maybeSingle();
+
+      if (existing) {
+        return jsonResponse(
+          { error: 'هذا الرقم مسجّل من قبل — اختر (طالب مسجّل من قبل) وادخل برقم هاتفك والكود السري.' },
+          409
+        );
+      }
+
+      const { data: inserted, error: stuErr } = await admin
+        .from('students')
+        .insert({
           full_name: cleanName,
           student_phone: phone,
           guardian_phone: guardian,
-          pin_code: '0000'
-        },
-        { onConflict: 'student_phone' }
-      )
-      .select('id, full_name, student_phone, guardian_phone')
-      .single();
+          pin_code: pinCheck.pin
+        })
+        .select('id, full_name, student_phone, guardian_phone')
+        .single();
 
-    if (stuErr) throw stuErr;
+      if (stuErr) throw stuErr;
+      student = inserted;
+    } else {
+      const { data: found } = await admin
+        .from('students')
+        .select('id, full_name, student_phone, guardian_phone, pin_code')
+        .eq('student_phone', phone)
+        .maybeSingle();
+
+      if (!found || found.pin_code !== pinCheck.pin) {
+        return jsonResponse({ error: 'رقم الهاتف أو الكود السري (PIN) غير صحيح.' }, 401);
+      }
+      student = found;
+    }
 
     const nowIso = new Date().toISOString();
     let { data: attempt } = await admin

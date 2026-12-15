@@ -8,7 +8,8 @@ import {
   validateSubmissionReadiness,
   formatDurationAr,
   escapeHtml,
-  parseGeminiJson
+  parseGeminiJson,
+  validateStudentPin
 } from '../assets/exam-core.js';
 
 test('normalizeEgyptPhone handles Arabic digits, spaces, +20, 0020, and rejects invalid', () => {
@@ -102,4 +103,13 @@ test('parseGeminiJson parses plain JSON, fenced JSON, and handles malformed outp
     results: [{ question_id: 'q2', score: 4 }]
   });
   assert.deepEqual(parseGeminiJson('not valid json'), { results: [] });
+});
+
+test('validateStudentPin converts Arabic digits, checks 4-6 digits, and checks confirmation', () => {
+  assert.deepEqual(validateStudentPin('١٢٣٤', '1234'), { ok: true, pin: '1234', error: '' });
+  assert.equal(validateStudentPin('123', '123').ok, false);
+  assert.equal(validateStudentPin('1234567', '1234567').ok, false);
+  assert.equal(validateStudentPin('12ab', '12ab').ok, false);
+  assert.equal(validateStudentPin('1234', '5678').ok, false);
+  assert.deepEqual(validateStudentPin('567890'), { ok: true, pin: '567890', error: '' });
 });

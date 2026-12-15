@@ -99,3 +99,17 @@ export function parseGeminiJson(rawText) {
     return { results: [] };
   }
 }
+
+export function validateStudentPin(pin, confirmPin) {
+  const normalized = toAsciiDigits(pin).trim();
+  if (!/^\d{4,6}$/.test(normalized)) {
+    return { ok: false, pin: '', error: 'الكود السري يجب أن يكون من ٤ إلى ٦ أرقام.' };
+  }
+  if (confirmPin !== undefined) {
+    const normalizedConfirm = toAsciiDigits(confirmPin).trim();
+    if (normalized !== normalizedConfirm) {
+      return { ok: false, pin: '', error: 'تأكيد الكود السري غير متطابق.' };
+    }
+  }
+  return { ok: true, pin: normalized, error: '' };
+}
