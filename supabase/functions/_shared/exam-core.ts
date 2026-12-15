@@ -62,3 +62,16 @@ export function buildGeminiGradingPrompt(batchItems: unknown[]): string {
     JSON.stringify(batchItems)
   ].join('\n');
 }
+
+export function parseGeminiJson(rawText: unknown): { results: Array<Record<string, unknown>> } {
+  const cleaned = String(rawText ?? '')
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/, '');
+  try {
+    const parsed = JSON.parse(cleaned);
+    return parsed && Array.isArray(parsed.results) ? parsed : { results: [] };
+  } catch {
+    return { results: [] };
+  }
+}

@@ -77,3 +77,25 @@ export function buildGeminiGradingPrompt(batchItems) {
     JSON.stringify(batchItems)
   ].join('\n');
 }
+
+export function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function parseGeminiJson(rawText) {
+  const cleaned = String(rawText ?? '')
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/, '');
+  try {
+    const parsed = JSON.parse(cleaned);
+    return parsed && Array.isArray(parsed.results) ? parsed : { results: [] };
+  } catch {
+    return { results: [] };
+  }
+}

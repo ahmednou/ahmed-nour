@@ -1,14 +1,10 @@
-import { EXAM_CONFIG, DEMO_DATA } from './exam-config.js';
-import {
-  normalizeEgyptPhone,
-  validateSubmissionReadiness,
-  formatDurationAr
-} from './exam-core.js';
+import { EXAM_CONFIG } from './exam-config.js';
+import { normalizeEgyptPhone, validateSubmissionReadiness } from './exam-core.js';
 import { renderQuestionCanvas } from './exam-canvas.js';
 import { openCameraCropModal } from './exam-camera.js';
 
 const params = new URLSearchParams(window.location.search);
-const examId = params.get('exam') || DEMO_DATA.exam.id;
+const examId = params.get('exam')?.trim() || '';
 
 const state = {
   attempt: null,
@@ -30,10 +26,6 @@ const state = {
 };
 
 const el = (id) => document.getElementById(id);
-
-if (EXAM_CONFIG.DEMO_MODE) {
-  el('demo-banner').classList.remove('hidden');
-}
 
 async function callEdge(fnName, payload) {
   const res = await fetch(`${EXAM_CONFIG.SUPABASE_URL}/functions/v1/${fnName}`, {
@@ -77,11 +69,6 @@ function openQuestionAt(index) {
   syncProgress();
 }
 
-function isQuestionComplete(q) {
-  const r = validateSubmissionReadiness([q], state.answers);
-  return r.ok;
-}
-
 async function renderCurrentQuestion() {
   const q = state.questions[state.currentIndex];
   const ans = state.answers[q.id];
@@ -95,7 +82,7 @@ async function renderCurrentQuestion() {
     b.type = 'button';
     b.className = 'q-step-btn';
     if (idx === state.currentIndex) b.classList.add('active');
-    else if (isQuestionComplete(item)) b.classList.add('done');
+    else if (validateSubmissionReadiness([item], state.answers).ok) b.classList.add('done');
     b.textContent = String(idx + 1);
     b.onclick = () => openQuestionAt(idx);
     el('q-stepper').appendChild(b);
@@ -178,7 +165,7 @@ async function renderCurrentQuestion() {
 }
 
 async function syncProgress() {
-  if (!state.attempt || EXAM_CONFIG.DEMO_MODE || state.submitting) return;
+  if (!state.attempt || state.submitting) return;
   flushActiveQuestionTime();
   const events = state.pendingEvents.splice(0, state.pendingEvents.length);
   const answersPayload = Object.entries(state.answers).map(([qid, a]) => ({
@@ -202,6 +189,8 @@ async function syncProgress() {
 function handleCameraCapture() {
   const q = state.questions[state.currentIndex];
   const ans = state.answers[q.id];
+  el('submit-error').textContent = '';
+
   openCameraCropModal({
     onFallbackStateChange: (isOpen) => {
       state.cameraFallbackOpen = isOpen;
@@ -214,11 +203,7 @@ function handleCameraCapture() {
       }
     },
     onCropped: async ({ blob, dataUrl, sizeKB }) => {
-      ans.local_preview_url = dataUrl;
-      ans.has_local_photo = true;
-      ans.photo_size_kb = sizeKB;
-
-      if (!EXAM_CONFIG.DEMO_MODE && blob) {
+      try {
         const up = await callEdge('student-sync', { action: 'upload_url', question_id: q.id });
         const putRes = await fetch(up.signedUrl, {
           method: 'PUT',
@@ -226,21 +211,24 @@ function handleCameraCapture() {
           body: blob
         });
         if (!putRes.ok) throw new Error('فشل رفع صورة الحل، حاول مرة أخرى.');
+        ans.local_preview_url = dataUrl;
+        ans.has_local_photo = true;
+        ans.photo_size_kb = sizeKB;
         ans.photo_path = up.path;
         await syncProgress();
-      } else {
-        ans.photo_path = `demo/${q.id}.jpg`;
+        renderCurrentQuestion();
+      } catch (err) {
+        el('submit-error').textContent = err.message || 'تعذر رفع صورة الحل.';
       }
-      renderCurrentQuestion();
     }
   });
 }
 
 function setupAntiCheatListeners() {
   const onLeave = (type) => {
-    if (!state.attempt || state.submitting) return;
-    if (state.cameraFallbackOpen) return;
-    if (!state.hiddenAtMs) state.hiddenAtMs = Date.now();
+    if (!state.attempt || state.submitting || state.cameraFallbackOpen) return;
+    if (state.hiddenAtMs) return;
+    state.hiddenAtMs = Date.now();
     const q = state.questions[state.currentIndex];
     state.cheatExitCount += 1;
 
@@ -334,9 +322,16 @@ async function submitExam(isCutoff = false) {
   el('btn-submit').disabled = true;
   el('btn-submit').textContent = 'جاري رفع وتصحيح الحل بالذكاء الاصطناعي...';
 
-  await syncProgress();
-  if (!EXAM_CONFIG.DEMO_MODE) {
+  try {
+    await syncProgress();
     await callEdge('student-submit-grade', {});
+  } catch (err) {
+    state.submitting = false;
+    el('btn-submit').disabled = false;
+    el('btn-submit').textContent = 'تسليم الامتحان وإنهاء المحاولة ✓';
+    el('submit-error').textContent = err.message || 'حدث خطأ أثناء التسليم — حاول مرة أخرى.';
+    if (!isCutoff) startCountdownTimer();
+    return;
   }
 
   el('screen-exam').classList.add('hidden');
@@ -349,41 +344,31 @@ async function submitExam(isCutoff = false) {
 
 async function startExamFlow() {
   el('login-error').textContent = '';
+  if (!examId) {
+    el('login-error').textContent = 'رابط الامتحان غير مكتمل. افتح الرابط المرسل من المعلم.';
+    return;
+  }
+
   const phone = normalizeEgyptPhone(el('inp-phone').value);
   const pin = el('inp-pin').value.trim();
-
   if (!phone || !pin) {
     el('login-error').textContent = 'اكتب رقم هاتف مصري صحيح والكود السري.';
     return;
   }
 
   try {
-    let res;
-    if (EXAM_CONFIG.DEMO_MODE) {
-      const stu = DEMO_DATA.students.find((s) => s.student_phone === phone && s.pin_code === pin);
-      if (!stu) throw new Error('بيانات الدخول غير مطابقة (جرب 01012345678 / 1234).');
-      res = {
-        server_now: new Date().toISOString(),
-        student: stu,
-        exam: DEMO_DATA.exam,
-        attempt: {
-          id: 'demo-attempt-1',
-          session_token: 'demo-token',
-          effective_deadline: new Date(Date.now() + DEMO_DATA.exam.duration_minutes * 60_000).toISOString(),
-          status: 'in_progress'
-        },
-        questions: DEMO_DATA.questions,
-        saved_answers: []
-      };
-    } else {
-      res = await callEdge('student-auth-start', { exam_id: examId, student_phone: phone, pin_code: pin });
-    }
+    const res = await callEdge('student-auth-start', {
+      exam_id: examId,
+      student_phone: phone,
+      pin_code: pin
+    });
 
     state.student = res.student;
     state.exam = res.exam;
     state.attempt = res.attempt;
     state.questions = res.questions;
     state.serverOffsetMs = Date.parse(res.server_now) - Date.now();
+    state.cheatExitCount = res.attempt.cheat_exit_count || 0;
 
     el('hdr-title').textContent = res.exam.title;
     el('hdr-student').textContent = `${res.student.full_name} — ${res.student.student_phone}`;

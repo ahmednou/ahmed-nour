@@ -6,7 +6,9 @@ import {
   isWithinAvailabilityWindow,
   partitionGradingBatches,
   validateSubmissionReadiness,
-  formatDurationAr
+  formatDurationAr,
+  escapeHtml,
+  parseGeminiJson
 } from '../assets/exam-core.js';
 
 test('normalizeEgyptPhone handles Arabic digits, spaces, +20, 0020, and rejects invalid', () => {
@@ -82,4 +84,22 @@ test('formatDurationAr formats seconds and minutes cleanly in Arabic', () => {
   assert.equal(formatDurationAr(0), '0 ث');
   assert.equal(formatDurationAr(45), '45 ث');
   assert.equal(formatDurationAr(195), '3 د 15 ث');
+});
+
+test('escapeHtml escapes HTML special characters safely', () => {
+  assert.equal(
+    escapeHtml(`<script>"alert('x' & 1)"</script>`),
+    '&lt;script&gt;&quot;alert(&#39;x&#39; &amp; 1)&quot;&lt;/script&gt;'
+  );
+  assert.equal(escapeHtml(null), '');
+});
+
+test('parseGeminiJson parses plain JSON, fenced JSON, and handles malformed output', () => {
+  assert.deepEqual(parseGeminiJson('{"results":[{"question_id":"q1","score":2}]}'), {
+    results: [{ question_id: 'q1', score: 2 }]
+  });
+  assert.deepEqual(parseGeminiJson('```json\n{"results":[{"question_id":"q2","score":4}]}\n```'), {
+    results: [{ question_id: 'q2', score: 4 }]
+  });
+  assert.deepEqual(parseGeminiJson('not valid json'), { results: [] });
 });

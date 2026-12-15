@@ -2,7 +2,11 @@ import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
 import { encodeBase64 } from 'https://deno.land/std@0.224.0/encoding/base64.ts';
 import { corsHeaders, jsonResponse } from '../_shared/cors.ts';
 import { getAdminClient } from '../_shared/supabase.ts';
-import { partitionGradingBatches, buildGeminiGradingPrompt } from '../_shared/exam-core.ts';
+import {
+  partitionGradingBatches,
+  buildGeminiGradingPrompt,
+  parseGeminiJson
+} from '../_shared/exam-core.ts';
 
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
@@ -86,7 +90,7 @@ serve(async (req) => {
     }
 
     const geminiKey = Deno.env.get('GEMINI_API_KEY');
-    const geminiModel = Deno.env.get('GEMINI_MODEL') || 'gemini-2.5-flash';
+    const geminiModel = Deno.env.get('GEMINI_MODEL') || 'gemini-4-hydrogen';
     const batches = partitionGradingBatches(itemsForAi, 3);
     const gradedById = new Map<string, Record<string, unknown>>();
 
@@ -116,8 +120,8 @@ serve(async (req) => {
 
         const payload = await resp.json();
         const rawText = payload?.candidates?.[0]?.content?.parts?.[0]?.text ?? '{"results":[]}';
-        const parsed = JSON.parse(rawText);
-        for (const r of parsed.results ?? []) {
+        const parsed = parseGeminiJson(rawText);
+        for (const r of parsed.results) {
           if (r.question_id) gradedById.set(r.question_id, r);
         }
       }

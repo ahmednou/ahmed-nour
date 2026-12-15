@@ -56,6 +56,8 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange }) {
   let dragStart = null;
 
   const cleanup = () => {
+    window.removeEventListener('pointermove', moveDrag);
+    window.removeEventListener('pointerup', endDrag);
     stream?.getTracks().forEach((t) => t.stop());
     modal.remove();
   };
@@ -211,15 +213,25 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange }) {
     input.accept = 'image/*';
     input.capture = 'environment';
     onFallbackStateChange?.(true);
+    input.oncancel = () => {
+      onFallbackStateChange?.(false);
+      cleanup();
+    };
     input.onchange = () => {
       onFallbackStateChange?.(false);
       const file = input.files?.[0];
       if (!file) return cleanup();
+      const objUrl = URL.createObjectURL(file);
       const img = new Image();
       img.onload = () => {
+        URL.revokeObjectURL(objUrl);
         enterCropMode(img.width, img.height, (ctx) => ctx.drawImage(img, 0, 0));
       };
-      img.src = URL.createObjectURL(file);
+      img.onerror = () => {
+        URL.revokeObjectURL(objUrl);
+        cleanup();
+      };
+      img.src = objUrl;
     };
     input.click();
   }
