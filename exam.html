@@ -29,11 +29,14 @@
         3. إذا وصلك اتصال هاتفي أثناء الحل لن يُغلق الامتحان، لكن <strong>العداد يستمر في العد</strong> ويُسجّل وقت الخروج.
       </div>
 
+      <label class="field-label" for="inp-name">اسم الطالب (ثلاثي)</label>
+      <input id="inp-name" class="exam-input" type="text" autocomplete="name" placeholder="مثال: يوسف محمد علي">
+
       <label class="field-label" for="inp-phone">رقم هاتف الطالب</label>
       <input id="inp-phone" class="exam-input math-ltr" type="tel" inputmode="tel" placeholder="01012345678">
 
-      <label class="field-label" for="inp-pin">الكود السري الخاص بك (PIN)</label>
-      <input id="inp-pin" class="exam-input math-ltr" type="password" inputmode="numeric" maxlength="6" placeholder="••••">
+      <label class="field-label" for="inp-guardian">رقم هاتف ولي الأمر (الأب أو الأم)</label>
+      <input id="inp-guardian" class="exam-input math-ltr" type="tel" inputmode="tel" placeholder="01098765432">
 
       <p id="login-error" style="color:var(--rose);font-weight:800;font-size:0.85rem;margin-top:8px;"></p>
       <button id="btn-start" type="button" class="btn-primary" style="margin-top:12px;">بدء الامتحان الآن</button>

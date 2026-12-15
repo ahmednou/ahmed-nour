@@ -153,32 +153,22 @@ function renderStudents() {
       <td><strong>${escapeHtml(s.full_name)}</strong></td>
       <td class="math-ltr">${escapeHtml(s.student_phone)}</td>
       <td class="math-ltr">${escapeHtml(s.guardian_phone)}</td>
-      <td class="math-ltr"><code>${escapeHtml(s.pin_code)}</code></td>
-      <td><button type="button" class="btn-secondary copy-pin-btn" style="padding:4px 8px;">نسخ الكود</button></td>
     `;
-    tr.querySelector('.copy-pin-btn').onclick = () => {
-      navigator.clipboard?.writeText(`${s.full_name}\nالهاتف: ${s.student_phone}\nPIN: ${s.pin_code}`);
-    };
     tbody.appendChild(tr);
   }
 }
 
 el('stu-search').oninput = renderStudents;
 
-el('btn-gen-pin').onclick = () => {
-  el('stu-pin').value = String(Math.floor(1000 + Math.random() * 9000));
-};
-
 el('btn-add-stu').onclick = async () => {
   el('stu-msg').textContent = '';
   const fullName = el('stu-name').value.trim();
   const studentPhone = normalizeEgyptPhone(el('stu-phone').value);
   const guardianPhone = normalizeEgyptPhone(el('stu-guardian').value);
-  const pinCode = el('stu-pin').value.trim();
 
-  if (!fullName || !studentPhone || !guardianPhone || !/^\d{4,6}$/.test(pinCode)) {
+  if (fullName.length < 3 || !studentPhone || !guardianPhone) {
     el('stu-msg').style.color = 'var(--rose)';
-    el('stu-msg').textContent = 'تأكد من الاسم، أرقام الهواتف المصرية الصحيحة، وكود PIN من 4 إلى 6 أرقام.';
+    el('stu-msg').textContent = 'تأكد من الاسم ثلاثياً وأرقام الهواتف المصرية الصحيحة.';
     return;
   }
 
@@ -186,7 +176,7 @@ el('btn-add-stu').onclick = async () => {
     full_name: fullName,
     student_phone: studentPhone,
     guardian_phone: guardianPhone,
-    pin_code: pinCode
+    pin_code: '0000'
   });
   if (error) {
     el('stu-msg').style.color = 'var(--rose)';
@@ -200,7 +190,6 @@ el('btn-add-stu').onclick = async () => {
   el('stu-name').value = '';
   el('stu-phone').value = '';
   el('stu-guardian').value = '';
-  el('stu-pin').value = '';
 };
 
 function renderExams() {

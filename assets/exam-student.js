@@ -349,18 +349,20 @@ async function startExamFlow() {
     return;
   }
 
+  const fullName = el('inp-name').value.trim();
   const phone = normalizeEgyptPhone(el('inp-phone').value);
-  const pin = el('inp-pin').value.trim();
-  if (!phone || !pin) {
-    el('login-error').textContent = 'اكتب رقم هاتف مصري صحيح والكود السري.';
+  const guardian = normalizeEgyptPhone(el('inp-guardian').value);
+  if (fullName.length < 3 || !phone || !guardian) {
+    el('login-error').textContent = 'اكتب اسمك ثلاثياً ورقم هاتفك ورقم هاتف ولي الأمر بشكل صحيح.';
     return;
   }
 
   try {
     const res = await callEdge('student-auth-start', {
       exam_id: examId,
+      full_name: fullName,
       student_phone: phone,
-      pin_code: pin
+      guardian_phone: guardian
     });
 
     state.student = res.student;

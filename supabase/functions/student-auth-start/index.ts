@@ -12,24 +12,19 @@ serve(async (req) => {
   if (req.method !== 'POST') return jsonResponse({ error: 'Method not allowed' }, 405);
 
   try {
-    const { exam_id, student_phone, pin_code } = await req.json();
+    const { exam_id, full_name, student_phone, guardian_phone } = await req.json();
+    const cleanName = String(full_name ?? '').trim();
     const phone = normalizeEgyptPhone(student_phone);
-    const pin = String(pin_code ?? '').trim();
-    if (!exam_id || !phone || !pin) {
-      return jsonResponse({ error: 'بيانات الدخول غير مكتملة أو رقم الهاتف غير صحيح.' }, 400);
+    const guardian = normalizeEgyptPhone(guardian_phone);
+
+    if (!exam_id || cleanName.length < 3 || !phone || !guardian) {
+      return jsonResponse(
+        { error: 'اكتب اسمك ثلاثياً ورقم هاتفك ورقم هاتف ولي الأمر بشكل صحيح.' },
+        400
+      );
     }
 
     const admin = getAdminClient();
-    const { data: student } = await admin
-      .from('students')
-      .select('id, full_name, student_phone, pin_code')
-      .eq('student_phone', phone)
-      .maybeSingle();
-
-    if (!student || student.pin_code !== pin) {
-      return jsonResponse({ error: 'رقم الهاتف أو الكود السري (PIN) غير صحيح.' }, 401);
-    }
-
     const { data: exam } = await admin
       .from('exams')
       .select('id, title, grade_level, duration_minutes, open_at, close_at, is_published')
@@ -39,6 +34,22 @@ serve(async (req) => {
     if (!exam || !exam.is_published) {
       return jsonResponse({ error: 'هذا الامتحان غير متاح حالياً.' }, 404);
     }
+
+    const { data: student, error: stuErr } = await admin
+      .from('students')
+      .upsert(
+        {
+          full_name: cleanName,
+          student_phone: phone,
+          guardian_phone: guardian,
+          pin_code: '0000'
+        },
+        { onConflict: 'student_phone' }
+      )
+      .select('id, full_name, student_phone, guardian_phone')
+      .single();
+
+    if (stuErr) throw stuErr;
 
     const nowIso = new Date().toISOString();
     let { data: attempt } = await admin
