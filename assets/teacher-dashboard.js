@@ -11,6 +11,30 @@ const state = {
 
 const el = (id) => document.getElementById(id);
 
+let authInitialized = false;
+
+async function handleSignedInUser(user) {
+  if (!user || authInitialized) return;
+  const { data: allowed } = await supabase
+    .from('teacher_allowlist')
+    .select('email')
+    .ilike('email', user.email)
+    .maybeSingle();
+
+  if (!allowed) {
+    el('auth-error').textContent = 'هذا الحساب غير مصرح له بالدخول للوحة المعلم.';
+    await supabase.auth.signOut();
+    return;
+  }
+
+  authInitialized = true;
+  el('teacher-email').textContent = user.email;
+  el('gate-login').classList.add('hidden');
+  el('btn-logout').classList.remove('hidden');
+  el('dash-main').classList.remove('hidden');
+  await refreshAll();
+}
+
 async function initAuth() {
   if (EXAM_CONFIG.DEMO_MODE) {
     el('gate-login').classList.add('hidden');
@@ -24,27 +48,33 @@ async function initAuth() {
   const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2');
   supabase = createClient(EXAM_CONFIG.SUPABASE_URL, EXAM_CONFIG.SUPABASE_ANON_KEY);
 
+  supabase.auth.onAuthStateChange((_event, session) => {
+    if (session?.user) handleSignedInUser(session.user);
+  });
+
   const { data: { session } } = await supabase.auth.getSession();
-  if (session?.user) {
-    const { data: allowed } = await supabase
-      .from('teacher_allowlist')
-      .select('email')
-      .ilike('email', session.user.email)
-      .maybeSingle();
-
-    if (!allowed) {
-      el('auth-error').textContent = 'هذا الحساب غير مصرح له بالدخول للوحة المعلم.';
-      await supabase.auth.signOut();
-      return;
-    }
-
-    el('teacher-email').textContent = session.user.email;
-    el('gate-login').classList.add('hidden');
-    el('btn-logout').classList.remove('hidden');
-    el('dash-main').classList.remove('hidden');
-    await refreshAll();
-  }
+  if (session?.user) await handleSignedInUser(session.user);
 }
+
+el('btn-magic').onclick = async () => {
+  if (!supabase) return;
+  el('auth-error').textContent = '';
+  el('auth-info').textContent = '';
+  const email = el('inp-teacher-email').value.trim().toLowerCase();
+  if (!email) {
+    el('auth-error').textContent = 'اكتب بريدك الإلكتروني أولاً.';
+    return;
+  }
+  const { error } = await supabase.auth.signInWithOtp({
+    email,
+    options: { emailRedirectTo: window.location.href.split('#')[0] }
+  });
+  if (error) {
+    el('auth-error').textContent = error.message;
+  } else {
+    el('auth-info').textContent = 'تم إرسال رابط الدخول إلى بريدك — افتح Gmail واضغط على الرابط للدخول مباشرة.';
+  }
+};
 
 el('btn-google').onclick = async () => {
   if (!supabase) return;

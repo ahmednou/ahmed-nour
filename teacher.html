@@ -18,12 +18,16 @@
     </header>
 
     <section id="gate-login" class="exam-card" style="max-width:440px;margin:40px auto;">
-      <h1 style="font-size:1.1rem;font-weight:900;margin-bottom:8px;">دخول المعلم عبر Google</h1>
+      <h1 style="font-size:1.1rem;font-weight:900;margin-bottom:8px;">دخول المعلم</h1>
       <p style="font-size:0.88rem;color:var(--slate-600);margin-bottom:14px;">
         هذا القسم مخصص لحساب المعلم المصرّح له فقط لإدارة الطلاب، جدولة الامتحانات، مراجعة تصحيح الذكاء الاصطناعي، وحذف الصور القديمة.
       </p>
-      <p id="auth-error" style="color:var(--rose);font-weight:800;font-size:0.85rem;margin-bottom:8px;"></p>
-      <button id="btn-google" type="button" class="btn-primary">تسجيل الدخول بحساب Google</button>
+      <label class="field-label" for="inp-teacher-email">البريد الإلكتروني للمعلم</label>
+      <input id="inp-teacher-email" class="exam-input math-ltr" type="email" placeholder="anour7234@gmail.com">
+      <p id="auth-info" style="color:var(--success-dark);font-weight:800;font-size:0.85rem;margin-top:8px;"></p>
+      <p id="auth-error" style="color:var(--rose);font-weight:800;font-size:0.85rem;margin-top:6px;"></p>
+      <button id="btn-magic" type="button" class="btn-primary" style="margin-top:10px;">إرسال رابط الدخول السريع إلى البريد</button>
+      <button id="btn-google" type="button" class="btn-secondary" style="width:100%;margin-top:8px;">تسجيل الدخول بحساب Google</button>
     </section>
 
     <main id="dash-main" class="hidden" style="padding-bottom:32px;">
