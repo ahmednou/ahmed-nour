@@ -148,3 +148,17 @@ create policy teacher_storage_read on storage.objects
 
 create policy teacher_storage_delete on storage.objects
   for delete using (bucket_id = 'exam-uploads' and public.is_teacher());
+
+-- Table privileges for signed-in teachers (still gated by RLS + teacher_allowlist)
+grant usage on schema public to authenticated;
+grant execute on function public.is_teacher() to authenticated;
+grant select on public.teacher_allowlist to authenticated;
+grant select, insert, update, delete on
+  public.students,
+  public.exams,
+  public.exam_versions,
+  public.questions,
+  public.exam_attempts,
+  public.attempt_answers,
+  public.attempt_events
+to authenticated;
