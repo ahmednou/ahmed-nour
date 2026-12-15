@@ -1,0 +1,85 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  normalizeEgyptPhone,
+  computeEffectiveDeadline,
+  isWithinAvailabilityWindow,
+  partitionGradingBatches,
+  validateSubmissionReadiness,
+  formatDurationAr
+} from '../assets/exam-core.js';
+
+test('normalizeEgyptPhone handles Arabic digits, spaces, +20, 0020, and rejects invalid', () => {
+  assert.equal(normalizeEgyptPhone('٠١٠١٢٣٤٥٦٧٨'), '01012345678');
+  assert.equal(normalizeEgyptPhone(' +20 11-2345-6789 '), '01123456789');
+  assert.equal(normalizeEgyptPhone('00201298765432'), '01298765432');
+  assert.equal(normalizeEgyptPhone('01555555555'), '01555555555');
+  assert.equal(normalizeEgyptPhone('12345'), null);
+  assert.equal(normalizeEgyptPhone('01912345678'), null);
+});
+
+test('computeEffectiveDeadline respects min(started_at + duration, window_close)', () => {
+  const start = '2026-12-15T12:50:00.000Z';
+  const close = '2026-12-15T13:00:00.000Z';
+  assert.equal(computeEffectiveDeadline(start, 30, close), close);
+
+  const earlyStart = '2026-12-15T10:00:00.000Z';
+  assert.equal(computeEffectiveDeadline(earlyStart, 30, close), '2026-12-15T10:30:00.000Z');
+});
+
+test('isWithinAvailabilityWindow checks inclusive start and exclusive close', () => {
+  const openAt = '2026-12-15T01:00:00.000Z';
+  const closeAt = '2026-12-15T13:00:00.000Z';
+  assert.equal(isWithinAvailabilityWindow(openAt, openAt, closeAt), true);
+  assert.equal(isWithinAvailabilityWindow('2026-12-15T07:00:00.000Z', openAt, closeAt), true);
+  assert.equal(isWithinAvailabilityWindow(closeAt, openAt, closeAt), false);
+  assert.equal(isWithinAvailabilityWindow('2026-12-15T00:59:59.000Z', openAt, closeAt), false);
+});
+
+test('partitionGradingBatches sends <=6 photos in 1 batch, 7-12 in 2, >12 in 3 max', () => {
+  const mk = (n, withPhoto = true) =>
+    Array.from({ length: n }, (_, i) => ({ question_id: `q${i + 1}`, has_photo: withPhoto }));
+
+  assert.equal(partitionGradingBatches(mk(6, true), 3).length, 1);
+  assert.equal(partitionGradingBatches(mk(7, true), 3).length, 2);
+  assert.equal(partitionGradingBatches(mk(12, true), 3).length, 2);
+
+  const big = partitionGradingBatches(mk(20, true), 3);
+  assert.equal(big.length, 3);
+  assert.equal(big.reduce((s, b) => s + b.length, 0), 20);
+
+  const mixed = [...mk(10, false), ...mk(3, true)];
+  assert.equal(partitionGradingBatches(mixed, 3).length, 1);
+});
+
+test('validateSubmissionReadiness enforces MCQ, template boxes, and required photos', () => {
+  const qs = [
+    { id: 'q1', question_type: 'mcq', require_photo: false },
+    {
+      id: 'q2',
+      question_type: 'written_steps',
+      require_photo: true,
+      answer_template: [{ type: 'text', val: 'س = ' }, { type: 'box', id: 'b1' }]
+    }
+  ];
+
+  const bad = validateSubmissionReadiness(qs, {
+    q1: { selected_choice: 'أ' },
+    q2: { template_values: { b1: '' }, photo_path: '' }
+  });
+  assert.equal(bad.ok, false);
+  assert.deepEqual(bad.missing.map((m) => m.questionId), ['q2']);
+
+  const good = validateSubmissionReadiness(qs, {
+    q1: { selected_choice: 'أ' },
+    q2: { template_values: { b1: '4' }, photo_path: 'exam/att/q2.jpg' }
+  });
+  assert.equal(good.ok, true);
+  assert.equal(good.missing.length, 0);
+});
+
+test('formatDurationAr formats seconds and minutes cleanly in Arabic', () => {
+  assert.equal(formatDurationAr(0), '0 ث');
+  assert.equal(formatDurationAr(45), '45 ث');
+  assert.equal(formatDurationAr(195), '3 د 15 ث');
+});

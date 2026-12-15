@@ -1,0 +1,168 @@
+import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
+import { encodeBase64 } from 'https://deno.land/std@0.224.0/encoding/base64.ts';
+import { corsHeaders, jsonResponse } from '../_shared/cors.ts';
+import { getAdminClient } from '../_shared/supabase.ts';
+import { partitionGradingBatches, buildGeminiGradingPrompt } from '../_shared/exam-core.ts';
+
+serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+  if (req.method !== 'POST') return jsonResponse({ error: 'Method not allowed' }, 405);
+
+  try {
+    const body = await req.json();
+    const token = req.headers.get('x-session-token') || body.session_token;
+    if (!token) return jsonResponse({ error: 'Missing session_token' }, 401);
+
+    const admin = getAdminClient();
+    const { data: attempt } = await admin
+      .from('exam_attempts')
+      .select('*')
+      .eq('session_token', token)
+      .maybeSingle();
+
+    if (!attempt) return jsonResponse({ error: 'Invalid session' }, 401);
+    if (attempt.status === 'awaiting_teacher' || attempt.status === 'confirmed') {
+      return jsonResponse({ ok: true, status: attempt.status });
+    }
+
+    await admin
+      .from('exam_attempts')
+      .update({ status: 'grading', submitted_at: new Date().toISOString() })
+      .eq('id', attempt.id);
+
+    const { data: questions } = await admin
+      .from('questions')
+      .select('*')
+      .eq('exam_version_id', attempt.exam_version_id)
+      .order('order_index');
+
+    const { data: answers } = await admin
+      .from('attempt_answers')
+      .select('*')
+      .eq('attempt_id', attempt.id);
+
+    const ansByQ = new Map((answers ?? []).map((a) => [a.question_id, a]));
+    const itemsForAi = [];
+
+    for (const q of questions ?? []) {
+      const a = ansByQ.get(q.id);
+      const hasAnswer = Boolean(
+        a && (a.selected_choice || Object.keys(a.template_values ?? {}).length > 0 || a.photo_path)
+      );
+
+      if (!hasAnswer) {
+        await admin.from('attempt_answers').upsert(
+          {
+            attempt_id: attempt.id,
+            question_id: q.id,
+            ai_score: 0,
+            ai_feedback_ar: 'لم يتم حل السؤال.',
+            ai_uncertain: false,
+            ai_question_for_teacher: ''
+          },
+          { onConflict: 'attempt_id,question_id' }
+        );
+        continue;
+      }
+
+      let photoBase64: string | null = null;
+      if (a.photo_path) {
+        const { data: blob } = await admin.storage.from('exam-uploads').download(a.photo_path);
+        if (blob) photoBase64 = encodeBase64(new Uint8Array(await blob.arrayBuffer()));
+      }
+
+      itemsForAi.push({
+        question_id: q.id,
+        question_type: q.question_type,
+        prompt_text: q.prompt_text,
+        correct_answer: q.correct_answer,
+        reference_steps: q.reference_steps,
+        max_points: Number(q.max_points),
+        student_choice: a.selected_choice,
+        student_template_values: a.template_values,
+        has_photo: Boolean(photoBase64),
+        photoBase64
+      });
+    }
+
+    const geminiKey = Deno.env.get('GEMINI_API_KEY');
+    const geminiModel = Deno.env.get('GEMINI_MODEL') || 'gemini-2.5-flash';
+    const batches = partitionGradingBatches(itemsForAi, 3);
+    const gradedById = new Map<string, Record<string, unknown>>();
+
+    if (geminiKey && batches.length > 0) {
+      for (const batch of batches) {
+        const textOnly = batch.map(({ photoBase64: _p, ...rest }) => rest);
+        const parts: Array<Record<string, unknown>> = [{ text: buildGeminiGradingPrompt(textOnly) }];
+
+        for (const item of batch) {
+          if (item.photoBase64) {
+            parts.push({ text: `صورة خطوات الطالب للسؤال ${item.question_id}:` });
+            parts.push({ inlineData: { mimeType: 'image/jpeg', data: item.photoBase64 } });
+          }
+        }
+
+        const resp = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${geminiKey}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ role: 'user', parts }],
+              generationConfig: { responseMimeType: 'application/json', temperature: 0.1 }
+            })
+          }
+        );
+
+        const payload = await resp.json();
+        const rawText = payload?.candidates?.[0]?.content?.parts?.[0]?.text ?? '{"results":[]}';
+        const parsed = JSON.parse(rawText);
+        for (const r of parsed.results ?? []) {
+          if (r.question_id) gradedById.set(r.question_id, r);
+        }
+      }
+    }
+
+    let totalScore = 0;
+    let anyUncertain = false;
+
+    for (const item of itemsForAi) {
+      const g = gradedById.get(item.question_id);
+      const score = g ? Math.min(item.max_points, Math.max(0, Number(g.score) || 0)) : 0;
+      const uncertain = g ? Boolean(g.uncertain) : true;
+      const questionForTeacher = g
+        ? String(g.question_for_teacher ?? '')
+        : 'تعذر إكمال التصحيح التلقائي لهذا السؤال — يرجى المراجعة.';
+      const feedbackAr = g ? String(g.feedback_ar ?? '') : 'بانتظار مراجعة المعلم.';
+
+      totalScore += score;
+      if (uncertain) anyUncertain = true;
+
+      await admin
+        .from('attempt_answers')
+        .update({
+          ai_score: score,
+          ai_feedback_ar: feedbackAr,
+          ai_uncertain: uncertain,
+          ai_question_for_teacher: questionForTeacher,
+          teacher_score: score
+        })
+        .eq('attempt_id', attempt.id)
+        .eq('question_id', item.question_id);
+    }
+
+    await admin
+      .from('exam_attempts')
+      .update({
+        status: 'awaiting_teacher',
+        ai_total_score: totalScore,
+        teacher_total_score: totalScore,
+        has_uncertain_flags: anyUncertain
+      })
+      .eq('id', attempt.id);
+
+    return jsonResponse({ ok: true, status: 'awaiting_teacher', batches_used: batches.length });
+  } catch (err) {
+    return jsonResponse({ error: String((err as Error)?.message ?? err) }, 500);
+  }
+});

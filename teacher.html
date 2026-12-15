@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>لوحة تحكم المعلم — الامتحانات الإلكترونية</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <link rel="stylesheet" href="assets/exam.css">
+</head>
+<body class="exam-body">
+  <div class="teacher-shell">
+    <header class="exam-topbar">
+      <div>
+        <div style="font-weight:900;font-size:1rem;">لوحة تحكم المعلم — أ/ أحمد نورالدين</div>
+        <div id="teacher-email" style="font-size:0.75rem;color:#cbd5e1;"></div>
+      </div>
+      <button id="btn-logout" type="button" class="btn-secondary hidden" style="padding:6px 12px;">تسجيل خروج</button>
+    </header>
+
+    <section id="gate-login" class="exam-card" style="max-width:440px;margin:40px auto;">
+      <h1 style="font-size:1.1rem;font-weight:900;margin-bottom:8px;">دخول المعلم عبر Google</h1>
+      <p style="font-size:0.88rem;color:var(--slate-600);margin-bottom:14px;">
+        هذا القسم مخصص لحساب المعلم المصرّح له فقط لإدارة الطلاب، جدولة الامتحانات، مراجعة تصحيح الذكاء الاصطناعي، وحذف الصور القديمة.
+      </p>
+      <p id="auth-error" style="color:var(--rose);font-weight:800;font-size:0.85rem;margin-bottom:8px;"></p>
+      <button id="btn-google" type="button" class="btn-primary">تسجيل الدخول بحساب Google</button>
+    </section>
+
+    <main id="dash-main" class="hidden" style="padding-bottom:32px;">
+      <div id="demo-dash-note" class="caution-box hidden" style="margin:12px 14px 0;">
+        وضع المعاينة التجريبي: تظهر بيانات نموذجية محلية حتى تضع رابط ومفتاح Supabase في <span class="math-ltr">assets/exam-config.js</span>.
+      </div>
+
+      <nav class="tab-bar">
+        <button type="button" class="tab-btn active" data-tab="students">👥 الطلاب</button>
+        <button type="button" class="tab-btn" data-tab="exams">📝 الامتحانات</button>
+        <button type="button" class="tab-btn" data-tab="review">✅ المراجعة والتصحيح</button>
+        <button type="button" class="tab-btn" data-tab="timings">⏱️ التوقيت وسجل الخروج</button>
+      </nav>
+
+      <!-- Tab 1: Students Roster -->
+      <section id="tab-students" class="exam-card">
+        <h2 style="font-size:1rem;font-weight:900;margin-bottom:10px;">إضافة طالب جديد للقائمة</h2>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;">
+          <input id="stu-name" class="exam-input" placeholder="اسم الطالب ثلاثي">
+          <input id="stu-phone" class="exam-input math-ltr" placeholder="هاتف الطالب (010...)">
+          <input id="stu-guardian" class="exam-input math-ltr" placeholder="هاتف ولي الأمر (010...)">
+          <div style="display:flex;gap:6px;">
+            <input id="stu-pin" class="exam-input math-ltr" maxlength="6" placeholder="PIN (4-6 أرقام)">
+            <button id="btn-gen-pin" type="button" class="btn-secondary" title="توليد كود عشوائي">🎲</button>
+          </div>
+        </div>
+        <button id="btn-add-stu" type="button" class="btn-primary" style="margin-top:10px;max-width:220px;">حفظ الطالب</button>
+        <p id="stu-msg" style="font-size:0.84rem;font-weight:800;margin-top:6px;"></p>
+
+        <input id="stu-search" class="exam-input" style="margin-top:14px;" placeholder="بحث بالاسم أو رقم الهاتف...">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>الاسم</th>
+              <th>هاتف الطالب</th>
+              <th>هاتف ولي الأمر</th>
+              <th>الكود (PIN)</th>
+              <th>إجراء</th>
+            </tr>
+          </thead>
+          <tbody id="stu-tbody"></tbody>
+        </table>
+      </section>
+
+      <!-- Tab 2: Exams & Photo Cleanup -->
+      <section id="tab-exams" class="exam-card hidden">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+          <h2 style="font-size:1rem;font-weight:900;">الامتحانات المحفوظة وإعادة الاستخدام</h2>
+          <button id="btn-toggle-import" type="button" class="btn-secondary">+ استيراد امتحان ٥ نسخ (JSON)</button>
+        </div>
+
+        <div id="import-box" class="hidden" style="margin-top:12px;padding:12px;background:var(--slate-100);border-radius:var(--radius-sm);">
+          <textarea id="import-json" class="exam-input math-ltr" rows="6" placeholder='{"exam":{...},"versions":[...]}'></textarea>
+          <button id="btn-do-import" type="button" class="btn-primary" style="margin-top:8px;max-width:200px;">رفع وحفظ الامتحان</button>
+        </div>
+
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>عنوان الامتحان</th>
+              <th>المدة</th>
+              <th>موعد الفتح والغلق</th>
+              <th>الحالة</th>
+              <th>إجراءات</th>
+            </tr>
+          </thead>
+          <tbody id="exams-tbody"></tbody>
+        </table>
+      </section>
+
+      <!-- Tab 3: Submissions & Flag-Only AI Review -->
+      <section id="tab-review" class="exam-card hidden">
+        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;">
+          <select id="review-exam-select" class="exam-input" style="max-width:340px;"></select>
+          <label style="font-weight:800;font-size:0.88rem;display:flex;align-items:center;gap:6px;">
+            <input id="chk-uncertain-only" type="checkbox" checked>
+            إظهار الأسئلة غير المؤكدة فقط (Flag-Only)
+          </label>
+        </div>
+        <div id="review-list" style="margin-top:12px;"></div>
+      </section>
+
+      <!-- Tab 4: Timings & Cheat Log -->
+      <section id="tab-timings" class="exam-card hidden">
+        <h2 style="font-size:1rem;font-weight:900;margin-bottom:8px;">سجل التوقيت والخروج التفصيلي</h2>
+        <select id="timing-attempt-select" class="exam-input" style="max-width:340px;"></select>
+        <h3 style="font-size:0.92rem;font-weight:800;margin-top:14px;">الوقت المستغرق لكل سؤال</h3>
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>السؤال</th>
+              <th>بداية الحل</th>
+              <th>نهاية الحل</th>
+              <th>المدة</th>
+              <th>مرات الفتح</th>
+            </tr>
+          </thead>
+          <tbody id="timing-q-tbody"></tbody>
+        </table>
+
+        <h3 style="font-size:0.92rem;font-weight:800;margin-top:18px;">سجل الخروج من شاشة الامتحان</h3>
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>الوقت</th>
+              <th>الحدث</th>
+              <th>رقم السؤال</th>
+              <th>مدة الغياب</th>
+            </tr>
+          </thead>
+          <tbody id="timing-ev-tbody"></tbody>
+        </table>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="assets/teacher-dashboard.js"></script>
+</body>
+</html>

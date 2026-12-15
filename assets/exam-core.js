@@ -1,0 +1,79 @@
+const ARABIC_DIGITS = '٠١٢٣٤٥٦٧٨٩';
+
+export function toAsciiDigits(input) {
+  return String(input ?? '').replace(/[٠-٩]/g, (d) => String(ARABIC_DIGITS.indexOf(d)));
+}
+
+export function normalizeEgyptPhone(raw) {
+  let digits = toAsciiDigits(raw).replace(/[\s\-().+]/g, '');
+  if (digits.startsWith('0020')) digits = digits.slice(4);
+  else if (digits.startsWith('20') && digits.length === 12) digits = digits.slice(2);
+  if (digits.length === 10 && digits.startsWith('1')) digits = '0' + digits;
+  return /^01[0125]\d{8}$/.test(digits) ? digits : null;
+}
+
+export function computeEffectiveDeadline(startedAtIso, durationMinutes, windowCloseIso) {
+  const startedMs = Date.parse(startedAtIso);
+  const timerEndMs = startedMs + Number(durationMinutes) * 60_000;
+  const closeMs = windowCloseIso ? Date.parse(windowCloseIso) : Number.POSITIVE_INFINITY;
+  return new Date(Math.min(timerEndMs, closeMs)).toISOString();
+}
+
+export function isWithinAvailabilityWindow(nowIso, openAtIso, closeAtIso) {
+  const nowMs = Date.parse(nowIso);
+  const openMs = openAtIso ? Date.parse(openAtIso) : Number.NEGATIVE_INFINITY;
+  const closeMs = closeAtIso ? Date.parse(closeAtIso) : Number.POSITIVE_INFINITY;
+  return nowMs >= openMs && nowMs < closeMs;
+}
+
+export function partitionGradingBatches(items, maxBatches = 3) {
+  if (!Array.isArray(items) || items.length === 0) return [];
+  const photoCount = items.filter((it) => it && it.has_photo).length;
+  const desired = photoCount <= 6 ? 1 : photoCount <= 12 ? 2 : maxBatches;
+  const batchCount = Math.min(Math.max(1, desired), maxBatches, items.length);
+  const size = Math.ceil(items.length / batchCount);
+  const out = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+export function validateSubmissionReadiness(questions, answersMap) {
+  const missing = [];
+  for (const q of questions || []) {
+    const ans = (answersMap && answersMap[q.id]) || {};
+    const needsMcq = q.question_type === 'mcq' || q.question_type === 'mcq_with_steps';
+    const needsBoxes = q.question_type === 'written_steps' && Array.isArray(q.answer_template);
+
+    const missingChoice = needsMcq && !String(ans.selected_choice ?? '').trim();
+    const boxIds = needsBoxes ? q.answer_template.filter((p) => p.type === 'box').map((p) => p.id) : [];
+    const missingBox = boxIds.some((id) => !String(ans.template_values?.[id] ?? '').trim());
+    const missingPhoto = Boolean(q.require_photo) && !String(ans.photo_path ?? '').trim() && !ans.has_local_photo;
+
+    if (missingChoice || missingBox || missingPhoto) {
+      missing.push({ questionId: q.id, missingChoice, missingBox, missingPhoto });
+    }
+  }
+  return { ok: missing.length === 0, missing };
+}
+
+export function formatDurationAr(seconds) {
+  const s = Math.max(0, Math.floor(Number(seconds) || 0));
+  const mins = Math.floor(s / 60);
+  const rem = s % 60;
+  return mins > 0 ? `${mins} د ${rem} ث` : `${rem} ث`;
+}
+
+export function buildGeminiGradingPrompt(batchItems) {
+  return [
+    'أنت مصحح رياضيات خبير للمرحلة الثانوية المصرية.',
+    'صحّح كل سؤال بدقة اعتماداً على الإجابة النموذجية وخطوات الطالب المكتوبة وصورة الحل إن وجدت.',
+    'قواعد صارمة:',
+    '1. أجب بصيغة JSON فقط على شكل مصفوفة باسم "results".',
+    '2. إذا كانت كتابة الطالب غير واضحة أو خطواته غامضة وتحتاج رأي المعلم، ضع "uncertain": true واكتب سؤالاً مختصراً للمعلم في "question_for_teacher".',
+    '3. إذا كانت الإجابة واضحة (صحيحة أو خاطئة)، ضع "uncertain": false و "question_for_teacher": "".',
+    '4. الدرجة "score" يجب أن تكون بين 0 و "max_points" لكل سؤال.',
+    '',
+    'الأسئلة وإجابات الطالب:',
+    JSON.stringify(batchItems)
+  ].join('\n');
+}

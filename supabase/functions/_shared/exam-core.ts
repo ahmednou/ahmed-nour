@@ -1,0 +1,64 @@
+const ARABIC_DIGITS = '٠١٢٣٤٥٦٧٨٩';
+
+export function toAsciiDigits(input: unknown): string {
+  return String(input ?? '').replace(/[٠-٩]/g, (d) => String(ARABIC_DIGITS.indexOf(d)));
+}
+
+export function normalizeEgyptPhone(raw: unknown): string | null {
+  let digits = toAsciiDigits(raw).replace(/[\s\-().+]/g, '');
+  if (digits.startsWith('0020')) digits = digits.slice(4);
+  else if (digits.startsWith('20') && digits.length === 12) digits = digits.slice(2);
+  if (digits.length === 10 && digits.startsWith('1')) digits = '0' + digits;
+  return /^01[0125]\d{8}$/.test(digits) ? digits : null;
+}
+
+export function computeEffectiveDeadline(
+  startedAtIso: string,
+  durationMinutes: number,
+  windowCloseIso?: string | null
+): string {
+  const startedMs = Date.parse(startedAtIso);
+  const timerEndMs = startedMs + Number(durationMinutes) * 60_000;
+  const closeMs = windowCloseIso ? Date.parse(windowCloseIso) : Number.POSITIVE_INFINITY;
+  return new Date(Math.min(timerEndMs, closeMs)).toISOString();
+}
+
+export function isWithinAvailabilityWindow(
+  nowIso: string,
+  openAtIso?: string | null,
+  closeAtIso?: string | null
+): boolean {
+  const nowMs = Date.parse(nowIso);
+  const openMs = openAtIso ? Date.parse(openAtIso) : Number.NEGATIVE_INFINITY;
+  const closeMs = closeAtIso ? Date.parse(closeAtIso) : Number.POSITIVE_INFINITY;
+  return nowMs >= openMs && nowMs < closeMs;
+}
+
+export function partitionGradingBatches<T extends { has_photo?: boolean }>(
+  items: T[],
+  maxBatches = 3
+): T[][] {
+  if (!Array.isArray(items) || items.length === 0) return [];
+  const photoCount = items.filter((it) => it && it.has_photo).length;
+  const desired = photoCount <= 6 ? 1 : photoCount <= 12 ? 2 : maxBatches;
+  const batchCount = Math.min(Math.max(1, desired), maxBatches, items.length);
+  const size = Math.ceil(items.length / batchCount);
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+export function buildGeminiGradingPrompt(batchItems: unknown[]): string {
+  return [
+    'أنت مصحح رياضيات خبير للمرحلة الثانوية المصرية.',
+    'صحّح كل سؤال بدقة اعتماداً على الإجابة النموذجية وخطوات الطالب المكتوبة وصورة الحل إن وجدت.',
+    'قواعد صارمة:',
+    '1. أجب بصيغة JSON فقط على شكل مصفوفة باسم "results".',
+    '2. إذا كانت كتابة الطالب غير واضحة أو خطواته غامضة وتحتاج رأي المعلم، ضع "uncertain": true واكتب سؤالاً مختصراً للمعلم في "question_for_teacher".',
+    '3. إذا كانت الإجابة واضحة (صحيحة أو خاطئة)، ضع "uncertain": false و "question_for_teacher": "".',
+    '4. الدرجة "score" يجب أن تكون بين 0 و "max_points" لكل سؤال.',
+    '',
+    'الأسئلة وإجابات الطالب:',
+    JSON.stringify(batchItems)
+  ].join('\n');
+}

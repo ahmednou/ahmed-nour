@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>الدرس الأول: الميزان التفاعلي — أ/ أحمد نورالدين</title>
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+
+  <div class="app-shell">
+
+    <!-- Header Navigation with Sound Toggle, ⋯ Menu, and XP -->
+    <header class="app-header">
+      <div class="app-header-top">
+        <a href="../index.html" class="nav-back-link">الرئيسية ⬅</a>
+        <div style="text-align: center;">
+          <div style="font-size: 0.72rem; font-weight: 800; color: var(--amber);">الدرس الأول</div>
+          <div id="lesson-header-title" style="font-size: 0.92rem; font-weight: 900; color: #ffffff; display: flex; align-items: center; justify-content: center; gap: 4px;">
+            <span>الميزان التفاعلي ⚖️</span>
+          </div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 6px;">
+          <button id="lesson-sound-btn" class="sound-toggle-btn" title="كتم/تشغيل الصوت" aria-label="الصوت">🔊</button>
+          <div class="lesson-menu-wrapper">
+            <button id="lesson-menu-btn" class="lesson-menu-btn" title="خيارات" aria-label="خيارات">⋯</button>
+            <div id="lesson-dropdown-menu" class="lesson-dropdown-menu">
+              <button id="lesson-restart-btn" class="lesson-dropdown-item">
+                <span>🔄</span> <span>إعادة تشغيل الدرس</span>
+              </button>
+            </div>
+          </div>
+          <span class="app-xp-counter">0 XP ⚡</span>
+        </div>
+      </div>
+
+      <!-- Stage Progress Track -->
+      <div class="lesson-progress-track">
+        <div id="lesson-progress-bar" class="lesson-progress-fill" style="width: 20%;"></div>
+      </div>
+    </header>
+
+    <!-- Main Dynamic Content Workspace -->
+    <main class="app-main" id="lesson-main-content" style="padding: 12px 14px;"></main>
+
+  </div>
+
+  <script src="../assets/app.js"></script>
+  <script src="../assets/components.js"></script>
+  <script>
+    const LESSON_1_CONFIG = {
+      lessonId: 1,
+      title: 'الميزان التفاعلي ⚖️',
+      nextUrl: 'lesson2-symbols.html',
+      stages: ['explore', 'notice', 'rule', 'try', 'end'],
+      explore: {
+        type: 'balance',
+        boxes: 2,
+        loose: 3,
+        targetPerBox: 4,
+        rightTotal: 11,
+        leftLabel: 'الكفة الشمال (صندوقين + 3 فكة)',
+        rightLabel: 'الكفة اليمين (8 عملات + 3 فكة)'
+      },
+      notice: [
+        {
+          sentence: '١) في الأول، ____ عشان الصناديق تبقى لوحدها.',
+          choices: [
+            { text: 'شيلنا ٣ عملات من الكفتين', correct: true, reason: 'صح! لأن لما شيلنا نفس العدد من الكفتين الميزان فضل متعادل.' },
+            { text: 'شيلنا ٣ عملات من اليمين بس', correct: false, reason: 'لو شيلنا من اليمين بس، الكفة الشمال هتنزل لتحت والميزان هيختل!' },
+            { text: 'شيلنا صندوق من الشمال', correct: false, reason: 'احنا هدفنا نعرف وزن الصندوق، مينفعش نشيله!' }
+          ]
+        },
+        {
+          sentence: '٢) بعد كدة، ____ عشان نعرف الصندوق الواحد بكام.',
+          choices: [
+            { text: 'قسمنا الكفتين على ٢', correct: true, reason: 'صح! قسمنا محتويات كل كفة على عدد الصناديق بالتساوي.' },
+            { text: 'قسمنا اليمين بس على ٢', correct: false, reason: 'لازم اللي يتعمل في كفة يتعمل في التانية عشان يفضل متعادل.' },
+            { text: 'طرحنا صندوقين من الكفتين', correct: false, reason: 'لو طرحنا الصناديق كلها مش هيتبقى مجهول نعرف قيمته!' }
+          ]
+        }
+      ],
+      rule: {
+        text: 'اعكس آخر حاجة اتعملت في x، واعمل نفس الحاجة في الكفتين.',
+        ties: [
+          'كان فيه جمع (+٣) ← عكسناه بطرح ٣ من الكفتين.',
+          'كان فيه ضرب (×٢) ← عكسناه بقسمة الكفتين على ٢.'
+        ]
+      },
+      problems: [
+        {
+          id: 'l1_p1',
+          eq: '2x + 3 = 11',
+          coeff: '2',
+          prompt: 'صندوقين ومعاهم ٣ فكة = ١١ عملة',
+          boxes: 2,
+          loose: 3,
+          targetPerBox: 4,
+          rightTotal: 11,
+          helpLevel: 'full'
+        },
+        {
+          id: 'l1_p2',
+          eq: '3x + 1 = 10',
+          coeff: '3',
+          prompt: '٣ صناديق ومعاهم ١ فكة = ١٠ عملات',
+          boxes: 3,
+          loose: 1,
+          targetPerBox: 3,
+          rightTotal: 10,
+          helpLevel: 'hint'
+        },
+        {
+          id: 'l1_p3',
+          eq: 'x + 4 = 9',
+          coeff: '1',
+          prompt: 'صندوق واحد ومعاه ٤ فكة = ٩ عملات',
+          boxes: 1,
+          loose: 4,
+          targetPerBox: 5,
+          rightTotal: 9,
+          helpLevel: 'none'
+        },
+        {
+          id: 'l1_p4',
+          eq: '18 = 4x + 2',
+          coeff: '4',
+          prompt: '١٨ عملة = ٤ صناديق ومعاهم ٢ فكة',
+          boxes: 4,
+          boxesOnRight: true,
+          loose: 2,
+          targetPerBox: 4,
+          rightTotal: 18,
+          helpLevel: 'none'
+        },
+        {
+          id: 'l1_p5',
+          eq: '4x + 4 = 16',
+          coeff: '4',
+          prompt: '٤ صناديق ومعاهم ٤ فكة = ١٦ عملة (شكل شبكي جديد 🌟)',
+          boxes: 4,
+          is2x2: true,
+          isShapeChange: true,
+          loose: 4,
+          targetPerBox: 3,
+          rightTotal: 16,
+          helpLevel: 'none'
+        }
+      ],
+      endText: 'أتقنت الدرس الأول وحللت المعادلات بمفهوم الميزان والتكافؤ!'
+    };
+
+    document.addEventListener('DOMContentLoaded', () => {
+      window.lesson = new LessonFlow(LESSON_1_CONFIG);
+    });
+  </script>
+</body>
+</html>

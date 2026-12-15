@@ -1,0 +1,1042 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>أستاذ/ أحمد نورالدين — رحلة فهم المعادلات التفاعلية</title>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        cairo: ['Cairo', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        .hidden { display: none !important; }
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            font-family: 'Cairo', sans-serif;
+            background-color: #0f172a;
+            color: #0f172a;
+            margin: 0;
+            padding: 0;
+            overflow-x: hidden;
+        }
+
+        /* Mobile App Shell centered on desktop, full width on phone */
+        .mobile-app-shell {
+            max-width: 480px;
+            margin: 0 auto;
+            min-height: 100dvh;
+            background-color: #f8fafc;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            position: relative;
+            box-shadow: 0 0 50px rgba(0, 0, 0, 0.5);
+            overflow-x: hidden;
+        }
+
+        /* Strict LTR Math Isolation */
+        .math-ltr {
+            direction: ltr;
+            unicode-bidi: isolate;
+            display: inline-block;
+            font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
+            font-weight: 900;
+        }
+
+        /* Highlighted coefficient glued beside x */
+        .coeff-badge {
+            display: inline-flex;
+            align-items: center;
+            background-color: #fee2e2;
+            border: 2px solid #ef4444;
+            color: #991b1b;
+            padding: 0 6px;
+            border-radius: 8px;
+            font-weight: 900;
+            margin: 0 2px;
+        }
+
+        /* Tactile 3D Mobile Buttons */
+        .btn-touch {
+            transition: all 0.14s cubic-bezier(0.4, 0, 0.2, 1);
+            border-bottom-width: 4px;
+            user-select: none;
+            touch-action: manipulation;
+        }
+        .btn-touch:active:not(:disabled) {
+            transform: translateY(2px);
+            border-bottom-width: 2px;
+        }
+
+        /* Balance Scale Beam Smooth Physics Rotation */
+        .scale-beam {
+            transition: transform 0.65s cubic-bezier(0.34, 1.56, 0.64, 1);
+            transform-origin: center center;
+        }
+
+        /* Visual Horizontal Split Line Animation */
+        .split-laser-line {
+            position: absolute;
+            top: 50%;
+            left: -8px;
+            right: -8px;
+            height: 0;
+            border-top: 3.5px dashed #dc2626;
+            z-index: 30;
+            transform: translateY(-50%) scaleX(0);
+            transform-origin: center;
+            transition: transform 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+            pointer-events: none;
+        }
+        .split-laser-line.active {
+            transform: translateY(-50%) scaleX(1);
+        }
+
+        .scissor-badge {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) scale(0);
+            transition: transform 0.4s ease 0.35s;
+            z-index: 35;
+        }
+        .split-laser-line.active .scissor-badge {
+            transform: translate(-50%, -50%) scale(1);
+        }
+
+        /* Glowing Green Highlight for 1 Box = 4 Coins */
+        .row-win-glow {
+            transition: all 0.45s ease;
+        }
+        .row-win-glow.highlighted {
+            background-color: #ecfdf5 !important;
+            border: 2.5px solid #10b981 !important;
+            box-shadow: 0 0 16px rgba(16, 185, 129, 0.35);
+            border-radius: 12px;
+        }
+
+        .row-dimmed {
+            transition: opacity 0.45s ease;
+        }
+        .row-dimmed.dim {
+            opacity: 0.42;
+        }
+
+        /* Micro-step smooth entrance */
+        .step-enter {
+            animation: slideUp 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(14px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-6px); }
+            40%, 80% { transform: translateX(6px); }
+        }
+        .shake-anim {
+            animation: shake 0.4s ease;
+        }
+
+        @keyframes popWin {
+            0% { transform: scale(0.95); }
+            50% { transform: scale(1.04); }
+            100% { transform: scale(1); }
+        }
+        .pop-anim {
+            animation: popWin 0.4s ease;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="mobile-app-shell">
+
+        <!-- =====================================================================
+             TOP STICKY MOBILE APP BAR (TEACHER BRANDING + 4-PHASE PROGRESS)
+             ===================================================================== -->
+        <header class="sticky top-0 z-50 bg-slate-900 text-white px-3.5 pt-2.5 pb-3 border-b-2 border-amber-500 shadow-md">
+            
+            <!-- Row 1: Teacher Branding & Teacher Mode Toggle -->
+            <div class="flex items-center justify-between gap-2 mb-2.5">
+                <div class="flex items-center gap-2">
+                    <div class="w-8 h-8 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center font-black text-base shadow">
+                        📐
+                    </div>
+                    <div>
+                        <div class="text-[11px] font-black text-amber-400 leading-none">أستاذ/ أحمد نورالدين — معلم الرياضيات</div>
+                        <h1 class="text-xs font-extrabold text-white mt-0.5">رحلة فهم المعادلات من الصفر (بدون حفظ!)</h1>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-1.5">
+                    <button onclick="resetCurrentPhase()" title="إعادة المرحلة" class="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold px-2.5 py-1.5 rounded-lg border border-slate-700">
+                        🔄
+                    </button>
+                    <button onclick="toggleTeacherMenu()" id="teacher-btn" class="bg-slate-800 hover:bg-slate-700 text-amber-400 text-xs font-black px-2.5 py-1.5 rounded-lg border border-slate-700 flex items-center gap-1">
+                        <span>👨‍🏫</span>
+                        <span>المعلم</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Row 2: 4-Phase Interactive Segmented Bar -->
+            <div class="grid grid-cols-4 gap-1.5" id="phase-progress-bar">
+                <!-- Populated by JS -->
+            </div>
+
+            <!-- Teacher Quick-Jump Drawer -->
+            <div id="teacher-drawer" class="hidden mt-2.5 pt-2.5 border-t border-slate-700 grid grid-cols-2 gap-1.5 text-xs">
+                <button onclick="jumpToPhase(0)" class="bg-slate-800 hover:bg-slate-700 text-right p-2 rounded-lg font-bold text-amber-300">١. الميزان التفاعلي ⚖️</button>
+                <button onclick="jumpToPhase(1)" class="bg-slate-800 hover:bg-slate-700 text-right p-2 rounded-lg font-bold text-sky-300">٢. كوبري الرموز ✨</button>
+                <button onclick="jumpToPhase(2)" class="bg-slate-800 hover:bg-slate-700 text-right p-2 rounded-lg font-bold text-purple-300">٣. تغليف الهدية 🎁</button>
+                <button onclick="jumpToPhase(3)" class="bg-slate-800 hover:bg-slate-700 text-right p-2 rounded-lg font-bold text-emerald-300">٤. كشكول الحل 🎯</button>
+            </div>
+        </header>
+
+
+        <!-- =====================================================================
+             MAIN TOUCH WORKSPACE
+             ===================================================================== -->
+        <main class="flex-1 px-3.5 pt-4 pb-28 space-y-4">
+
+            <!-- =================================================================
+                 PHASE 1: الميزان التفاعلي (THE VISUAL BALANCE SCALE TOY)
+                 ================================================================= -->
+            <section id="phase-0" class="phase-section space-y-4">
+                
+                <div class="flex items-center justify-between">
+                    <span class="bg-amber-100 text-amber-950 border border-amber-400 text-xs font-black px-3 py-1 rounded-full">
+                        المرحلة ١ من ٤ • العب واكتشف بنفسك
+                    </span>
+                    <span class="text-xs font-bold text-slate-500">بدون أي رموز رياضية!</span>
+                </div>
+
+                <!-- Main Story Card -->
+                <div class="bg-white rounded-3xl p-4 border-2 border-slate-200 shadow-sm space-y-3">
+                    <h2 class="text-base font-black text-slate-900 leading-snug">
+                        عندنا ميزان متساوي الكفتين ⚖️:
+                        <span class="text-indigo-700 block text-sm font-bold mt-0.5">
+                            هدفك تكتشف الصندوق المقفول الواحد 📦 جواه كام عملة دهب 🪙!
+                        </span>
+                    </h2>
+
+                    <!-- Interactive Balance Scale Arena -->
+                    <div class="bg-slate-900 text-white rounded-2xl p-3.5 border-2 border-slate-800 relative overflow-hidden">
+                        
+                        <!-- Status Banner inside Arena -->
+                        <div id="scale-status-pill" class="text-center text-xs font-black py-1 px-3 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 mb-3">
+                            ⚖️ الكفتين متساويتين تماماً دلوقتي
+                        </div>
+
+                        <!-- Scale Beam + 2 Pans Container -->
+                        <div id="scale-beam-wrapper" class="scale-beam relative pt-2 pb-1">
+                            
+                            <!-- Horizontal Split Laser Line (Appears in Step 1C) -->
+                            <div id="visual-split-line" class="split-laser-line">
+                                <span class="scissor-badge bg-red-600 text-white text-[11px] font-black px-2 py-0.5 rounded-full shadow-lg border border-white">
+                                    ✂️ خط القسمة بالنص
+                                </span>
+                            </div>
+
+                            <!-- Two Pans Grid (Left Pan vs Right Pan) -->
+                            <div class="grid grid-cols-2 gap-2.5 items-stretch">
+                                
+                                <!-- RIGHT PAN (In RTL this appears on the right: 11 Coins -> 8 Coins in 2 rows of 4) -->
+                                <div class="bg-slate-800/90 border-2 border-slate-600 rounded-2xl p-2.5 flex flex-col justify-between">
+                                    <div class="text-[11px] font-extrabold text-amber-300 text-center border-b border-slate-700 pb-1 mb-2">
+                                        الكفة اليمين (<span id="right-coin-count">11</span> عملة)
+                                    </div>
+
+                                    <!-- Pan Contents -->
+                                    <div id="right-pan-content" class="flex-1 flex flex-col justify-center gap-2 py-1">
+                                        <!-- Top Row: 4 Coins -->
+                                        <div id="right-row-top" class="row-win-glow flex items-center justify-center gap-1 py-1.5 px-1">
+                                            <span class="text-lg">🪙</span><span class="text-lg">🪙</span><span class="text-lg">🪙</span><span class="text-lg">🪙</span>
+                                        </div>
+                                        <!-- Bottom Row: 4 Coins -->
+                                        <div id="right-row-bottom" class="row-dimmed flex items-center justify-center gap-1 py-1.5 px-1">
+                                            <span class="text-lg">🪙</span><span class="text-lg">🪙</span><span class="text-lg">🪙</span><span class="text-lg">🪙</span>
+                                        </div>
+                                        <!-- Extra 3 Loose Coins (Removed in Step 1B) -->
+                                        <div id="right-extra-3" onclick="tapLoose('R')" class="cursor-pointer animate-pulse flex items-center justify-center gap-1.5 bg-amber-500/20 border border-dashed border-amber-400 rounded-xl py-1 px-2">
+                                            <span class="text-base">🪙</span><span class="text-base">🪙</span><span class="text-base">🪙</span>
+                                            <span class="text-[10px] font-bold text-amber-300">(3 زيادة)</span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- LEFT PAN (2 Boxes in 2 vertical rows + 3 Loose Coins) -->
+                                <div class="bg-slate-800/90 border-2 border-slate-600 rounded-2xl p-2.5 flex flex-col justify-between">
+                                    <div class="text-[11px] font-extrabold text-sky-300 text-center border-b border-slate-700 pb-1 mb-2">
+                                        الكفة الشمال (صندوقين <span id="left-extra-label">+ 3 فكة</span>)
+                                    </div>
+
+                                    <div id="left-pan-content" class="flex-1 flex flex-col justify-center gap-2 py-1">
+                                        <!-- Top Row: Box 1 -->
+                                        <div id="left-row-top" class="row-win-glow flex items-center justify-center gap-1.5 py-1 px-2">
+                                            <span class="text-2xl">📦</span>
+                                            <span class="text-[11px] font-black text-slate-300">صندوق ١</span>
+                                        </div>
+                                        <!-- Bottom Row: Box 2 -->
+                                        <div id="left-row-bottom" class="row-dimmed flex items-center justify-center gap-1.5 py-1 px-2">
+                                            <span class="text-2xl">📦</span>
+                                            <span class="text-[11px] font-black text-slate-300">صندوق ٢</span>
+                                        </div>
+                                        <!-- Extra 3 Loose Coins (Removed in Step 1A) -->
+                                        <div id="left-extra-3" onclick="tapLoose('L')" class="cursor-pointer animate-pulse flex items-center justify-center gap-1.5 bg-amber-500/20 border border-dashed border-amber-400 rounded-xl py-1 px-2">
+                                            <span class="text-base">🪙</span><span class="text-base">🪙</span><span class="text-base">🪙</span>
+                                            <span class="text-[10px] font-bold text-amber-300">(3 فكة)</span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                            </div>
+
+                            <!-- Scale Crossbar Line -->
+                            <div class="h-2 bg-amber-500 rounded-full mt-2 mx-4 shadow"></div>
+                        </div>
+
+                        <!-- Scale Triangle Pivot Base -->
+                        <div class="flex flex-col items-center -mt-1">
+                            <div class="w-0 h-0 border-l-[18px] border-l-transparent border-r-[18px] border-r-transparent border-b-[24px] border-b-amber-400"></div>
+                            <div class="w-24 h-2 bg-slate-700 rounded-full"></div>
+                        </div>
+                    </div>
+
+                    <!-- Step-by-Step Touch Controls for the Scale -->
+                    <div id="p1-controls" class="space-y-2.5 pt-1">
+                        
+                        <!-- Prompt Box -->
+                        <div id="p1-guide-text" class="bg-indigo-50 border-2 border-indigo-200 text-indigo-950 rounded-2xl p-3 text-xs font-extrabold leading-relaxed">
+                            💡 <b>الخطوة ١:</b> الصندوقين في الكفة الشمال معاهم <b>3 عملات فكة</b> مضايقينهم. جرّب بنفسك: اضغط على العملات الفكة المنقطة في أي كفة وشوف الميزان هيعمل إيه!
+                        </div>
+
+                        <!-- Action Button 1A -->
+                        <button id="btn-p1-step1" onclick="runPhase1Step1()" class="hidden btn-touch w-full bg-amber-400 hover:bg-amber-300 text-slate-950 border-amber-600 font-black py-3.5 px-4 rounded-2xl text-sm shadow-sm flex items-center justify-center gap-2">
+                            <span>✋ اشيل الـ 3 عملات الفكة من الكفة الشمال</span>
+                        </button>
+
+                        <!-- Action Button 1B (Hidden initially) -->
+                        <button id="btn-p1-step2" onclick="runPhase1Step2()" class="hidden btn-touch w-full bg-rose-600 hover:bg-rose-500 text-white border-rose-800 font-black py-3.5 px-4 rounded-2xl text-sm shadow-sm flex items-center justify-center gap-2">
+                            <span>⚖️ اشيل 3 عملات من الكفة اليمين كمان عشان نعدل الميزان!</span>
+                        </button>
+
+                        <!-- Action Button 1C: Visual Split Line (Hidden initially) -->
+                        <button id="btn-p1-step3" onclick="runPhase1Step3()" class="hidden btn-touch w-full bg-indigo-600 hover:bg-indigo-500 text-white border-indigo-800 font-black py-3.5 px-4 rounded-2xl text-sm shadow-sm flex items-center justify-center gap-2">
+                            <span>✂️ اقسم الكفتين نصين بالتساوي (خط التقسيم)</span>
+                        </button>
+
+                        <!-- Final Visual Discovery Banner -->
+                        <div id="p1-discovery-box" class="hidden step-enter bg-emerald-50 border-2 border-emerald-500 rounded-2xl p-3.5 text-center space-y-2">
+                            <div class="text-xs font-black text-emerald-900">
+                                🎯 بص على الصف اللي فوق المنوّر بالأخضر بعد خط التقسيم:
+                            </div>
+                            <div class="bg-white border-2 border-emerald-600 rounded-xl py-2 px-4 inline-flex items-center gap-3 text-lg font-black shadow-sm">
+                                <span>📦 واحد</span>
+                                <span class="text-emerald-600">=</span>
+                                <span>🪙🪙🪙🪙 (4 عملات)</span>
+                            </div>
+                            <p class="text-xs font-bold text-slate-700">
+                                من غير ما نحفظ أي قوانين: شلنا الـ 3 الفكة من الناحيتين، وبعدين قسمنا الكفتين نصين!
+                            </p>
+                        </div>
+
+                    </div>
+                </div>
+            </section>
+
+
+            <!-- =================================================================
+                 PHASE 2: كوبري الرموز وسر عكس الإشارة (BRIDGE TO ALGEBRA)
+                 ================================================================= -->
+            <section id="phase-1" class="phase-section hidden space-y-4">
+                
+                <div class="flex items-center justify-between">
+                    <span class="bg-sky-100 text-sky-950 border border-sky-400 text-xs font-black px-3 py-1 rounded-full">
+                        المرحلة ٢ من ٤ • كوبري الرموز وسر عكس الإشارة
+                    </span>
+                    <span class="text-xs font-bold text-slate-500">ترجمة الرسمة للرياضيات</span>
+                </div>
+
+                <div class="bg-white rounded-3xl p-4 border-2 border-slate-200 shadow-sm space-y-4">
+                    <h2 class="text-base font-black text-slate-900">
+                        في الرياضيات، بدل ما نرسم صناديق وعملات، بنكتبها برموز سريعة.
+                        <span class="block text-xs font-bold text-sky-700 mt-1">👇 اضغط على كل كارت عشان تترجمه للرموز:</span>
+                    </h2>
+
+                    <!-- 3 Interactive Translation Cards -->
+                    <div class="grid grid-cols-3 gap-2 text-center">
+                        <button onclick="flipCard(0)" id="bridge-card-0" class="btn-touch bg-slate-50 border-2 border-slate-300 rounded-2xl p-2.5 flex flex-col items-center justify-between min-h-[105px]">
+                            <span class="text-2xl">📦📦</span>
+                            <span class="text-[11px] font-extrabold text-slate-700">صندوقين مجهولين</span>
+                            <span id="bridge-sym-0" class="bg-slate-200 text-slate-700 text-xs font-black px-2 py-0.5 rounded-md">اضغط للكشف</span>
+                        </button>
+
+                        <button onclick="flipCard(1)" id="bridge-card-1" class="btn-touch bg-slate-50 border-2 border-slate-300 rounded-2xl p-2.5 flex flex-col items-center justify-between min-h-[105px]">
+                            <span class="text-xl">🪙🪙🪙</span>
+                            <span class="text-[11px] font-extrabold text-slate-700">3 عملات مضافة</span>
+                            <span id="bridge-sym-1" class="bg-slate-200 text-slate-700 text-xs font-black px-2 py-0.5 rounded-md">اضغط للكشف</span>
+                        </button>
+
+                        <button onclick="flipCard(2)" id="bridge-card-2" class="btn-touch bg-slate-50 border-2 border-slate-300 rounded-2xl p-2.5 flex flex-col items-center justify-between min-h-[105px]">
+                            <span class="text-2xl">⚖️ 11</span>
+                            <span class="text-[11px] font-extrabold text-slate-700">بتساوي 11 عملة</span>
+                            <span id="bridge-sym-2" class="bg-slate-200 text-slate-700 text-xs font-black px-2 py-0.5 rounded-md">اضغط للكشف</span>
+                        </button>
+                    </div>
+
+                    <!-- Full Translated Equation Box -->
+                    <div id="p2-full-eq-box" class="hidden step-enter bg-slate-900 text-white rounded-2xl p-4 text-center space-y-3">
+                        <div class="text-xs font-bold text-amber-300">✨ كده الميزان كله اتحول لمعادلة رياضية:</div>
+                        <div class="text-2xl math-ltr tracking-wider bg-slate-800 py-2 px-4 rounded-xl border border-slate-700">
+                            <span class="text-rose-400">2</span><span class="text-indigo-400">x</span> + <span class="text-amber-400">3</span> = 11
+                        </div>
+                        <div class="text-[11px] text-slate-300 font-bold">
+                            لاحظ إن <span class="coeff-badge math-ltr">2x</span> معناها <b>الـ 2 لازقة جنب الـ x</b> (يعني مضروبة فيها: صندوقين).
+                        </div>
+                    </div>
+
+                    <!-- Secret of Opposite Sign Interactive Box -->
+                    <div id="p2-opposite-secret" class="hidden step-enter bg-amber-50 border-2 border-amber-400 rounded-2xl p-3.5 space-y-3">
+                        <div class="flex items-center gap-1.5 text-amber-950 font-black text-xs">
+                            <span>🕵️‍♂️</span>
+                            <span>سر المهنة: ليه بننقل الرقم «بعكس الإشارة»؟</span>
+                        </div>
+                        <p class="text-xs font-bold text-slate-700 leading-relaxed">
+                            في الميزان شلنا 3 عملات من الشمال وشلنا 3 من اليمين. في الكشكول بدل ما نكتب (<span class="math-ltr">- 3</span>) تحت الناحيتين، بنخفيها من الشمال وتظهر في اليمين <b>بعكس إشارتها</b>!
+                        </p>
+
+                        <button onclick="animateOppositeSignMove()" id="btn-p2-animate" class="btn-touch w-full bg-indigo-600 hover:bg-indigo-500 text-white border-indigo-800 font-black py-3 rounded-xl text-xs shadow">
+                            🎬 شغّل حركة النقل بعكس الإشارة
+                        </button>
+
+                        <!-- Step-by-step animated lines -->
+                        <div id="p2-anim-lines" class="hidden space-y-2 pt-1">
+                            <div class="bg-white border-2 border-slate-300 rounded-xl p-2.5 text-center">
+                                <span class="text-[11px] font-bold text-slate-500 block">٠. في الميزان شلنا 3 من الكفتين، فالـ (+ 3) والـ (- 3) بيلغوا بعض:</span>
+                                <span class="math-ltr text-lg text-slate-900">2x + 3 <span class="text-rose-600">- 3</span> = 11 <span class="text-rose-600">- 3</span></span>
+                            </div>
+                            <div class="bg-white border-2 border-slate-300 rounded-xl p-2.5 text-center">
+                                <span class="text-[11px] font-bold text-slate-500 block">١. ننقل الـ (+ 3) بعكس الإشارة في مربع مميز:</span>
+                                <span class="math-ltr text-lg text-slate-900">2x = 11 <span class="bg-amber-200 border-2 border-slate-900 px-2 py-0.5 rounded-md">- 3</span></span>
+                            </div>
+                            <div class="bg-white border-2 border-slate-300 rounded-xl p-2.5 text-center">
+                                <span class="text-[11px] font-bold text-slate-500 block">٢. نحسب الطرح في السطر الجديد:</span>
+                                <span class="math-ltr text-lg text-slate-900">2x = 8</span>
+                            </div>
+                            <div class="bg-emerald-100 border-2 border-emerald-500 rounded-xl p-2.5 text-center">
+                                <span class="text-[11px] font-black text-emerald-900 block">٣. نقسم على الـ 2 اللي جنب الـ x (زي خط تقسيم الميزان):</span>
+                                <span class="math-ltr text-lg text-emerald-950">x = 8 / 2 &nbsp;➜&nbsp; x = 4</span>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+            </section>
+
+
+            <!-- =================================================================
+                 PHASE 3: قاعدة تغليف وفك الهدية (WHY ORDER MATTERS)
+                 ================================================================= -->
+            <section id="phase-2" class="phase-section hidden space-y-4">
+                
+                <div class="flex items-center justify-between">
+                    <span class="bg-purple-100 text-purple-950 border border-purple-400 text-xs font-black px-3 py-1 rounded-full">
+                        المرحلة ٣ من ٤ • قاعدة تغليف وفك الهدية 🎁
+                    </span>
+                    <span class="text-xs font-bold text-slate-500">ترتيب الخطوات</span>
+                </div>
+
+                <div class="bg-white rounded-3xl p-4 border-2 border-slate-200 shadow-sm space-y-4">
+                    
+                    <!-- CRITICAL USER TEXT REQUIREMENT -->
+                    <div class="bg-slate-900 text-white rounded-2xl p-3.5 border-2 border-amber-400 shadow-sm">
+                        <div class="text-[11px] font-black text-amber-400 mb-1">🤔 السؤال اللي بيحيّر كل الطلاب:</div>
+                        <h2 class="text-sm sm:text-base font-black leading-relaxed">
+                            أكتر سؤال بيلخبط: أخلص من
+                            <span class="bg-rose-500 text-white px-2 py-0.5 rounded-lg mx-0.5 inline-block">
+                                الـ <span class="math-ltr">2</span> اللي جنب الـ <span class="math-ltr">x</span>
+                            </span>
+                            الأول ولا من الـ
+                            <span class="bg-sky-500 text-white px-2 py-0.5 rounded-lg mx-0.5 inline-block math-ltr">
+                                + 3
+                            </span>
+                            الأول؟
+                        </h2>
+                    </div>
+
+                    <p class="text-xs font-bold text-slate-600 leading-relaxed">
+                        عشان عمرك ما تنساها، تخيل إن الـ <span class="math-ltr font-black text-slate-900">x</span> دي <b>هدية</b> وإحنا بنغلّفها خطوة بخطوة:
+                    </p>
+
+                    <!-- Gift Wrapping Visual Box -->
+                    <div class="bg-slate-50 border-2 border-slate-200 rounded-2xl p-4 text-center space-y-3">
+                        
+                        <div class="text-xs font-black text-slate-500" id="gift-stage-label">
+                            اضغط عشان نغلّف الـ x ونشوف مين جوه ومين بره:
+                        </div>
+
+                        <!-- Nested Gift Boxes Visual -->
+                        <div class="py-3 flex items-center justify-center">
+                            <!-- Outer Wrapper (+ 3) -->
+                            <div id="gift-outer-box" class="transition-all duration-300 rounded-2xl p-3 border-2 border-transparent">
+                                <div class="flex items-center justify-center gap-2 math-ltr text-2xl">
+                                    
+                                    <!-- Inner Red Box (2 beside x) -->
+                                    <div id="gift-inner-box" class="transition-all duration-300 rounded-xl px-3 py-2 border-2 border-slate-300 bg-white flex items-center">
+                                        <span id="gift-coeff-2" class="hidden text-rose-600 font-black mr-0.5">2</span>
+                                        <span class="text-indigo-700 font-black">x</span>
+                                    </div>
+
+                                    <!-- Outer +3 Tag -->
+                                    <span id="gift-plus-3" class="hidden text-sky-700 font-black bg-sky-100 border-2 border-sky-500 px-2.5 py-1 rounded-xl">
+                                        + 3
+                                    </span>
+
+                                    <span id="gift-equals-11" class="hidden text-slate-800 font-black">= 11</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Wrapping Step Buttons -->
+                        <div id="gift-wrap-buttons" class="space-y-2">
+                            <button id="btn-wrap-1" onclick="wrapGiftStep(1)" class="btn-touch w-full bg-rose-600 hover:bg-rose-500 text-white border-rose-800 font-black py-3 rounded-xl text-xs">
+                                ١. أول تغليف: نضرب في 2 (نحط الـ 2 لازقة جنب الـ x في علبة حمراء: <span class="math-ltr">2x</span>)
+                            </button>
+
+                            <button id="btn-wrap-2" onclick="wrapGiftStep(2)" class="hidden btn-touch w-full bg-sky-600 hover:bg-sky-500 text-white border-sky-800 font-black py-3 rounded-xl text-xs">
+                                ٢. تاني تغليف: نجمع <span class="math-ltr">+ 3</span> من بره في غلاف أزرق خارجي (<span class="math-ltr">2x + 3 = 11</span>)
+                            </button>
+                        </div>
+
+                        <!-- Unwrapping Interactive Challenge (Unlocked after wrapping) -->
+                        <div id="gift-unwrap-quiz" class="hidden step-enter space-y-3 pt-2 border-t-2 border-dashed border-slate-300 text-right">
+                            <div class="text-xs font-black text-slate-900 text-center">
+                                🔓 دلوقتي عايزين نفتح الهدية ونرجع الـ <span class="math-ltr">x</span> لوحدها.. تفتكر نفتح أنهي غلاف الأول؟
+                            </div>
+
+                            <div class="grid grid-cols-1 gap-2">
+                                <button onclick="tryUnwrapChoice('coeff2')" class="btn-touch w-full bg-white hover:bg-rose-50 border-2 border-rose-300 text-slate-900 font-black py-3 px-3 rounded-xl text-xs flex items-center justify-between">
+                                    <span>أ) أخلص من <b>الـ <span class="math-ltr text-rose-600">2</span> اللي جنب الـ <span class="math-ltr">x</span></b> الأول (نقسم على 2)</span>
+                                    <span class="math-ltr bg-rose-100 text-rose-800 px-2 py-0.5 rounded">2x</span>
+                                </button>
+
+                                <button onclick="tryUnwrapChoice('plus3')" class="btn-touch w-full bg-white hover:bg-sky-50 border-2 border-sky-400 text-slate-900 font-black py-3 px-3 rounded-xl text-xs flex items-center justify-between">
+                                    <span>ب) أخلص من <b>الـ <span class="math-ltr text-sky-700">+ 3</span></b> الأول</span>
+                                    <span class="math-ltr bg-sky-100 text-sky-800 px-2 py-0.5 rounded">+ 3</span>
+                                </button>
+                            </div>
+
+                            <div id="gift-feedback" class="hidden rounded-xl p-3 text-xs font-bold border-2"></div>
+
+                            <!-- Final Unwrap Step: Divide by 2 beside x -->
+                            <button id="btn-unwrap-final" onclick="finishUnwrapCoeff()" class="hidden btn-touch w-full bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-800 font-black py-3 rounded-xl text-xs text-center">
+                                ✂️ دلوقتي العلبة الحمراء بقت لوحدها (<span class="math-ltr">2x = 8</span>): اقسم على الـ 2 اللي جنب الـ x!
+                            </button>
+                        </div>
+
+                    </div>
+
+                </div>
+            </section>
+
+
+            <!-- =================================================================
+                 PHASE 4: المعلّم المساعد وكشكول الحل (CO-PILOT NOTEBOOK)
+                 ================================================================= -->
+            <section id="phase-3" class="phase-section hidden space-y-4">
+                
+                <div class="flex items-center justify-between">
+                    <span class="bg-emerald-100 text-emerald-950 border border-emerald-400 text-xs font-black px-3 py-1 rounded-full">
+                        المرحلة ٤ من ٤ • كشكول الحل مع المعلّم المساعد
+                    </span>
+                    <span class="text-xs font-bold text-slate-500">خطوة بخطوة</span>
+                </div>
+
+                <div class="bg-white rounded-3xl p-4 border-2 border-slate-200 shadow-sm space-y-4">
+                    <div class="flex items-center justify-between border-b-2 border-slate-100 pb-2.5">
+                        <h2 class="text-sm font-black text-slate-900">📝 مسألة الكشكول: حل المعادلة بنفسك</h2>
+                        <span class="math-ltr bg-slate-900 text-amber-400 text-base px-3 py-1 rounded-xl">3x - 2 = 10</span>
+                    </div>
+
+                    <!-- Notebook Paper Lines -->
+                    <div class="bg-amber-50/40 border-2 border-slate-300 rounded-2xl p-3 space-y-2 font-bold" id="notebook-lines">
+                        <div class="flex items-center justify-between border-b border-dashed border-slate-300 pb-1.5">
+                            <span class="text-[11px] text-slate-500">المسألة الأصلية:</span>
+                            <span class="math-ltr text-lg text-slate-900"><span class="coeff-badge">3</span>x - 2 = 10</span>
+                        </div>
+                        <div id="nb-line-1" class="hidden flex items-center justify-between border-b border-dashed border-slate-300 pb-1.5 step-enter">
+                            <span class="text-[11px] text-indigo-700">١. نقل بعكس الإشارة:</span>
+                            <span class="math-ltr text-lg text-slate-900">3x = 10 <span class="bg-amber-200 border border-slate-900 px-1.5 rounded">+ 2</span></span>
+                        </div>
+                        <div id="nb-line-2" class="hidden flex items-center justify-between border-b border-dashed border-slate-300 pb-1.5 step-enter">
+                            <span class="text-[11px] text-indigo-700">٢. نحسب الجمع في سطر جديد:</span>
+                            <span class="math-ltr text-lg text-slate-900">3x = 12</span>
+                        </div>
+                        <div id="nb-line-3" class="hidden flex items-center justify-between step-enter bg-emerald-100/80 p-2 rounded-xl border border-emerald-500">
+                            <span class="text-[11px] font-black text-emerald-900">٣. نقسم على الـ 3 اللي جنب الـ x:</span>
+                            <span class="math-ltr text-lg text-emerald-950">x = 12 ÷ 3 = 4 🏆</span>
+                        </div>
+                    </div>
+
+                    <!-- Interactive Co-Pilot Questions -->
+                    <div id="copilot-box" class="bg-slate-900 text-white rounded-2xl p-4 space-y-3">
+                        <div class="flex items-center gap-2 text-amber-400 text-xs font-black">
+                            <span>🤖 المعلّم المساعد يسألك:</span>
+                        </div>
+
+                        <p id="cp-question" class="text-xs sm:text-sm font-extrabold leading-relaxed">
+                            ١. عينك رادار 👀: أخلص من <b>الـ <span class="math-ltr text-rose-300">3</span> اللي جنب الـ <span class="math-ltr">x</span></b> الأول ولا من الـ <span class="math-ltr text-amber-300">- 2</span> الأول؟
+                        </p>
+
+                        <div id="cp-options" class="grid grid-cols-1 gap-2">
+                            <button onclick="handleCopilot(1, 'wrong')" class="btn-touch bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-bold py-2.5 px-3 rounded-xl text-xs text-right">
+                                أخلص من الـ <span class="math-ltr">3</span> اللي جنب الـ <span class="math-ltr">x</span> الأول
+                            </button>
+                            <button onclick="handleCopilot(1, 'correct')" class="btn-touch bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-bold py-2.5 px-3 rounded-xl text-xs text-right">
+                                أخلص من الـ <span class="math-ltr">(- 2)</span> الأول
+                            </button>
+                        </div>
+
+                        <div id="cp-feedback" class="hidden rounded-xl p-2.5 text-xs font-bold"></div>
+                    </div>
+
+                    <!-- Final Celebration Summary Card -->
+                    <div id="final-victory-card" class="hidden step-enter bg-gradient-to-br from-emerald-600 to-teal-800 text-white rounded-2xl p-4 text-center space-y-2 shadow-lg">
+                        <div class="text-2xl">🎉🏆</div>
+                        <h3 class="text-base font-black">أنت دلوقتي بتفكر زي علماء الرياضيات!</h3>
+                        <p class="text-xs font-bold text-emerald-100 leading-relaxed">
+                            فهمت الميزان، وعرفت ليه بننقل بعكس الإشارة، وليه بنخلص من الجمع والطرح قبل الرقم اللي لازق جنب الـ <span class="math-ltr">x</span>!
+                        </p>
+                    </div>
+
+                </div>
+            </section>
+
+        </main>
+
+
+        <!-- =====================================================================
+             BOTTOM STICKY THUMB BAR (CONTINUE BUTTON)
+             ===================================================================== -->
+        <footer class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[480px] z-40 bg-white/95 backdrop-blur border-t-2 border-slate-200 px-4 py-3 shadow-lg">
+            <div class="flex items-center justify-between gap-3">
+                <div id="bottom-status-text" class="text-xs font-extrabold text-slate-500 flex items-center gap-1.5">
+                    <span class="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span>
+                    <span>نفّذ الخطوة التفاعلية لفتح التالي</span>
+                </div>
+
+                <button id="main-continue-btn" onclick="goNextPhase()" disabled class="btn-touch bg-slate-200 text-slate-400 border-slate-300 font-black px-6 py-2.5 rounded-xl text-sm cursor-not-allowed">
+                    المرحلة التالية ⬅
+                </button>
+            </div>
+        </footer>
+
+    </div>
+
+
+    <!-- =========================================================================
+         INTERACTIVE ENGINE JAVASCRIPT
+         ========================================================================= -->
+    <script>
+        let currentPhase = 0;
+        const totalPhases = 4;
+        let phaseDone = [false, false, false, false];
+        let bridgeFlipped = [false, false, false];
+
+        function renderPhaseBar() {
+            const bar = document.getElementById('phase-progress-bar');
+            const titles = ['١. الميزان', '٢. الرموز', '٣. الهدية', '٤. الكشكول'];
+            bar.innerHTML = '';
+            for (let i = 0; i < totalPhases; i++) {
+                const btn = document.createElement('button');
+                btn.onclick = () => {
+                    if (i <= currentPhase || phaseDone[i] || !document.getElementById('teacher-drawer').classList.contains('hidden')) {
+                        jumpToPhase(i);
+                    }
+                };
+                let cls = 'bg-slate-800 text-slate-400 border-slate-700';
+                if (i === currentPhase) {
+                    cls = 'bg-amber-400 text-slate-950 border-amber-500 font-black shadow';
+                } else if (phaseDone[i]) {
+                    cls = 'bg-emerald-600 text-white border-emerald-500 font-bold';
+                }
+                btn.className = `text-[11px] py-1 px-1 rounded-lg border transition-all truncate ${cls}`;
+                btn.innerText = titles[i];
+                bar.appendChild(btn);
+            }
+        }
+
+        function unlockNextPhase(msg = "ممتاز! اضغط للانتقال للمرحلة التالية") {
+            phaseDone[currentPhase] = true;
+            renderPhaseBar();
+            const btn = document.getElementById('main-continue-btn');
+            const st = document.getElementById('bottom-status-text');
+            st.innerHTML = `<span class="text-emerald-600 font-black">✔</span> <span class="text-emerald-800 font-black">${msg}</span>`;
+            btn.disabled = false;
+            btn.className = "btn-touch bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-800 font-black px-6 py-2.5 rounded-xl text-sm cursor-pointer pop-anim shadow";
+            btn.innerText = currentPhase === totalPhases - 1 ? "إعادة الرحلة 🔄" : "المرحلة التالية ⬅";
+        }
+
+        function lockNextPhase() {
+            const btn = document.getElementById('main-continue-btn');
+            const st = document.getElementById('bottom-status-text');
+            st.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span><span>نفّذ الخطوة التفاعلية لفتح التالي</span>`;
+            btn.disabled = true;
+            btn.className = "btn-touch bg-slate-200 text-slate-400 border-slate-300 font-black px-6 py-2.5 rounded-xl text-sm cursor-not-allowed";
+            btn.innerText = "المرحلة التالية ⬅";
+        }
+
+        function jumpToPhase(idx) {
+            currentPhase = idx;
+            document.querySelectorAll('.phase-section').forEach((sec, i) => {
+                sec.classList.toggle('hidden', i !== idx);
+            });
+            renderPhaseBar();
+            if (phaseDone[currentPhase]) {
+                unlockNextPhase("تم إنجاز هذه المرحلة!");
+            } else {
+                lockNextPhase();
+            }
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function goNextPhase() {
+            if (currentPhase < totalPhases - 1) {
+                jumpToPhase(currentPhase + 1);
+            } else {
+                jumpToPhase(0);
+            }
+        }
+
+        function toggleTeacherMenu() {
+            const dr = document.getElementById('teacher-drawer');
+            dr.classList.toggle('hidden');
+            renderPhaseBar();
+        }
+
+        /* =====================================================================
+           PHASE 1 LOGIC: BALANCE SCALE & VISUAL SPLIT LINE
+           ===================================================================== */
+        function runPhase1Step1() {
+            // Remove 3 loose coins from left pan and tilt beam toward heavier right side
+            document.getElementById('left-extra-3').classList.add('hidden');
+            document.getElementById('left-extra-label').innerText = 'فقط';
+            document.getElementById('scale-beam-wrapper').style.transform = 'rotate(7deg)';
+
+            const pill = document.getElementById('scale-status-pill');
+            pill.className = "text-center text-xs font-black py-1 px-3 rounded-full bg-rose-500/30 text-rose-200 border border-rose-400 mb-3 shake-anim";
+            pill.innerText = "⚠️ الميزان مال! الكفة اليمين بقت أتقل بـ 3 عملات!";
+
+            document.getElementById('p1-guide-text').innerHTML = `⚖️ <b>الخطوة ٢:</b> الميزان اختل! عشان الكفتين يرجعوا قد بعض، لازم نشيل <b>3 عملات من الكفة اليمين كمان</b>.`;
+            document.getElementById('btn-p1-step1').classList.add('hidden');
+            document.getElementById('btn-p1-step2').classList.remove('hidden');
+        }
+
+        function runPhase1Step2() {
+            // Remove 3 coins from right pan -> flat balance again (2 boxes = 8 coins arranged in 2 rows of 4)
+            document.getElementById('right-extra-3').classList.add('hidden');
+            document.getElementById('right-coin-count').innerText = '8';
+            document.getElementById('scale-beam-wrapper').style.transform = 'rotate(0deg)';
+
+            const pill = document.getElementById('scale-status-pill');
+            pill.className = "text-center text-xs font-black py-1 px-3 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 mb-3 pop-anim";
+            pill.innerText = "⚖️ الميزان اتعدل! (صندوقين = 8 عملات في صفين)";
+
+            document.getElementById('p1-guide-text').innerHTML = `✂️ <b>الخطوة ٣ (خط التقسيم البصري):</b> دلوقتي عندنا صندوقين في صفين، وقدامهم 8 عملات مرصوصين في صفين (4 فوق و 4 تحت). اضغط عشان نقسمهم نصين بخط قاطع!`;
+            document.getElementById('btn-p1-step2').classList.add('hidden');
+            document.getElementById('btn-p1-step3').classList.remove('hidden');
+        }
+
+        function runPhase1Step3() {
+            // Activate visual split laser line across both pans & highlight top row (1 box = 4 coins)
+            document.getElementById('visual-split-line').classList.add('active');
+            document.getElementById('left-row-top').classList.add('highlighted');
+            document.getElementById('right-row-top').classList.add('highlighted');
+            document.getElementById('left-row-bottom').classList.add('dim');
+            document.getElementById('right-row-bottom').classList.add('dim');
+
+            const pill = document.getElementById('scale-status-pill');
+            pill.className = "text-center text-xs font-black py-1 px-3 rounded-full bg-amber-400 text-slate-950 mb-3 pop-anim";
+            pill.innerText = "🎉 قسمنا بالنص! كل صف فيه: صندوق واحد = 4 عملات!";
+
+            document.getElementById('btn-p1-step3').classList.add('hidden');
+            document.getElementById('p1-discovery-box').classList.remove('hidden');
+            unlockNextPhase("شوفنا الحل بعنينا! يلا نترجمه لرموز");
+        }
+
+        /* =====================================================================
+           PHASE 2 LOGIC: BRIDGE TO ALGEBRA & OPPOSITE SIGN
+           ===================================================================== */
+        function flipCard(idx) {
+            bridgeFlipped[idx] = true;
+            const card = document.getElementById(`bridge-card-${idx}`);
+            const sym = document.getElementById(`bridge-sym-${idx}`);
+            card.classList.add('border-indigo-500', 'bg-indigo-50/50', 'pop-anim');
+
+            if (idx === 0) {
+                sym.className = "bg-rose-600 text-white text-sm font-black px-3 py-0.5 rounded-lg math-ltr";
+                sym.innerText = "2x";
+            } else if (idx === 1) {
+                sym.className = "bg-amber-500 text-slate-950 text-sm font-black px-3 py-0.5 rounded-lg math-ltr";
+                sym.innerText = "+ 3";
+            } else if (idx === 2) {
+                sym.className = "bg-emerald-600 text-white text-sm font-black px-3 py-0.5 rounded-lg math-ltr";
+                sym.innerText = "= 11";
+            }
+
+            if (bridgeFlipped[0] && bridgeFlipped[1] && bridgeFlipped[2]) {
+                document.getElementById('p2-full-eq-box').classList.remove('hidden');
+                document.getElementById('p2-opposite-secret').classList.remove('hidden');
+            }
+        }
+
+        function animateOppositeSignMove() {
+            document.getElementById('btn-p2-animate').classList.add('hidden');
+            document.getElementById('p2-anim-lines').classList.remove('hidden');
+            unlockNextPhase("عرفت سر عكس الإشارة! ادخل على قاعدة الهدية");
+        }
+
+        /* =====================================================================
+           PHASE 3 LOGIC: GIFT WRAPPING & UNWRAPPING ORDER
+           ===================================================================== */
+        function wrapGiftStep(step) {
+            if (step === 1) {
+                document.getElementById('gift-coeff-2').classList.remove('hidden');
+                const inner = document.getElementById('gift-inner-box');
+                inner.className = "transition-all duration-300 rounded-xl px-3.5 py-2 border-2 border-rose-600 bg-rose-50 flex items-center pop-anim shadow-sm";
+                document.getElementById('gift-stage-label').innerHTML = `📦 <b>العلبة الداخلية الحمراء (<span class="math-ltr">2x</span>):</b> الـ 2 لازقة جنب الـ x جوه العلبة!`;
+                document.getElementById('btn-wrap-1').classList.add('hidden');
+                document.getElementById('btn-wrap-2').classList.remove('hidden');
+            } else if (step === 2) {
+                document.getElementById('gift-plus-3').classList.remove('hidden');
+                document.getElementById('gift-equals-11').classList.remove('hidden');
+                const outer = document.getElementById('gift-outer-box');
+                outer.className = "transition-all duration-300 rounded-2xl p-3.5 border-2 border-sky-500 bg-sky-50/60 pop-anim shadow-sm";
+                document.getElementById('gift-stage-label').innerHTML = `🎁 <b>الغلاف الخارجي الأزرق (<span class="math-ltr">2x + 3 = 11</span>):</b> الـ <span class="math-ltr">+ 3</span> محاوطة العلبة من بره!`;
+                document.getElementById('btn-wrap-2').classList.add('hidden');
+                document.getElementById('gift-unwrap-quiz').classList.remove('hidden');
+            }
+        }
+
+        function tryUnwrapChoice(choice) {
+            const fb = document.getElementById('gift-feedback');
+            fb.classList.remove('hidden', 'bg-rose-50', 'border-rose-400', 'text-rose-900', 'bg-emerald-50', 'border-emerald-500', 'text-emerald-900', 'shake-anim');
+
+            if (choice === 'coeff2') {
+                void fb.offsetWidth;
+                fb.classList.add('bg-rose-50', 'border-rose-400', 'text-rose-900', 'shake-anim');
+                fb.innerHTML = `🚫 <b>مينفعش!</b> إزاي تمد إيدك جوه العلبة الحمراء وتقسم على <b>الـ <span class="math-ltr">2</span> اللي جنب الـ <span class="math-ltr">x</span></b> والغلاف الأزرق الخارجي (<span class="math-ltr">+ 3</span>) لسه مقفول من بره؟ لازم نفك الغلاف اللي بره الأول!`;
+            } else {
+                fb.classList.add('bg-emerald-50', 'border-emerald-500', 'text-emerald-900', 'pop-anim');
+                fb.innerHTML = `🎯 <b>تفكير عبقري!</b> نفك الغلاف الخارجي (<span class="math-ltr">+ 3</span>) الأول بأننا نوديه الناحية التانية (<span class="math-ltr">- 3</span>)، فتتبقى العلبة الحمراء لوحدها!`;
+                document.getElementById('gift-plus-3').classList.add('hidden');
+                document.getElementById('gift-outer-box').className = "transition-all duration-300 rounded-2xl p-2 border-2 border-transparent";
+                document.getElementById('gift-equals-11').innerText = "= 11 - 3";
+                const bf = document.getElementById('btn-unwrap-final');
+                bf.innerHTML = '🧮 احسب <span class="math-ltr">11 - 3</span> في سطر جديد';
+                bf.classList.remove('hidden');
+            }
+        }
+
+        function finishUnwrapCoeff() {
+            const eq = document.getElementById('gift-equals-11');
+            const bf = document.getElementById('btn-unwrap-final');
+            if (unwrapStage === 0) {
+                eq.innerText = "= 8";
+                bf.innerHTML = '✂️ اقسم على الـ <span class="math-ltr">2</span> اللي جنب الـ <span class="math-ltr">x</span>';
+                unwrapStage = 1;
+            } else if (unwrapStage === 1) {
+                document.getElementById('gift-coeff-2').classList.add('hidden');
+                document.getElementById('gift-inner-box').className = "transition-all duration-300 rounded-xl px-4 py-2 border-2 border-emerald-600 bg-emerald-50 flex items-center pop-anim";
+                eq.innerText = "= 8 ÷ 2";
+                bf.innerHTML = '🧮 احسب <span class="math-ltr">8 ÷ 2</span> في سطر جديد';
+                unwrapStage = 2;
+            } else {
+                eq.innerText = "= 4 🎉";
+                bf.classList.add('hidden');
+                unlockNextPhase("فهمت ليه بنخلص من الجمع قبل المعامل! يلا نحل في الكشكول");
+            }
+        }
+
+        /* =====================================================================
+           PHASE 4 LOGIC: CO-PILOT NOTEBOOK
+           ===================================================================== */
+        function handleCopilot(step, status) {
+            const fb = document.getElementById('cp-feedback');
+            const q = document.getElementById('cp-question');
+            const opts = document.getElementById('cp-options');
+            fb.classList.remove('hidden', 'bg-rose-900/80', 'text-rose-200', 'bg-emerald-900/80', 'text-emerald-200', 'shake-anim');
+
+            if (step === 1) {
+                if (status === 'wrong') {
+                    fb.classList.add('bg-rose-900/80', 'text-rose-200', 'shake-anim');
+                    fb.innerHTML = `❌ افتكر الهدية! الـ 3 لازقة جنب الـ x جوه العلبة، لازم نخلص من الـ (- 2) اللي بره الأول.`;
+                } else {
+                    fb.classList.add('bg-emerald-900/80', 'text-emerald-200');
+                    fb.innerHTML = `✔ صح جداً! الـ (- 2) هي الأبعد فننقلها الأول.`;
+                    q.innerHTML = `٢. لما ننقل الـ <span class="math-ltr text-amber-300">- 2</span> الناحية التانية، نكتب إيه في السطر الجديد؟ (تذكر قانون عدم التسرع!):`;
+                    opts.innerHTML = `
+                        <button onclick="handleCopilot(2, 'rush')" class="btn-touch bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-bold py-2.5 px-3 rounded-xl text-xs text-right">
+                            نكتب <span class="math-ltr">3x = 12</span>
+                        </button>
+                        <button onclick="handleCopilot(2, 'correct')" class="btn-touch bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-bold py-2.5 px-3 rounded-xl text-xs text-right">
+                            نكتب <span class="math-ltr">3x = 10 + 2</span>
+                        </button>
+                    `;
+                }
+            } else if (step === 2) {
+                if (status === 'rush') {
+                    fb.classList.add('bg-rose-900/80', 'text-rose-200', 'shake-anim');
+                    fb.innerHTML = `⚠️ حاسب! اتفقنا في الحصة منعملش الحسبة مرة واحدة في دماغنا عشان منغلطش في الإشارات! اكتب <span class="math-ltr">3x = 10 + 2</span> الأول.`;
+                } else {
+                    document.getElementById('nb-line-1').classList.remove('hidden');
+                    fb.classList.add('bg-emerald-900/80', 'text-emerald-200');
+                    fb.innerHTML = `✔ ممتاز! كتبنا <span class="math-ltr">3x = 10 + 2</span> في الكشكول.`;
+                    q.innerHTML = `٣. دلوقتي في السطر الجديد، احسب <span class="math-ltr">10 + 2</span>:`;
+                    opts.innerHTML = `
+                        <button onclick="handleCopilot(3, 'correct')" class="btn-touch bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-bold py-2.5 px-3 rounded-xl text-xs text-center math-ltr text-base">
+                            3x = 12
+                        </button>
+                    `;
+                }
+            } else if (step === 3) {
+                document.getElementById('nb-line-2').classList.remove('hidden');
+                fb.classList.add('bg-emerald-900/80', 'text-emerald-200');
+                fb.innerHTML = `✔ فاضل خطوة واحدة بس!`;
+                q.innerHTML = `٤. إزاي نخلص من <b>الـ <span class="math-ltr text-rose-300">3</span> اللي جنب الـ <span class="math-ltr">x</span></b> في <span class="math-ltr">3x = 12</span>؟`;
+                opts.innerHTML = `
+                    <button onclick="handleCopilot(4, 'wrong')" class="btn-touch bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-bold py-2.5 px-3 rounded-xl text-xs text-right">
+                        نطرح <span class="math-ltr">3</span> من الطرفين
+                    </button>
+                    <button onclick="handleCopilot(4, 'correct')" class="btn-touch bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-bold py-2.5 px-3 rounded-xl text-xs text-right">
+                        نقسم الطرفين على <span class="math-ltr">3</span>
+                    </button>
+                `;
+            } else if (step === 4) {
+                if (status === 'wrong') {
+                    fb.classList.add('bg-rose-900/80', 'text-rose-200', 'shake-anim');
+                    fb.innerHTML = `❌ الـ 3 اللي جنب الـ x مضروبة فيها مش مجموعة! عكس الضرب هو القسمة (زي ما قسمنا الميزان نصين).`;
+                } else {
+                    document.getElementById('nb-line-3').classList.remove('hidden');
+                    document.getElementById('copilot-box').classList.add('hidden');
+                    document.getElementById('final-victory-card').classList.remove('hidden');
+                    unlockNextPhase("أنهيت الدرس بنجاح ١٠٠٪! 🏆");
+                }
+            }
+        }
+
+        function resetCurrentPhase() {
+            phaseDone[currentPhase] = false;
+            lockNextPhase();
+
+            if (currentPhase === 0) {
+                document.getElementById('left-extra-3').classList.remove('hidden');
+                document.getElementById('right-extra-3').classList.remove('hidden');
+                document.getElementById('left-extra-label').innerText = '+ 3 فكة';
+                document.getElementById('right-coin-count').innerText = '11';
+                document.getElementById('scale-beam-wrapper').style.transform = 'rotate(0deg)';
+                document.getElementById('visual-split-line').classList.remove('active');
+                document.getElementById('left-row-top').classList.remove('highlighted');
+                document.getElementById('right-row-top').classList.remove('highlighted');
+                document.getElementById('left-row-bottom').classList.remove('dim');
+                document.getElementById('right-row-bottom').classList.remove('dim');
+                document.getElementById('scale-status-pill').className = "text-center text-xs font-black py-1 px-3 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 mb-3";
+                document.getElementById('scale-status-pill').innerText = "⚖️ الكفتين متساويتين تماماً دلوقتي";
+                document.getElementById('p1-guide-text').innerHTML = `💡 <b>الخطوة ١:</b> الصندوقين في الكفة الشمال معاهم <b>3 عملات فكة</b> مضايقينهم. جرّب بنفسك: اضغط على العملات الفكة المنقطة في أي كفة وشوف الميزان هيعمل إيه!`;
+                document.getElementById('btn-p1-step1').classList.add('hidden'); p1L = p1R = false;
+                document.getElementById('btn-p1-step2').classList.add('hidden');
+                document.getElementById('btn-p1-step3').classList.add('hidden');
+                document.getElementById('p1-discovery-box').classList.add('hidden');
+            } else if (currentPhase === 1) {
+                bridgeFlipped = [false, false, false];
+                for (let i = 0; i < 3; i++) {
+                    const sym = document.getElementById(`bridge-sym-${i}`);
+                    sym.className = "bg-slate-200 text-slate-700 text-xs font-black px-2 py-0.5 rounded-md";
+                    sym.innerText = "اضغط للكشف";
+                    document.getElementById(`bridge-card-${i}`).classList.remove('border-indigo-500', 'bg-indigo-50/50');
+                }
+                document.getElementById('p2-full-eq-box').classList.add('hidden');
+                document.getElementById('p2-opposite-secret').classList.add('hidden');
+                document.getElementById('btn-p2-animate').classList.remove('hidden');
+                document.getElementById('p2-anim-lines').classList.add('hidden');
+            } else if (currentPhase === 2) {
+                document.getElementById('gift-coeff-2').classList.add('hidden');
+                document.getElementById('gift-plus-3').classList.add('hidden');
+                document.getElementById('gift-equals-11').classList.add('hidden');
+                document.getElementById('gift-equals-11').innerText = "= 11";
+                document.getElementById('gift-inner-box').className = "transition-all duration-300 rounded-xl px-3 py-2 border-2 border-slate-300 bg-white flex items-center";
+                document.getElementById('gift-outer-box').className = "transition-all duration-300 rounded-2xl p-3 border-2 border-transparent";
+                document.getElementById('btn-wrap-1').classList.remove('hidden');
+                document.getElementById('btn-wrap-2').classList.add('hidden');
+                document.getElementById('gift-stage-label').innerText = "اضغط عشان نغلّف الـ x ونشوف مين جوه ومين بره:";
+                document.getElementById('gift-unwrap-quiz').classList.add('hidden'); unwrapStage = 0;
+                document.getElementById('gift-feedback').classList.add('hidden');
+                document.getElementById('btn-unwrap-final').classList.add('hidden');
+            } else if (currentPhase === 3) {
+                document.getElementById('nb-line-1').classList.add('hidden');
+                document.getElementById('nb-line-2').classList.add('hidden');
+                document.getElementById('nb-line-3').classList.add('hidden');
+                document.getElementById('copilot-box').classList.remove('hidden');
+                document.getElementById('final-victory-card').classList.add('hidden');
+                document.getElementById('cp-feedback').classList.add('hidden');
+                document.getElementById('cp-question').innerHTML = `١. عينك رادار 👀: أخلص من <b>الـ <span class="math-ltr text-rose-300">3</span> اللي جنب الـ <span class="math-ltr">x</span></b> الأول ولا من الـ <span class="math-ltr text-amber-300">- 2</span> الأول؟`;
+                document.getElementById('cp-options').innerHTML = `
+                    <button onclick="handleCopilot(1, 'wrong')" class="btn-touch bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-bold py-2.5 px-3 rounded-xl text-xs text-right">
+                        أخلص من الـ <span class="math-ltr">3</span> اللي جنب الـ <span class="math-ltr">x</span> الأول
+                    </button>
+                    <button onclick="handleCopilot(1, 'correct')" class="btn-touch bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-bold py-2.5 px-3 rounded-xl text-xs text-right">
+                        أخلص من الـ <span class="math-ltr">(- 2)</span> الأول
+                    </button>
+                `;
+            }
+            renderPhaseBar();
+        }
+
+        let p1L = false, p1R = false, unwrapStage = 0;
+        function tapLoose(side) {
+            if (side === 'L') {
+                if (p1L) return;
+                p1L = true;
+                document.getElementById('left-extra-3').classList.add('hidden');
+                document.getElementById('left-extra-label').innerText = 'فقط';
+            } else {
+                if (p1R) return;
+                p1R = true;
+                document.getElementById('right-extra-3').classList.add('hidden');
+                document.getElementById('right-coin-count').innerText = '8';
+            }
+            if (p1L && p1R) { runPhase1Step2(); return; }
+            document.getElementById('scale-beam-wrapper').style.transform = p1L ? 'rotate(7deg)' : 'rotate(-7deg)';
+            const pill = document.getElementById('scale-status-pill');
+            pill.className = "text-center text-xs font-black py-1 px-3 rounded-full bg-rose-500/30 text-rose-200 border border-rose-400 mb-3 shake-anim";
+            pill.innerText = p1L ? "⚠️ الميزان مال لليمين!" : "⚠️ الميزان مال لليسار!";
+            document.getElementById('p1-guide-text').innerHTML = `⚖️ الميزان اختل! إيه اللي لازم يحصل عشان يرجع متعادل؟ جرّب!`;
+        }
+        function shuffleOpts(el) { if (el) [...el.children].sort(() => Math.random() - 0.5).forEach(c => el.appendChild(c)); }
+        const _hc = handleCopilot;
+        handleCopilot = function (a, b) { const o = document.getElementById('cp-options'), before = o.innerHTML; _hc(a, b); if (o.innerHTML !== before) shuffleOpts(o); };
+
+        // Init
+        shuffleOpts(document.getElementById('cp-options'));
+        shuffleOpts(document.querySelector('#gift-unwrap-quiz .grid'));
+        renderPhaseBar();
+    </script>
+</body>
+</html>

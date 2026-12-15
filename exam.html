@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>امتحان الرياضيات الإلكتروني — أ/ أحمد نورالدين</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <link rel="stylesheet" href="assets/exam.css">
+</head>
+<body class="exam-body">
+  <div class="exam-shell">
+    <header class="exam-topbar">
+      <div>
+        <div id="hdr-title" style="font-weight:900;font-size:0.95rem;">امتحان الرياضيات</div>
+        <div id="hdr-student" style="font-size:0.75rem;color:#cbd5e1;">أ/ أحمد نورالدين</div>
+      </div>
+      <div id="timer-pill" class="timer-pill hidden">--:--</div>
+    </header>
+
+    <div id="cheat-banner" class="cheat-banner hidden"></div>
+    <div id="demo-banner" class="caution-box hidden" style="margin:10px 14px 0;">
+      وضع المعاينة التجريبي مفعّل (قبل ربط Supabase). بيانات الدخول التجريبية: هاتف <span class="math-ltr">01012345678</span> — كود <span class="math-ltr">1234</span>.
+    </div>
+
+    <!-- Screen 1: Student Login + Do Not Disturb Caution -->
+    <section id="screen-login" class="exam-card">
+      <h1 style="font-size:1.1rem;font-weight:900;margin-bottom:10px;">دخول الطالب للامتحان</h1>
+      <div class="caution-box">
+        <strong>تنبيه مهم قبل البدء:</strong><br>
+        1. فعّل وضع <strong>عدم الإزعاج (Do Not Disturb)</strong> على هاتفك.<br>
+        2. الخروج من شاشة الامتحان يتم تسجيله للمعلم بوقت الخروج ورقم السؤال (تحذير واحد ثم مخالفة).<br>
+        3. إذا وصلك اتصال هاتفي أثناء الحل لن يُغلق الامتحان، لكن <strong>العداد يستمر في العد</strong> ويُسجّل وقت الخروج.
+      </div>
+
+      <label class="field-label" for="inp-phone">رقم هاتف الطالب</label>
+      <input id="inp-phone" class="exam-input math-ltr" type="tel" inputmode="tel" placeholder="01012345678">
+
+      <label class="field-label" for="inp-pin">الكود السري الخاص بك (PIN)</label>
+      <input id="inp-pin" class="exam-input math-ltr" type="password" inputmode="numeric" maxlength="6" placeholder="••••">
+
+      <p id="login-error" style="color:var(--rose);font-weight:800;font-size:0.85rem;margin-top:8px;"></p>
+      <button id="btn-start" type="button" class="btn-primary" style="margin-top:12px;">بدء الامتحان الآن</button>
+    </section>
+
+    <!-- Screen 2: Active Exam -->
+    <section id="screen-exam" class="hidden">
+      <div id="q-stepper" class="q-stepper"></div>
+
+      <div class="exam-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <strong id="q-label" style="color:var(--primary);">سؤال ١</strong>
+          <span id="q-points" class="badge badge-warn"></span>
+        </div>
+
+        <canvas id="q-canvas" class="question-canvas"></canvas>
+
+        <!-- MCQ choices -->
+        <div id="q-choices" class="choice-list hidden"></div>
+
+        <!-- Fill-in-the-blank structured math template -->
+        <div id="q-template-wrap" class="hidden">
+          <div style="font-size:0.82rem;font-weight:800;color:var(--slate-700);margin-top:10px;">
+            اكتب الناتج النهائي داخل الخانات (أرقام فقط):
+          </div>
+          <div id="q-template" class="template-row"></div>
+        </div>
+
+        <!-- In-page camera + crop box -->
+        <div id="q-photo-wrap" style="margin-top:14px;">
+          <button id="btn-camera" type="button" class="btn-secondary" style="width:100%;">
+            📷 تصوير خطوات الحل وتحديد الإجابة
+          </button>
+          <div id="q-photo-preview" class="photo-preview hidden">
+            <img id="q-photo-img" alt="معاينة خطوات الحل">
+            <div id="q-photo-meta" style="font-size:0.78rem;font-weight:700;color:#065f46;"></div>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:8px;margin-top:16px;">
+          <button id="btn-prev" type="button" class="btn-secondary" style="flex:1;">السابق</button>
+          <button id="btn-next" type="button" class="btn-primary" style="flex:1;">التالي</button>
+        </div>
+      </div>
+
+      <div style="padding:12px 14px 28px;">
+        <p id="submit-error" style="color:var(--rose);font-weight:800;font-size:0.85rem;margin-bottom:8px;"></p>
+        <button id="btn-submit" type="button" class="btn-primary" style="background:var(--success-dark);">
+          تسليم الامتحان وإنهاء المحاولة ✓
+        </button>
+      </div>
+    </section>
+
+    <!-- Screen 3: Submitted / Confirmed -->
+    <section id="screen-done" class="exam-card hidden" style="text-align:center;">
+      <div style="font-size:2.4rem;margin-bottom:8px;">✅</div>
+      <h2 id="done-title" style="font-size:1.15rem;font-weight:900;margin-bottom:8px;">تم تسليم الامتحان بنجاح</h2>
+      <p id="done-msg" style="font-size:0.92rem;color:var(--slate-700);line-height:1.7;"></p>
+    </section>
+  </div>
+
+  <script type="module" src="assets/exam-student.js"></script>
+</body>
+</html>

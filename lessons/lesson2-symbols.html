@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>الدرس الثاني: كوبري الرموز — أ/ أحمد نورالدين</title>
+  <link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+
+  <div class="app-shell">
+    <header class="app-header">
+      <div class="app-header-top">
+        <a href="../index.html" class="nav-back-link">الرئيسية ⬅</a>
+        <div style="text-align: center;">
+          <div style="font-size: 0.72rem; font-weight: 800; color: var(--amber);">الدرس الثاني</div>
+          <div id="lesson-header-title" style="font-size: 0.92rem; font-weight: 900; color: #ffffff; display: flex; align-items: center; justify-content: center; gap: 4px;">
+            <span>كوبري الرموز ✨</span>
+          </div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 6px;">
+          <button id="lesson-sound-btn" class="sound-toggle-btn" title="كتم/تشغيل الصوت" aria-label="الصوت">🔊</button>
+          <div class="lesson-menu-wrapper">
+            <button id="lesson-menu-btn" class="lesson-menu-btn" title="خيارات" aria-label="خيارات">⋯</button>
+            <div id="lesson-dropdown-menu" class="lesson-dropdown-menu">
+              <button id="lesson-restart-btn" class="lesson-dropdown-item">
+                <span>🔄</span> <span>إعادة تشغيل الدرس</span>
+              </button>
+            </div>
+          </div>
+          <span class="app-xp-counter">0 XP ⚡</span>
+        </div>
+      </div>
+      <div class="lesson-progress-track">
+        <div id="lesson-progress-bar" class="lesson-progress-fill" style="width: 20%;"></div>
+      </div>
+    </header>
+
+    <main class="app-main" id="lesson-main-content" style="padding: 12px 14px;"></main>
+  </div>
+
+  <script src="../assets/app.js"></script>
+  <script src="../assets/components.js"></script>
+  <script>
+    const LESSON_2_CONFIG = {
+      lessonId: 2,
+      title: 'كوبري الرموز ✨',
+      nextUrl: 'lesson3-gift.html',
+      stages: ['explore', 'notice', 'rule', 'try', 'end'],
+      explore: {
+        type: 'tiles',
+        eq: '2x + 3 = 11',
+        boxes: 2,
+        coeff: 2,
+        loose: 3,
+        op: '+',
+        targetPerBox: 4,
+        rightTotal: 11
+      },
+      notice: [
+        {
+          sentence: '١) ٣+ كانت في الشمال، ولما شلناها ظهر في اليمين ____',
+          choices: [
+            { text: '−٣ (عكس الإشارة)', correct: true, reason: 'صح! لما بنطرح ٣ من الطرفين، بتظهر في الطرف التاني بعكس العملية.' },
+            { text: '+٣ (نفس الإشارة)', correct: false, reason: 'لو بنفس الإشارة يبقى زودنا مش عكسنا العملية!' },
+            { text: 'اختفت خالص', correct: false, reason: 'مينفعش تختفي من غير ما نأثر على الطرف التاني بنفس القيمة.' }
+          ]
+        },
+        {
+          sentence: '٢) ده حصل لأننا ____ من الطرفين.',
+          choices: [
+            { text: 'طرحنا ٣ من الطرفين', correct: true, reason: 'صح! لأن أي عملية بتتعمل في طرف لازم تتعمل في الطرف التاني.' },
+            { text: 'طرحنا ٣ من الشمال بس', correct: false, reason: 'لو طرحنا من الشمال بس المعادلة هتختل وتفقد التكافؤ.' },
+            { text: 'ضربنا الطرفين في ٣', correct: false, reason: 'عكس الجمع هو الطرح مش الضرب!' }
+          ]
+        }
+      ],
+      rule: {
+        text: 'عكس العملية في الطرفين = نقل الرقم بعكس إشارته.',
+        ties: [
+          'نفس فكرة لما شيلنا نفس عدد العملات من الكفتين في الميزان!',
+          'الجمع بيتعكس بطرح، والضرب بيتعكس بقسمة على الطرفين.'
+        ]
+      },
+      problems: [
+        {
+          id: 'l2_p1',
+          type: 'tiles',
+          eq: 'x + 4 = 9',
+          coeff: 1,
+          boxes: 1,
+          loose: 4,
+          op: '+',
+          targetPerBox: 5,
+          rightTotal: 9,
+          helpLevel: 'full'
+        },
+        {
+          id: 'l2_p2',
+          type: 'tiles',
+          eq: '2x + 1 = 7',
+          coeff: 2,
+          boxes: 2,
+          loose: 1,
+          op: '+',
+          targetPerBox: 3,
+          rightTotal: 7,
+          helpLevel: 'hint'
+        },
+        {
+          id: 'l2_p3',
+          type: 'tiles',
+          eq: '3x + 2 = 11',
+          coeff: 3,
+          boxes: 3,
+          loose: 2,
+          op: '+',
+          targetPerBox: 3,
+          rightTotal: 11,
+          helpLevel: 'none'
+        },
+        {
+          id: 'l2_p4',
+          type: 'tiles',
+          eq: '2x − 3 = 7',
+          coeff: 2,
+          boxes: 2,
+          loose: -3,
+          op: '−',
+          targetPerBox: 5,
+          rightTotal: 7,
+          helpLevel: 'none'
+        },
+        {
+          id: 'l2_p5',
+          type: 'tiles',
+          eq: '17 = 3x + 2',
+          coeff: 3,
+          boxes: 3,
+          boxesOnRight: true,
+          loose: 2,
+          op: '+',
+          targetPerBox: 5,
+          rightTotal: 17,
+          helpLevel: 'none'
+        }
+      ],
+      endText: 'أتقنت كوبري الرموز وعرفت سر عكس الإشارة في المعادلات!'
+    };
+
+    document.addEventListener('DOMContentLoaded', () => {
+      window.lesson = new LessonFlow(LESSON_2_CONFIG);
+    });
+  </script>
+</body>
+</html>
