@@ -15,11 +15,16 @@ let authInitialized = false;
 
 async function handleSignedInUser(user) {
   if (!user || authInitialized) return;
-  const { data: allowed } = await supabase
+  const { data: allowed, error } = await supabase
     .from('teacher_allowlist')
     .select('email')
     .ilike('email', user.email)
     .maybeSingle();
+
+  if (error) {
+    el('auth-error').textContent = `خطأ في التحقق من الصلاحية: ${error.message}`;
+    return;
+  }
 
   if (!allowed) {
     el('auth-error').textContent = 'هذا الحساب غير مصرح له بالدخول للوحة المعلم.';
@@ -55,6 +60,24 @@ async function initAuth() {
   const { data: { session } } = await supabase.auth.getSession();
   if (session?.user) await handleSignedInUser(session.user);
 }
+
+el('btn-pass-login').onclick = async () => {
+  if (!supabase) return;
+  el('auth-error').textContent = '';
+  el('auth-info').textContent = '';
+  const email = el('inp-teacher-email').value.trim().toLowerCase();
+  const password = el('inp-teacher-pass').value;
+  if (!email || !password) {
+    el('auth-error').textContent = 'اكتب البريد الإلكتروني وكلمة المرور.';
+    return;
+  }
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error) {
+    el('auth-error').textContent = error.message;
+  } else if (data?.user) {
+    await handleSignedInUser(data.user);
+  }
+};
 
 el('btn-magic').onclick = async () => {
   if (!supabase) return;
