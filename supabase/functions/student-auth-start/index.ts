@@ -207,6 +207,19 @@ serve(async (req) => {
       .select('question_id, selected_choice, template_values, photo_path, total_seconds, reopen_count, teacher_score, teacher_note')
       .eq('attempt_id', attempt.id);
 
+    const enrichedSavedAnswers = await Promise.all(
+      (savedAnswers ?? []).map(async (row) => {
+        let photo_preview_url: string | null = null;
+        if (row.photo_path) {
+          const { data } = await admin.storage
+            .from('exam-uploads')
+            .createSignedUrl(row.photo_path, 7200);
+          photo_preview_url = data?.signedUrl ?? null;
+        }
+        return { ...row, photo_preview_url };
+      })
+    );
+
     return jsonResponse({
       server_now: nowIso,
       student: { full_name: student.full_name, student_phone: student.student_phone },
@@ -228,7 +241,7 @@ serve(async (req) => {
         teacher_total_score: attempt.status === 'confirmed' ? attempt.teacher_total_score : null
       },
       questions: questions ?? [],
-      saved_answers: savedAnswers ?? []
+      saved_answers: enrichedSavedAnswers
     });
   } catch (err) {
     return jsonResponse({ error: String((err as Error)?.message ?? err) }, 500);

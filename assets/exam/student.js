@@ -47,13 +47,46 @@ const state = {
 
 const el = (id) => document.getElementById(id);
 
+function saveLocalDraft() {
+  if (!state.attempt?.id) return;
+  try {
+    const draft = {};
+    for (const [qid, a] of Object.entries(state.answers)) {
+      if (a.selected_choice || Object.keys(a.template_values || {}).length > 0) {
+        draft[qid] = {
+          selected_choice: a.selected_choice ?? null,
+          template_values: a.template_values ?? {}
+        };
+      }
+    }
+    localStorage.setItem(`exam_draft_${state.attempt.id}`, JSON.stringify(draft));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function loadLocalDraft(attemptId) {
+  try {
+    const raw = localStorage.getItem(`exam_draft_${attemptId}`);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function clearLocalDraft(attemptId) {
+  if (!attemptId) return;
+  localStorage.removeItem(`exam_draft_${attemptId}`);
+  localStorage.removeItem(`exam_peeks_${attemptId}`);
+}
+
 function lockOutReplacedSession(message) {
   if (state.sessionReplaced) return;
   state.sessionReplaced = true;
   clearInterval(state.timerHandle);
   clearInterval(state.syncHandle);
   clearTimeout(state.syncDebounceHandle);
-  if (state.attempt?.id) localStorage.removeItem(`exam_peeks_${state.attempt.id}`);
+  clearLocalDraft(state.attempt?.id);
   el('screen-exam').classList.add('hidden');
   el('timer-pill').classList.add('hidden');
   el('cheat-banner').classList.add('hidden');
@@ -229,6 +262,7 @@ async function renderCurrentQuestion() {
       buildChoiceContent(btn, c);
       btn.onclick = () => {
         ans.selected_choice = c;
+        saveLocalDraft();
         renderCurrentQuestion();
         scheduleDebouncedSync();
       };
@@ -283,6 +317,7 @@ async function renderCurrentQuestion() {
             tplErr.classList.add('hidden');
           }
           ans.template_values = { ...(ans.template_values || {}), [part.id]: clean };
+          saveLocalDraft();
           renderStepper();
           updateQuestionStatusHint();
           scheduleDebouncedSync();
@@ -570,7 +605,7 @@ async function submitExam(isCutoff = false) {
     return;
   }
 
-  if (state.attempt?.id) localStorage.removeItem(`exam_peeks_${state.attempt.id}`);
+  clearLocalDraft(state.attempt?.id);
   el('screen-exam').classList.add('hidden');
   el('timer-pill').classList.add('hidden');
   el('cheat-banner').classList.add('hidden');
@@ -690,12 +725,30 @@ async function startExamFlow() {
     }
 
     const savedMap = new Map((res.saved_answers || []).map((a) => [a.question_id, a]));
+    const localDraft = loadLocalDraft(res.attempt.id);
+    let needsDraftSync = false;
+
     for (const q of state.questions) {
       const prev = savedMap.get(q.id);
+      const draft = localDraft[q.id];
+      const serverChoice = prev?.selected_choice ?? null;
+      const mergedChoice = serverChoice || draft?.selected_choice || null;
+      if (!serverChoice && draft?.selected_choice) needsDraftSync = true;
+
+      const serverTpl = prev?.template_values ?? {};
+      const mergedTpl = { ...(draft?.template_values || {}), ...serverTpl };
+      for (const [k, v] of Object.entries(draft?.template_values || {})) {
+        if (!String(serverTpl[k] ?? '').trim() && String(v ?? '').trim()) {
+          mergedTpl[k] = v;
+          needsDraftSync = true;
+        }
+      }
+
       state.answers[q.id] = {
-        selected_choice: prev?.selected_choice ?? null,
-        template_values: prev?.template_values ?? {},
+        selected_choice: mergedChoice,
+        template_values: mergedTpl,
         photo_path: prev?.photo_path ?? null,
+        local_preview_url: prev?.photo_preview_url ?? null,
         first_opened_at: prev?.first_opened_at ?? null,
         last_closed_at: prev?.last_closed_at ?? null,
         total_seconds: prev?.total_seconds ?? 0,
@@ -711,6 +764,7 @@ async function startExamFlow() {
     setupAntiCheatListeners();
     startCountdownTimer();
     openQuestionAt(0);
+    if (needsDraftSync) syncProgress();
     state.syncHandle = setInterval(syncProgress, 30_000);
   } catch (err) {
     el('login-error').textContent = err.message;
