@@ -91,7 +91,7 @@ async function gradeAttemptInBackground(attempt: Record<string, unknown>) {
     }
 
     const geminiKey = Deno.env.get('GEMINI_API_KEY');
-    const geminiModel = Deno.env.get('GEMINI_MODEL') || 'gemini-2.5-flash';
+    const geminiModel = Deno.env.get('GEMINI_MODEL') || 'gemini-2.5-pro';
     const batches = partitionGradingBatches(itemsForAi, 3);
     const gradedById = new Map<string, Record<string, unknown>>();
 

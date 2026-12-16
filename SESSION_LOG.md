@@ -16,7 +16,7 @@
   - **Edge Functions (`ACTIVE`):**
     - `student-auth-start` (updated 2026-12-16: `session_resume` + 2h signed `photo_preview_url`)
     - `student-sync` (updated 2026-12-16: `exam_version_id` question/photo-path check + atomic `sync_attempt_cheat_count`)
-    - `student-submit-grade` (updated 2026-12-16: atomic `in_progress -> grading` claim + deterministic `gradeMcqChoice` + `EdgeRuntime.waitUntil` + `GEMINI_MODEL=gemini-2.5-flash`)
+    - `student-submit-grade` (updated 2026-12-16: atomic `in_progress -> grading` claim + deterministic `gradeMcqChoice` + `EdgeRuntime.waitUntil` + `GEMINI_MODEL=gemini-2.5-pro`)
     - `teacher-cleanup-photos` (v2)
 - **Live Published Exam:**
   - **Title:** `امتحان شامل رياضيات — الصف الأول الثانوي (الترم الأول)`
