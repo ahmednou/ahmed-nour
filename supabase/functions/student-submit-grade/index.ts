@@ -94,6 +94,7 @@ async function gradeAttemptInBackground(attempt: Record<string, unknown>) {
     const geminiModel = Deno.env.get('GEMINI_MODEL') || 'gemini-2.5-pro';
     const batches = partitionGradingBatches(itemsForAi, 3);
     const gradedById = new Map<string, Record<string, unknown>>();
+    let geminiErrorNote = !geminiKey ? 'GEMINI_API_KEY missing' : '';
 
     if (geminiKey && batches.length > 0) {
       for (const batch of batches) {
@@ -121,11 +122,16 @@ async function gradeAttemptInBackground(attempt: Record<string, unknown>) {
 
         const payload = await resp.json();
         if (!resp.ok) {
-          console.error('Gemini API error:', resp.status, geminiModel, payload?.error?.message ?? payload);
+          const msg = String(payload?.error?.message ?? 'API error').slice(0, 120);
+          geminiErrorNote = `HTTP ${resp.status} (${geminiModel}): ${msg}`;
+          console.error('Gemini API error:', geminiErrorNote);
           continue;
         }
         const rawText = payload?.candidates?.[0]?.content?.parts?.[0]?.text ?? '{"results":[]}';
         const parsed = parseGeminiJson(rawText);
+        if (parsed.results.length === 0) {
+          geminiErrorNote = `Empty/unparsed JSON (${geminiModel})`;
+        }
         for (const r of parsed.results) {
           if (r.question_id) gradedById.set(String(r.question_id), r);
         }
@@ -140,7 +146,7 @@ async function gradeAttemptInBackground(attempt: Record<string, unknown>) {
       const uncertain = g ? Boolean(g.uncertain) : true;
       const questionForTeacher = g
         ? String(g.question_for_teacher ?? '')
-        : 'تعذر إكمال التصحيح التلقائي لهذا السؤال — يرجى المراجعة.';
+        : `تعذر إكمال التصحيح التلقائي لهذا السؤال${geminiErrorNote ? ` — ${geminiErrorNote}` : ' — يرجى المراجعة.'}`;
       const feedbackAr = g ? String(g.feedback_ar ?? '') : 'بانتظار مراجعة المعلم.';
 
       totalScore += score;
