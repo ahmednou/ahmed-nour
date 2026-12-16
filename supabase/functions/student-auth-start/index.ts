@@ -171,12 +171,11 @@ serve(async (req) => {
       if (insertErr) throw insertErr;
       attempt = created;
     } else if (attempt.status === 'in_progress') {
-      // Rotate session_token on resume so any older open session/device is immediately kicked out
+      // Rotate session_token on resume so any older open session/device is kicked out without counting a violation
       const newToken = crypto.randomUUID();
-      const nextExits = (attempt.cheat_exit_count ?? 0) + 1;
       const { data: rotated, error: rotErr } = await admin
         .from('exam_attempts')
-        .update({ session_token: newToken, cheat_exit_count: nextExits })
+        .update({ session_token: newToken })
         .eq('id', attempt.id)
         .select('*')
         .single();
@@ -185,9 +184,16 @@ serve(async (req) => {
 
       await admin.from('attempt_events').insert({
         attempt_id: attempt.id,
-        event_type: 'device_switch',
+        event_type: 'session_resume',
         occurred_at: nowIso
       });
+
+      const { data: syncedCount } = await admin.rpc('sync_attempt_cheat_count', {
+        p_attempt_id: attempt.id
+      });
+      if (typeof syncedCount === 'number') {
+        attempt.cheat_exit_count = syncedCount;
+      }
     }
 
     const { data: questions } = await admin

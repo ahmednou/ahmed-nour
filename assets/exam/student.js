@@ -272,7 +272,12 @@ async function syncProgress() {
   }));
 
   try {
-    await callEdge('student-sync', { action: 'sync', answers: answersPayload, events });
+    const res = await callEdge('student-sync', { action: 'sync', answers: answersPayload, events });
+    if (typeof res?.cheat_exit_count === 'number') {
+      state.cheatExitCount = res.cheat_exit_count;
+      state.warningShown = state.cheatExitCount > 0;
+      showViolationBanner();
+    }
   } catch {
     if (events.length && !state.sessionReplaced) state.pendingEvents.unshift(...events);
   }

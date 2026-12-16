@@ -90,6 +90,7 @@ serve(async (req) => {
       }
 
       const events = Array.isArray(body.events) ? body.events : [];
+      let cheatExitCount = attempt.cheat_exit_count ?? 0;
       if (events.length > 0) {
         const rows = events.map((ev: Record<string, unknown>) => ({
           attempt_id: attempt.id,
@@ -98,23 +99,22 @@ serve(async (req) => {
           occurred_at: ev.occurred_at ?? new Date().toISOString(),
           duration_away_seconds: ev.duration_away_seconds ?? null
         }));
-        await admin.from('attempt_events').insert(rows);
+        const { error: evErr } = await admin.from('attempt_events').insert(rows);
+        if (evErr) throw evErr;
 
-        const flaggedExits = events.filter(
-          (ev: Record<string, unknown>) =>
-            ev.event_type === 'tab_hidden' ||
-            ev.event_type === 'window_blur' ||
-            ev.event_type === 'rapid_exits'
-        ).length;
-        if (flaggedExits > 0) {
-          await admin
-            .from('exam_attempts')
-            .update({ cheat_exit_count: (attempt.cheat_exit_count ?? 0) + flaggedExits })
-            .eq('id', attempt.id);
+        const { data: syncedCount, error: syncErr } = await admin.rpc('sync_attempt_cheat_count', {
+          p_attempt_id: attempt.id
+        });
+        if (!syncErr && typeof syncedCount === 'number') {
+          cheatExitCount = syncedCount;
         }
       }
 
-      return jsonResponse({ ok: true, server_now: new Date().toISOString() });
+      return jsonResponse({
+        ok: true,
+        server_now: new Date().toISOString(),
+        cheat_exit_count: cheatExitCount
+      });
     }
 
     return jsonResponse({ error: 'Unknown action' }, 400);
