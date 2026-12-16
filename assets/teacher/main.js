@@ -117,6 +117,16 @@ async function loadAttemptsForExam(examId) {
       .map((ev) => ({ ...ev, question_order: ev.question?.order_index ?? '-' }))
       .sort((x, y) => Date.parse(x.occurred_at) - Date.parse(y.occurred_at))
   }));
+
+  const hashMatch = window.location.hash.match(/^#attempt=([0-9a-f-]+)$/i);
+  if (hashMatch) {
+    const hashId = hashMatch[1];
+    if (state.attempts.some((a) => a.id === hashId)) {
+      state.activeAttemptId = hashId;
+    } else {
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  }
   populateReviewSelectors();
 }
 

@@ -317,7 +317,9 @@ async function renderStudentGradingView(wrap, state, attempt, ctx) {
       };
     });
     pillsGrid.querySelector('.save-custom-score-btn').onclick = async () => {
-      const val = Number(pillsGrid.querySelector('.custom-score-inp').value) || 0;
+      const raw = Number(pillsGrid.querySelector('.custom-score-inp').value);
+      const maxP = Number(ans.max_points) || 0;
+      const val = Number.isFinite(raw) ? Math.min(maxP, Math.max(0, raw)) : 0;
       if (await persistAnswerScore(supabase, ans, val)) {
         state.activeQuestionIndex += 1;
         renderReviewWorkspace(state, ctx);
