@@ -40,7 +40,7 @@ export async function renderQuestionCanvas(
   const cs = parent ? getComputedStyle(parent) : null;
   const padX = cs ? parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) : 0;
   const innerW = parent ? parent.clientWidth - padX : 440;
-  const cssWidth = Math.max(260, Math.floor(innerW) - 2);
+  const cssWidth = Math.max(240, Math.floor(innerW) - 2);
   const ctx = canvasEl.getContext('2d');
 
   ctx.font = '700 18px Cairo, sans-serif';

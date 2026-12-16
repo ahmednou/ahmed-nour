@@ -39,7 +39,8 @@ const state = {
   submitting: false,
   submitIdempotencyKey: null,
   sessionReplaced: false,
-  renderSeq: 0
+  renderSeq: 0,
+  lastCardWidth: 0
 };
 
 const el = (id) => document.getElementById(id);
@@ -156,10 +157,29 @@ function openQuestionAt(index) {
   syncProgress();
 }
 
+async function renderActiveQuestionCanvas() {
+  const q = state.questions[state.currentIndex];
+  if (!q || !state.student) return;
+  const seq = ++state.renderSeq;
+  const canvas = el('q-canvas');
+  const ctx = canvas.getContext('2d');
+  ctx?.clearRect(0, 0, canvas.width, canvas.height);
+
+  const card = canvas.parentElement;
+  if (card) state.lastCardWidth = card.clientWidth;
+
+  await renderQuestionCanvas(canvas, {
+    promptText: q.prompt_text,
+    diagramUrl: q.diagram_url,
+    watermarkText: `${state.student.full_name} • ${state.student.student_phone}`,
+    examNotice: 'اختبار رسمي — يُمنع الحل الخارجي'
+  });
+  if (seq !== state.renderSeq) return;
+}
+
 async function renderCurrentQuestion() {
   const q = state.questions[state.currentIndex];
   const ans = state.answers[q.id];
-  const seq = ++state.renderSeq;
 
   // Synchronous UI update FIRST so choices, boxes, and photos never lag behind canvas images
   el('q-label').textContent = `سؤال ${state.currentIndex + 1} من ${state.questions.length}`;
@@ -246,18 +266,7 @@ async function renderCurrentQuestion() {
   el('btn-prev').disabled = state.currentIndex === 0;
   el('btn-next').disabled = state.currentIndex === state.questions.length - 1;
 
-  // Clear stale canvas and render async
-  const canvas = el('q-canvas');
-  const ctx = canvas.getContext('2d');
-  ctx?.clearRect(0, 0, canvas.width, canvas.height);
-
-  await renderQuestionCanvas(canvas, {
-    promptText: q.prompt_text,
-    diagramUrl: q.diagram_url,
-    watermarkText: `${state.student.full_name} • ${state.student.student_phone}`,
-    examNotice: 'اختبار رسمي — يُمنع الحل الخارجي'
-  });
-  if (seq !== state.renderSeq) return;
+  await renderActiveQuestionCanvas();
 }
 
 async function syncProgress() {
@@ -638,3 +647,21 @@ el('btn-prev').onclick = () => openQuestionAt(state.currentIndex - 1);
 el('btn-next').onclick = () => openQuestionAt(state.currentIndex + 1);
 el('btn-camera').onclick = handleCameraCapture;
 el('btn-submit').onclick = () => submitExam(false);
+
+let resizeTimer = null;
+const scheduleCanvasResize = () => {
+  if (!state.attempt || el('screen-exam').classList.contains('hidden')) return;
+  const card = el('q-canvas')?.parentElement;
+  if (!card) return;
+  if (Math.abs(card.clientWidth - state.lastCardWidth) < 4) return;
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    renderActiveQuestionCanvas();
+  }, 100);
+};
+
+if (typeof ResizeObserver !== 'undefined') {
+  const cardEl = el('q-canvas')?.parentElement;
+  if (cardEl) new ResizeObserver(scheduleCanvasResize).observe(cardEl);
+}
+window.addEventListener('orientationchange', () => setTimeout(scheduleCanvasResize, 120));

@@ -8,12 +8,13 @@
 
 .exam-shell {
   width: 100%;
-  max-width: 520px;
+  max-width: 780px;
   min-height: 100dvh;
   margin: 0 auto;
   background: var(--bg-app);
   display: flex;
   flex-direction: column;
+  overflow-x: clip;
 }
 
 .teacher-shell {
@@ -189,6 +190,7 @@
 
 .question-canvas {
   width: 100%;
+  max-width: 100%;
   display: block;
   border-radius: var(--radius-sm);
   border: 1px solid var(--slate-200);
