@@ -23,7 +23,11 @@
   - **Exam ID:** `d6449d1a-97e0-4696-aaac-57898a7a739b`
   - **URL:** `https://ahmednou.github.io/teacher-website/exam.html?exam=d6449d1a-97e0-4696-aaac-57898a7a739b`
   - **Scope:** 5 versions × 21 questions (15 MCQ + 6 written/steps), all 5 `exam_versions` marked `verified_by_agent_at`
-- **Local Test Suite:** `node --test tests/exam-core.test.mjs` → **16/16 passing**
+- **Local Test Suite:** `node --test tests/exam-core.test.mjs` → **18/18 passing**
+- **Local Unpushed QA Commits (11 commits `a1f60e3`..`a5048fd`, NOT pushed/deployed yet):**
+  - Local Playwright mocked scorecard (`14/14` checks passing across `390×844`, `768×1024`, `1024×768`, `1366×768`), Independent QA Reviewer subagent `VERDICT: PASS`.
+  - **Pending deploy/migration when owner approves:** `supabase/migrations/003_exam_qa_fixes.sql`, updated Edge Functions (`student-auth-start`, `student-sync`, `student-submit-grade`), and static frontend (`exam.html`, `assets/core/exam-core.js`, `assets/exam/{exam.css,student.js,camera.js,canvas.js}`).
+  - **Deferred for owner approval (zero content/diagram edits made):** Q14 (`س = ... سم` unit), Q3 (Western digits `4`), Q17 (unspecified root box order / numeric placeholders `1`, `2`), Q16 (photo-only paper instruction), Q20 (closing parenthesis before comma), and diagram cleanup (`q08.png`–`q19.png` borders/watermarks/ticks), plus cleanup of 13 QA dummy accounts (`01000000002`–`01000000025`) on live Supabase.
 
 ---
 
@@ -67,3 +71,4 @@
 | Date | Summary of Changes | Verified With |
 |------|--------------------|---------------|
 | 2026-12-16 | Initialized `SESSION_LOG.md` at handoff after deploying Chunk 1 ICM refactor + full security/anti-cheat/UX hardening pass live. | `node --test` (16/16), `node --check` (11 files), Pages `built`, live smoke tests (400/400/401). |
+| 2026-12-16 | Local hill-climbing QA fix pass (F1–F5, F7–F9 + Audit #2 bypass/BiDi/UI fixes) across commits `a1f60e3`..`a5048fd`. Zero pushes, deploys, or production DB writes. | `node --test` (18/18), `node --check` (all JS), Playwright local scorecard (`0/14` → `14/14`), Independent QA Reviewer `VERDICT: PASS`. |
