@@ -2,8 +2,12 @@ import { EXAM_CONFIG } from '../core/config.js';
 import {
   normalizeEgyptPhone,
   validateStudentPin,
+  validateFullNameAr,
   validateSubmissionReadiness,
-  shouldCountTabExit
+  shouldCountTabExit,
+  formatPointsAr,
+  sanitizeMathInput,
+  parseFractionChoice
 } from '../core/exam-core.js';
 import { renderQuestionCanvas } from './canvas.js';
 import { openCameraCropModal } from './camera.js';
@@ -25,15 +29,33 @@ const state = {
   warningShown: false,
   hiddenAtMs: null,
   hiddenQuestionId: null,
+  rapidPeekCount: 0,
   cameraModalOpen: false,
-  cameraFallbackOpen: false,
+  cameraFallbackAtMs: null,
   timerHandle: null,
   syncHandle: null,
+  syncDebounceHandle: null,
   activeTickStartMs: null,
-  submitting: false
+  submitting: false,
+  sessionReplaced: false,
+  renderSeq: 0
 };
 
 const el = (id) => document.getElementById(id);
+
+function lockOutReplacedSession(message) {
+  if (state.sessionReplaced) return;
+  state.sessionReplaced = true;
+  clearInterval(state.timerHandle);
+  clearInterval(state.syncHandle);
+  clearTimeout(state.syncDebounceHandle);
+  el('screen-exam').classList.add('hidden');
+  el('timer-pill').classList.add('hidden');
+  el('cheat-banner').classList.add('hidden');
+  el('screen-done').classList.remove('hidden');
+  el('done-title').textContent = 'تم إيقاف هذه الجلسة';
+  el('done-msg').textContent = message || 'تم فتح الامتحان من جهاز آخر — تم إيقاف هذه الجلسة.';
+}
 
 async function callEdge(fnName, payload) {
   const res = await fetch(`${EXAM_CONFIG.SUPABASE_URL}/functions/v1/${fnName}`, {
@@ -47,7 +69,10 @@ async function callEdge(fnName, payload) {
     body: JSON.stringify(payload)
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'حدث خطأ في الاتصال بالخادم.');
+  if (!res.ok) {
+    if (data?.code === 'SESSION_REPLACED') lockOutReplacedSession(data.error);
+    throw new Error(data.error || 'حدث خطأ في الاتصال بالخادم.');
+  }
   return data;
 }
 
@@ -62,8 +87,58 @@ function flushActiveQuestionTime() {
   state.activeTickStartMs = nowMs;
 }
 
+function scheduleDebouncedSync() {
+  clearTimeout(state.syncDebounceHandle);
+  state.syncDebounceHandle = setTimeout(() => {
+    syncProgress();
+  }, 1500);
+}
+
+function renderStepper() {
+  const stepper = el('q-stepper');
+  stepper.innerHTML = '';
+  state.questions.forEach((item, idx) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'q-step-btn';
+    if (idx === state.currentIndex) b.classList.add('active');
+    else if (validateSubmissionReadiness([item], state.answers).ok) b.classList.add('done');
+    b.textContent = String(idx + 1);
+    b.onclick = () => openQuestionAt(idx);
+    stepper.appendChild(b);
+  });
+}
+
+function buildChoiceContent(btn, text) {
+  const frac = parseFractionChoice(text);
+  if (frac) {
+    const wrap = document.createElement('span');
+    wrap.className = 'math-frac';
+    const num = document.createElement('span');
+    num.className = 'math-frac-num';
+    num.textContent = frac.num;
+    const den = document.createElement('span');
+    den.className = 'math-frac-den';
+    den.textContent = frac.den;
+    wrap.append(num, den);
+    btn.appendChild(wrap);
+    return;
+  }
+
+  if (/[\[\]∞√−+\d٠-٩π°]/.test(text)) {
+    const sp = document.createElement('span');
+    sp.dir = 'ltr';
+    sp.style.cssText = 'unicode-bidi:isolate;display:inline-block;';
+    sp.textContent = text;
+    btn.appendChild(sp);
+    return;
+  }
+
+  btn.textContent = text;
+}
+
 function openQuestionAt(index) {
-  if (state.questions.length === 0) return;
+  if (state.questions.length === 0 || state.sessionReplaced) return;
   if (state.activeTickStartMs) flushActiveQuestionTime();
   state.currentIndex = Math.max(0, Math.min(state.questions.length - 1, index));
   const q = state.questions[state.currentIndex];
@@ -80,28 +155,12 @@ function openQuestionAt(index) {
 async function renderCurrentQuestion() {
   const q = state.questions[state.currentIndex];
   const ans = state.answers[q.id];
+  const seq = ++state.renderSeq;
 
+  // Synchronous UI update FIRST so choices, boxes, and photos never lag behind canvas images
   el('q-label').textContent = `سؤال ${state.currentIndex + 1} من ${state.questions.length}`;
-  el('q-points').textContent = `${q.max_points} درجات`;
-
-  el('q-stepper').innerHTML = '';
-  state.questions.forEach((item, idx) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'q-step-btn';
-    if (idx === state.currentIndex) b.classList.add('active');
-    else if (validateSubmissionReadiness([item], state.answers).ok) b.classList.add('done');
-    b.textContent = String(idx + 1);
-    b.onclick = () => openQuestionAt(idx);
-    el('q-stepper').appendChild(b);
-  });
-
-  await renderQuestionCanvas(el('q-canvas'), {
-    promptText: q.prompt_text,
-    diagramUrl: q.diagram_url,
-    watermarkText: `${state.student.full_name} • ${state.student.student_phone}`,
-    examNotice: 'اختبار رسمي — يُمنع الحل الخارجي'
-  });
+  el('q-points').textContent = formatPointsAr(q.max_points);
+  renderStepper();
 
   const choicesWrap = el('q-choices');
   choicesWrap.innerHTML = '';
@@ -111,18 +170,11 @@ async function renderCurrentQuestion() {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `choice-btn${ans.selected_choice === c ? ' selected' : ''}`;
-      if (/[\[\]∞√\/−+\d٠-٩π°]/.test(c)) {
-        const sp = document.createElement('span');
-        sp.dir = 'ltr';
-        sp.style.cssText = 'unicode-bidi:isolate;display:inline-block;';
-        sp.textContent = c;
-        btn.appendChild(sp);
-      } else {
-        btn.textContent = c;
-      }
+      buildChoiceContent(btn, c);
       btn.onclick = () => {
         ans.selected_choice = c;
         renderCurrentQuestion();
+        scheduleDebouncedSync();
       };
       choicesWrap.appendChild(btn);
     }
@@ -148,7 +200,11 @@ async function renderCurrentQuestion() {
         inp.placeholder = part.placeholder || '';
         inp.value = ans.template_values?.[part.id] ?? '';
         inp.oninput = () => {
-          ans.template_values = { ...(ans.template_values || {}), [part.id]: inp.value };
+          const clean = sanitizeMathInput(inp.value);
+          if (clean !== inp.value) inp.value = clean;
+          ans.template_values = { ...(ans.template_values || {}), [part.id]: clean };
+          renderStepper();
+          scheduleDebouncedSync();
         };
         tplRow.appendChild(inp);
       }
@@ -159,6 +215,7 @@ async function renderCurrentQuestion() {
 
   const photoWrap = el('q-photo-wrap');
   const preview = el('q-photo-preview');
+  const photoImg = el('q-photo-img');
   const showCamera = q.require_photo || q.question_type !== 'mcq';
   photoWrap.classList.toggle('hidden', !showCamera);
   el('btn-camera').textContent = q.require_photo
@@ -167,20 +224,40 @@ async function renderCurrentQuestion() {
 
   if (ans.local_preview_url) {
     preview.classList.remove('hidden');
-    el('q-photo-img').src = ans.local_preview_url;
+    photoImg.classList.remove('hidden');
+    photoImg.src = ans.local_preview_url;
     el('q-photo-meta').textContent = ans.photo_size_kb
       ? `تم حفظ الصورة بنجاح (${ans.photo_size_kb} كيلوبايت)`
       : 'تم إرفاق صورة الحل';
+  } else if (ans.photo_path) {
+    preview.classList.remove('hidden');
+    photoImg.classList.add('hidden');
+    photoImg.removeAttribute('src');
+    el('q-photo-meta').textContent = '✓ تم رفع صورة الحل مسبقاً (محفوظة على السيرفر)';
   } else {
     preview.classList.add('hidden');
+    photoImg.removeAttribute('src');
   }
 
   el('btn-prev').disabled = state.currentIndex === 0;
   el('btn-next').disabled = state.currentIndex === state.questions.length - 1;
+
+  // Clear stale canvas and render async
+  const canvas = el('q-canvas');
+  const ctx = canvas.getContext('2d');
+  ctx?.clearRect(0, 0, canvas.width, canvas.height);
+
+  await renderQuestionCanvas(canvas, {
+    promptText: q.prompt_text,
+    diagramUrl: q.diagram_url,
+    watermarkText: `${state.student.full_name} • ${state.student.student_phone}`,
+    examNotice: 'اختبار رسمي — يُمنع الحل الخارجي'
+  });
+  if (seq !== state.renderSeq) return;
 }
 
 async function syncProgress() {
-  if (!state.attempt || state.submitting) return;
+  if (!state.attempt || state.submitting || state.sessionReplaced) return;
   flushActiveQuestionTime();
   const events = state.pendingEvents.splice(0, state.pendingEvents.length);
   const answersPayload = Object.entries(state.answers).map(([qid, a]) => ({
@@ -197,7 +274,7 @@ async function syncProgress() {
   try {
     await callEdge('student-sync', { action: 'sync', answers: answersPayload, events });
   } catch {
-    if (events.length) state.pendingEvents.unshift(...events);
+    if (events.length && !state.sessionReplaced) state.pendingEvents.unshift(...events);
   }
 }
 
@@ -210,9 +287,10 @@ function handleCameraCapture() {
   openCameraCropModal({
     onClose: () => {
       state.cameraModalOpen = false;
+      state.cameraFallbackAtMs = null;
     },
     onFallbackStateChange: (isOpen) => {
-      state.cameraFallbackOpen = isOpen;
+      state.cameraFallbackAtMs = isOpen ? Date.now() : null;
       if (isOpen) {
         state.pendingEvents.push({
           question_id: q.id,
@@ -243,16 +321,29 @@ function handleCameraCapture() {
   });
 }
 
+function showViolationBanner() {
+  if (state.cheatExitCount <= 0) return;
+  el('cheat-banner').textContent =
+    state.cheatExitCount === 1
+      ? '⚠️ تحذير أول: تم تسجيل خروجك من شاشة الامتحان. التكرار يُحتسب مخالفة — العداد مستمر.'
+      : `🚨 تم تسجيل خروج رقم ${state.cheatExitCount} وسيظهر في تقرير المعلم.`;
+  el('cheat-banner').classList.remove('hidden');
+}
+
 function setupAntiCheatListeners() {
-  const onHidden = () => {
-    if (!state.attempt || state.submitting || state.cameraModalOpen || state.cameraFallbackOpen) return;
+  const onLeave = () => {
+    if (!state.attempt || state.submitting || state.sessionReplaced) return;
+    if (state.cameraModalOpen) {
+      // Allow at most 30s for OS file picker fallback before tracking exits normally
+      if (!state.cameraFallbackAtMs || Date.now() - state.cameraFallbackAtMs < 30_000) return;
+    }
     if (!state.hiddenAtMs) {
       state.hiddenAtMs = Date.now();
       state.hiddenQuestionId = state.questions[state.currentIndex]?.id ?? null;
     }
   };
 
-  const onVisible = () => {
+  const onReturn = () => {
     if (!state.hiddenAtMs) return;
     const awayMs = Date.now() - state.hiddenAtMs;
     const hiddenAtIso = new Date(state.hiddenAtMs).toISOString();
@@ -260,47 +351,52 @@ function setupAntiCheatListeners() {
     state.hiddenAtMs = null;
     state.hiddenQuestionId = null;
 
-    if (!shouldCountTabExit(awayMs, 2500)) return;
-
     const awaySec = Math.max(1, Math.round(awayMs / 1000));
-    state.cheatExitCount += 1;
 
-    if (!state.warningShown) {
-      state.warningShown = true;
-      el('cheat-banner').textContent =
-        '⚠️ تحذير أول: تم تسجيل خروجك من شاشة الامتحان. التكرار يُحتسب مخالفة — العداد مستمر.';
-      el('cheat-banner').classList.remove('hidden');
-      state.pendingEvents.push({
-        question_id: qid,
-        event_type: 'warning_shown',
-        occurred_at: hiddenAtIso
-      });
-    } else {
-      el('cheat-banner').textContent =
-        `🚨 تم تسجيل خروج رقم ${state.cheatExitCount} على سؤال ${state.currentIndex + 1} وسيظهر في تقرير المعلم.`;
-      el('cheat-banner').classList.remove('hidden');
-    }
-
-    state.pendingEvents.push(
-      {
-        question_id: qid,
-        event_type: 'tab_hidden',
-        occurred_at: hiddenAtIso
-      },
-      {
-        question_id: qid,
-        event_type: 'tab_visible',
-        occurred_at: new Date().toISOString(),
-        duration_away_seconds: awaySec
+    if (shouldCountTabExit(awayMs, 1500)) {
+      state.cheatExitCount += 1;
+      if (!state.warningShown) {
+        state.warningShown = true;
+        state.pendingEvents.push({
+          question_id: qid,
+          event_type: 'warning_shown',
+          occurred_at: hiddenAtIso
+        });
       }
-    );
-    syncProgress();
+      showViolationBanner();
+      state.pendingEvents.push(
+        { question_id: qid, event_type: 'tab_hidden', occurred_at: hiddenAtIso },
+        {
+          question_id: qid,
+          event_type: 'tab_visible',
+          occurred_at: new Date().toISOString(),
+          duration_away_seconds: awaySec
+        }
+      );
+      syncProgress();
+    } else if (awayMs >= 300) {
+      state.rapidPeekCount += 1;
+      if (state.rapidPeekCount >= 3) {
+        state.rapidPeekCount = 0;
+        state.cheatExitCount += 1;
+        showViolationBanner();
+        state.pendingEvents.push({
+          question_id: qid,
+          event_type: 'rapid_exits',
+          occurred_at: hiddenAtIso,
+          duration_away_seconds: awaySec
+        });
+        syncProgress();
+      }
+    }
   };
 
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) onHidden();
-    else onVisible();
+    if (document.hidden) onLeave();
+    else onReturn();
   });
+  window.addEventListener('blur', onLeave);
+  window.addEventListener('focus', onReturn);
 }
 
 function startCountdownTimer() {
@@ -328,7 +424,7 @@ function startCountdownTimer() {
 }
 
 async function submitExam(isCutoff = false) {
-  if (state.submitting) return;
+  if (state.submitting || state.sessionReplaced) return;
   if (!isCutoff) {
     const check = validateSubmissionReadiness(state.questions, state.answers);
     if (!check.ok) {
@@ -336,7 +432,7 @@ async function submitExam(isCutoff = false) {
         .map((m) => state.questions.findIndex((q) => q.id === m.questionId) + 1)
         .join('، ');
       el('submit-error').textContent =
-        `يرجى استكمال الإجابة والخطوات المصورة المطلوبة في الأسئلة: (${nums}).`;
+        `يرجى استكمال الإجابة والخطوات المصورة المطلوبة في الأسئلة: \u2066(${nums})\u2069.`;
       return;
     }
   }
@@ -344,14 +440,16 @@ async function submitExam(isCutoff = false) {
   state.submitting = true;
   clearInterval(state.timerHandle);
   clearInterval(state.syncHandle);
+  clearTimeout(state.syncDebounceHandle);
   el('submit-error').textContent = '';
   el('btn-submit').disabled = true;
-  el('btn-submit').textContent = 'جاري رفع وتصحيح الحل بالذكاء الاصطناعي...';
+  el('btn-submit').textContent = 'جاري تسليم الإجابات...';
 
   try {
     await syncProgress();
     await callEdge('student-submit-grade', {});
   } catch (err) {
+    if (state.sessionReplaced) return;
     state.submitting = false;
     el('btn-submit').disabled = false;
     el('btn-submit').textContent = 'تسليم الامتحان وإنهاء المحاولة ✓';
@@ -364,8 +462,8 @@ async function submitExam(isCutoff = false) {
   el('timer-pill').classList.add('hidden');
   el('screen-done').classList.remove('hidden');
   el('done-msg').textContent = isCutoff
-    ? 'انتهى الوقت المحدد للامتحان وتم تسليم الأسئلة التي قمت بحلها تلقائياً — في انتظار مراجعة وتأكيد المعلم.'
-    : 'تم استلام إجاباتك وصور الخطوات بنجاح — ستظهر النتيجة بعد مراجعة وتأكيد المعلم.';
+    ? 'انتهى الوقت المحدد للامتحان وتم تسليم الأسئلة التي قمت بحلها تلقائياً — جاري التصحيح وفي انتظار تأكيد المعلم.'
+    : 'تم استلام إجاباتك وصور الخطوات بنجاح — جاري التصحيح وستظهر النتيجة بعد تأكيد المعلم.';
 }
 
 function setAuthMode(mode) {
@@ -402,8 +500,16 @@ async function startExamFlow() {
     const guardian = normalizeEgyptPhone(el('inp-guardian').value);
     const pinCheck = validateStudentPin(el('inp-reg-pin').value, el('inp-reg-pin2').value);
 
-    if (fullName.length < 3 || !phone || !guardian) {
-      el('login-error').textContent = 'اكتب اسمك ثلاثياً ورقم هاتفك ورقم هاتف ولي الأمر بشكل صحيح.';
+    if (!validateFullNameAr(fullName)) {
+      el('login-error').textContent = 'اكتب الاسم ثلاثياً على الأقل (٣ كلمات صحيحة).';
+      return;
+    }
+    if (!phone || !guardian) {
+      el('login-error').textContent = 'اكتب رقم هاتفك ورقم هاتف ولي الأمر المصري بشكل صحيح.';
+      return;
+    }
+    if (phone === guardian) {
+      el('login-error').textContent = 'رقم ولي الأمر يجب أن يكون مختلفاً عن رقم الطالب.';
       return;
     }
     if (!pinCheck.ok) {
@@ -434,6 +540,10 @@ async function startExamFlow() {
     };
   }
 
+  const startBtn = el('btn-start');
+  startBtn.disabled = true;
+  startBtn.textContent = 'جاري الدخول...';
+
   try {
     const res = await callEdge('student-auth-start', payload);
     localStorage.setItem('exam_student_phone', res.student.student_phone);
@@ -444,6 +554,7 @@ async function startExamFlow() {
     state.questions = res.questions;
     state.serverOffsetMs = Date.parse(res.server_now) - Date.now();
     state.cheatExitCount = res.attempt.cheat_exit_count || 0;
+    state.warningShown = state.cheatExitCount > 0;
 
     el('hdr-title').textContent = res.exam.title;
     el('hdr-student').textContent = `${res.student.full_name} — ${res.student.student_phone}`;
@@ -475,6 +586,7 @@ async function startExamFlow() {
 
     el('screen-login').classList.add('hidden');
     el('screen-exam').classList.remove('hidden');
+    showViolationBanner();
 
     setupAntiCheatListeners();
     startCountdownTimer();
@@ -482,6 +594,8 @@ async function startExamFlow() {
     state.syncHandle = setInterval(syncProgress, 30_000);
   } catch (err) {
     el('login-error').textContent = err.message;
+    startBtn.disabled = false;
+    startBtn.textContent = 'بدء الامتحان الآن';
   }
 }
 

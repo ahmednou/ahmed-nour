@@ -92,3 +92,8 @@ export function validateStudentPin(
   }
   return { ok: true, pin: normalized, error: '' };
 }
+
+export function validateFullNameAr(name: unknown): boolean {
+  const words = String(name ?? '').trim().split(/\s+/).filter(Boolean);
+  return words.length >= 3 && words.every((w) => w.length >= 2);
+}

@@ -50,6 +50,7 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
   const titleEl = modal.querySelector('#cam-title');
 
   let stream = null;
+  let usedFileFallback = false;
   let sourceCanvas = null;
   let crop = { x: 40, y: 40, w: 200, h: 200 };
   let dragMode = null;
@@ -183,6 +184,12 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
   };
 
   modal.querySelector('#cam-retake').onclick = () => {
+    if (usedFileFallback) {
+      cropCanvas.classList.add('hidden');
+      cropBar.classList.add('hidden');
+      triggerFileFallback();
+      return;
+    }
     cropCanvas.classList.add('hidden');
     cropBar.classList.add('hidden');
     video.classList.remove('hidden');
@@ -209,6 +216,7 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
   }
 
   function triggerFileFallback() {
+    usedFileFallback = true;
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = 'image/*';

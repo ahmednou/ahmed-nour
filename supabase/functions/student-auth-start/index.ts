@@ -4,6 +4,7 @@ import { getAdminClient } from '../_shared/supabase.ts';
 import {
   normalizeEgyptPhone,
   validateStudentPin,
+  validateFullNameAr,
   computeEffectiveDeadline,
   isWithinAvailabilityWindow
 } from '../_shared/exam-core.ts';
@@ -33,8 +34,16 @@ serve(async (req) => {
 
     const cleanName = String(body.full_name ?? '').trim();
     const guardian = mode === 'register' ? normalizeEgyptPhone(body.guardian_phone) : null;
-    if (mode === 'register' && (cleanName.length < 3 || !guardian)) {
-      return jsonResponse({ error: 'اكتب اسمك ثلاثياً ورقم هاتف ولي الأمر بشكل صحيح.' }, 400);
+    if (mode === 'register') {
+      if (!validateFullNameAr(cleanName)) {
+        return jsonResponse({ error: 'اكتب الاسم ثلاثياً على الأقل (٣ كلمات صحيحة).' }, 400);
+      }
+      if (!guardian) {
+        return jsonResponse({ error: 'اكتب رقم هاتف ولي الأمر المصري بشكل صحيح.' }, 400);
+      }
+      if (guardian === phone) {
+        return jsonResponse({ error: 'رقم ولي الأمر يجب أن يكون مختلفاً عن رقم الطالب.' }, 400);
+      }
     }
 
     const admin = getAdminClient();
@@ -80,12 +89,36 @@ serve(async (req) => {
     } else {
       const { data: found } = await admin
         .from('students')
-        .select('id, full_name, student_phone, guardian_phone, pin_code')
+        .select('id, full_name, student_phone, guardian_phone, pin_code, pin_failed_attempts, pin_locked_until')
         .eq('student_phone', phone)
         .maybeSingle();
 
-      if (!found || found.pin_code !== pinCheck.pin) {
+      if (!found) {
         return jsonResponse({ error: 'رقم الهاتف أو الكود السري (PIN) غير صحيح.' }, 401);
+      }
+
+      if (found.pin_locked_until && Date.parse(found.pin_locked_until) > Date.now()) {
+        return jsonResponse(
+          { error: 'تم إيقاف المحاولة مؤقتاً لمدة ٥ دقائق بسبب تكرار الكود الخطأ.' },
+          429
+        );
+      }
+
+      if (found.pin_code !== pinCheck.pin) {
+        const nextFails = (found.pin_failed_attempts ?? 0) + 1;
+        const lockUntil = nextFails >= 5 ? new Date(Date.now() + 5 * 60_000).toISOString() : null;
+        await admin
+          .from('students')
+          .update({ pin_failed_attempts: nextFails, pin_locked_until: lockUntil })
+          .eq('id', found.id);
+        return jsonResponse({ error: 'رقم الهاتف أو الكود السري (PIN) غير صحيح.' }, 401);
+      }
+
+      if ((found.pin_failed_attempts ?? 0) > 0 || found.pin_locked_until) {
+        await admin
+          .from('students')
+          .update({ pin_failed_attempts: 0, pin_locked_until: null })
+          .eq('id', found.id);
       }
       student = found;
     }
@@ -137,6 +170,24 @@ serve(async (req) => {
 
       if (insertErr) throw insertErr;
       attempt = created;
+    } else if (attempt.status === 'in_progress') {
+      // Rotate session_token on resume so any older open session/device is immediately kicked out
+      const newToken = crypto.randomUUID();
+      const nextExits = (attempt.cheat_exit_count ?? 0) + 1;
+      const { data: rotated, error: rotErr } = await admin
+        .from('exam_attempts')
+        .update({ session_token: newToken, cheat_exit_count: nextExits })
+        .eq('id', attempt.id)
+        .select('*')
+        .single();
+      if (rotErr) throw rotErr;
+      attempt = rotated;
+
+      await admin.from('attempt_events').insert({
+        attempt_id: attempt.id,
+        event_type: 'device_switch',
+        occurred_at: nowIso
+      });
     }
 
     const { data: questions } = await admin

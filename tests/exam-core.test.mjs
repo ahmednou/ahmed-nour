@@ -11,7 +11,11 @@ import {
   parseGeminiJson,
   validateStudentPin,
   tokenizeKeepMathChunks,
-  shouldCountTabExit
+  shouldCountTabExit,
+  validateFullNameAr,
+  formatPointsAr,
+  sanitizeMathInput,
+  parseFractionChoice
 } from '../assets/core/exam-core.js';
 import { EGYPT_GRADES, getGradeLabel } from '../assets/core/grades.js';
 
@@ -117,21 +121,50 @@ test('validateStudentPin converts Arabic digits, checks 4-6 digits, and checks c
   assert.deepEqual(validateStudentPin('567890'), { ok: true, pin: '567890', error: '' });
 });
 
-test('tokenizeKeepMathChunks keeps math equations and relations unbroken across spaces', () => {
+test('tokenizeKeepMathChunks keeps math equations unbroken and attaches commas to preceding chunk', () => {
   const tokens = tokenizeKeepMathChunks('ابحث إشارة الدالة د(س) = ١٢ − ٥س − ٢س² موضحاً ذلك');
   assert.ok(tokens.includes('د(س) = ١٢ − ٥س − ٢س²'));
   assert.ok(!tokens.includes('='));
 
   const tokens2 = tokenizeKeepMathChunks('إذا كان أ ب = ١٠ سم ، ب د = ٤ سم');
-  assert.ok(tokens2.includes('أ ب = ١٠ سم'));
+  assert.ok(tokens2.includes('أ ب = ١٠ سم ،'));
   assert.ok(tokens2.includes('ب د = ٤ سم'));
+  assert.ok(!tokens2.includes('،'));
+
+  const tokens3 = tokenizeKeepMathChunks('ب د ∩ جـ هـ = {أ} ، أ د = س');
+  assert.ok(tokens3.includes('ب د ∩ جـ هـ = {أ} ،'));
 });
 
-test('shouldCountTabExit ignores brief blips under threshold and flags >= 2.5s', () => {
+test('shouldCountTabExit ignores brief blips under threshold and flags >= 1.5s', () => {
   assert.equal(shouldCountTabExit(0), false);
-  assert.equal(shouldCountTabExit(2499), false);
-  assert.equal(shouldCountTabExit(2500), true);
+  assert.equal(shouldCountTabExit(1499), false);
+  assert.equal(shouldCountTabExit(1500), true);
   assert.equal(shouldCountTabExit(8000), true);
+});
+
+test('validateFullNameAr requires at least 3 Arabic/text words', () => {
+  assert.equal(validateFullNameAr('احمد محمد'), false);
+  assert.equal(validateFullNameAr('ا ب ج'), false);
+  assert.equal(validateFullNameAr('يوسف محمد علي'), true);
+  assert.equal(validateFullNameAr('  مريم   خالد   حسن  '), true);
+});
+
+test('formatPointsAr formats singular, dual, and plural points in Arabic', () => {
+  assert.equal(formatPointsAr(1), 'درجة واحدة');
+  assert.equal(formatPointsAr(2), 'درجتان');
+  assert.equal(formatPointsAr(3), '3 درجات');
+});
+
+test('sanitizeMathInput strips Latin/Arabic letters while keeping numbers, signs, decimal, slash', () => {
+  assert.equal(sanitizeMathInput('abc-12.5/2'), '-12.5/2');
+  assert.equal(sanitizeMathInput('س −١٠,٥'), '−١٠,٥');
+});
+
+test('parseFractionChoice detects slash fractions cleanly and ignores non-fractions', () => {
+  assert.deepEqual(parseFractionChoice('١ / ٤'), { num: '١', den: '٤' });
+  assert.deepEqual(parseFractionChoice('٥π / ١٢'), { num: '٥π', den: '١٢' });
+  assert.equal(parseFractionChoice(']-∞ , 3['), null);
+  assert.equal(parseFractionChoice('٤٥°'), null);
 });
 
 test('EGYPT_GRADES covers all 9 grades from 4p (٤ب) to 3s (٣ث)', () => {

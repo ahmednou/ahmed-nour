@@ -160,13 +160,14 @@
 }
 
 .q-step-btn {
-  min-width: 38px;
-  height: 36px;
+  min-width: 42px;
+  height: 42px;
   border-radius: var(--radius-sm);
   border: 1.5px solid var(--slate-300);
   background: #fff;
   font-family: inherit;
   font-weight: 800;
+  font-size: 0.95rem;
   cursor: pointer;
 }
 
@@ -214,6 +215,26 @@
   border-color: var(--primary);
   background: #eef2ff;
   color: #312e81;
+}
+
+.math-frac {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  vertical-align: middle;
+  line-height: 1.15;
+  margin: 0 3px;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.math-frac-num {
+  padding: 0 5px 2px;
+  border-bottom: 2px solid currentColor;
+}
+
+.math-frac-den {
+  padding: 2px 5px 0;
 }
 
 .template-row {

@@ -8,32 +8,13 @@ import {
   parseGeminiJson
 } from '../_shared/exam-core.ts';
 
-serve(async (req) => {
-  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
-  if (req.method !== 'POST') return jsonResponse({ error: 'Method not allowed' }, 405);
+declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | undefined;
+
+async function gradeAttemptInBackground(attempt: Record<string, unknown>) {
+  const admin = getAdminClient();
+  const attemptId = String(attempt.id);
 
   try {
-    const body = await req.json();
-    const token = req.headers.get('x-session-token') || body.session_token;
-    if (!token) return jsonResponse({ error: 'Missing session_token' }, 401);
-
-    const admin = getAdminClient();
-    const { data: attempt } = await admin
-      .from('exam_attempts')
-      .select('*')
-      .eq('session_token', token)
-      .maybeSingle();
-
-    if (!attempt) return jsonResponse({ error: 'Invalid session' }, 401);
-    if (attempt.status === 'awaiting_teacher' || attempt.status === 'confirmed') {
-      return jsonResponse({ ok: true, status: attempt.status });
-    }
-
-    await admin
-      .from('exam_attempts')
-      .update({ status: 'grading', submitted_at: new Date().toISOString() })
-      .eq('id', attempt.id);
-
     const { data: questions } = await admin
       .from('questions')
       .select('*')
@@ -43,7 +24,7 @@ serve(async (req) => {
     const { data: answers } = await admin
       .from('attempt_answers')
       .select('*')
-      .eq('attempt_id', attempt.id);
+      .eq('attempt_id', attemptId);
 
     const ansByQ = new Map((answers ?? []).map((a) => [a.question_id, a]));
     const itemsForAi = [];
@@ -57,7 +38,7 @@ serve(async (req) => {
       if (!hasAnswer) {
         await admin.from('attempt_answers').upsert(
           {
-            attempt_id: attempt.id,
+            attempt_id: attemptId,
             question_id: q.id,
             ai_score: 0,
             ai_feedback_ar: 'لم يتم حل السؤال.',
@@ -122,7 +103,7 @@ serve(async (req) => {
         const rawText = payload?.candidates?.[0]?.content?.parts?.[0]?.text ?? '{"results":[]}';
         const parsed = parseGeminiJson(rawText);
         for (const r of parsed.results) {
-          if (r.question_id) gradedById.set(r.question_id, r);
+          if (r.question_id) gradedById.set(String(r.question_id), r);
         }
       }
     }
@@ -151,7 +132,7 @@ serve(async (req) => {
           ai_question_for_teacher: questionForTeacher,
           teacher_score: score
         })
-        .eq('attempt_id', attempt.id)
+        .eq('attempt_id', attemptId)
         .eq('question_id', item.question_id);
     }
 
@@ -163,9 +144,56 @@ serve(async (req) => {
         teacher_total_score: totalScore,
         has_uncertain_flags: anyUncertain
       })
+      .eq('id', attemptId);
+  } catch (err) {
+    console.error('Background grading error:', err);
+    await admin
+      .from('exam_attempts')
+      .update({ status: 'awaiting_teacher', has_uncertain_flags: true })
+      .eq('id', attemptId);
+  }
+}
+
+serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+  if (req.method !== 'POST') return jsonResponse({ error: 'Method not allowed' }, 405);
+
+  try {
+    const body = await req.json();
+    const token = req.headers.get('x-session-token') || body.session_token;
+    if (!token) return jsonResponse({ error: 'Missing session_token' }, 401);
+
+    const admin = getAdminClient();
+    const { data: attempt } = await admin
+      .from('exam_attempts')
+      .select('*')
+      .eq('session_token', token)
+      .maybeSingle();
+
+    if (!attempt) {
+      return jsonResponse(
+        { code: 'SESSION_REPLACED', error: 'تم فتح الامتحان من جهاز آخر — تم إيقاف هذه الجلسة.' },
+        401
+      );
+    }
+
+    if (attempt.status !== 'in_progress') {
+      return jsonResponse({ ok: true, status: attempt.status });
+    }
+
+    await admin
+      .from('exam_attempts')
+      .update({ status: 'grading', submitted_at: new Date().toISOString() })
       .eq('id', attempt.id);
 
-    return jsonResponse({ ok: true, status: 'awaiting_teacher', batches_used: batches.length });
+    const task = gradeAttemptInBackground(attempt);
+    if (typeof EdgeRuntime !== 'undefined' && EdgeRuntime?.waitUntil) {
+      EdgeRuntime.waitUntil(task);
+    } else {
+      await task;
+    }
+
+    return jsonResponse({ ok: true, status: 'grading' });
   } catch (err) {
     return jsonResponse({ error: String((err as Error)?.message ?? err) }, 500);
   }

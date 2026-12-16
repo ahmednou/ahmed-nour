@@ -114,7 +114,7 @@ export function validateStudentPin(pin, confirmPin) {
   return { ok: true, pin: normalized, error: '' };
 }
 
-const MATH_TOKEN_RE = /[=+\-−×÷\/:()△∠⊥~∈∩√πθ²³0-9٠-٩]/;
+const MATH_TOKEN_RE = /[=+\-−×÷\/:(){}[\]△∠⊥~∈∩√πθ²³0-9٠-٩]/;
 const GEOM_VAR_RE = /^[أ-ي]ـ?$/;
 const UNIT_RE = /^سم[²³]?$/;
 
@@ -136,8 +136,14 @@ export function tokenizeKeepMathChunks(text) {
 
   for (const w of words) {
     if (w === '،' || w === '؛' || w === '.' || w === ':') {
-      flush();
-      chunks.push(w);
+      if (buf.length) {
+        buf.push(w);
+        flush();
+      } else if (chunks.length) {
+        chunks[chunks.length - 1] += ` ${w}`;
+      } else {
+        chunks.push(w);
+      }
       continue;
     }
 
@@ -156,6 +162,29 @@ export function tokenizeKeepMathChunks(text) {
   return chunks;
 }
 
-export function shouldCountTabExit(awayMs, minAwayMs = 2500) {
+export function shouldCountTabExit(awayMs, minAwayMs = 1500) {
   return Number(awayMs) >= minAwayMs;
+}
+
+export function validateFullNameAr(name) {
+  const words = String(name ?? '').trim().split(/\s+/).filter(Boolean);
+  return words.length >= 3 && words.every((w) => w.length >= 2);
+}
+
+export function formatPointsAr(points) {
+  const n = Number(points);
+  if (n === 1) return 'درجة واحدة';
+  if (n === 2) return 'درجتان';
+  return `${n} درجات`;
+}
+
+export function sanitizeMathInput(raw) {
+  return String(raw ?? '').replace(/[^0-9٠-٩\-−.,\/]/g, '');
+}
+
+export function parseFractionChoice(text) {
+  const s = String(text ?? '').trim();
+  const m = s.match(/^([^\/\s]+(?:\s+[^\/\s]+)?)\s*\/\s*([^\/\s]+(?:\s+[^\/\s]+)?)$/);
+  if (!m) return null;
+  return { num: m[1].trim(), den: m[2].trim() };
 }

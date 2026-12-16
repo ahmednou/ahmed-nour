@@ -64,7 +64,7 @@ export async function renderQuestionCanvas(
     }
   }
 
-  const totalHeight = textHeight + imgHeight + 28;
+  const totalHeight = textHeight + imgHeight + 48;
   canvasEl.width = cssWidth * dpr;
   canvasEl.height = totalHeight * dpr;
   canvasEl.style.width = `${cssWidth}px`;
@@ -105,7 +105,8 @@ export async function renderQuestionCanvas(
   ctx.textAlign = 'right';
   let y = 30;
   for (const ln of lines) {
-    ctx.fillText(ln, cssWidth - 18, y);
+    const safeLine = ln.replace(/√[٠-٩0-9]+/g, '\u2066$&\u2069');
+    ctx.fillText(safeLine, cssWidth - 18, y);
     y += lineHeight;
   }
   ctx.restore();

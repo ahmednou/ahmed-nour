@@ -18,7 +18,12 @@ serve(async (req) => {
       .eq('session_token', token)
       .maybeSingle();
 
-    if (!attempt) return jsonResponse({ error: 'Invalid session' }, 401);
+    if (!attempt) {
+      return jsonResponse(
+        { code: 'SESSION_REPLACED', error: 'تم فتح الامتحان من جهاز آخر — تم إيقاف هذه الجلسة.' },
+        401
+      );
+    }
     if (attempt.status !== 'in_progress') {
       return jsonResponse({ error: 'تم إغلاق هذا الامتحان بالفعل.' }, 409);
     }
@@ -70,7 +75,10 @@ serve(async (req) => {
         await admin.from('attempt_events').insert(rows);
 
         const flaggedExits = events.filter(
-          (ev: Record<string, unknown>) => ev.event_type === 'tab_hidden' || ev.event_type === 'window_blur'
+          (ev: Record<string, unknown>) =>
+            ev.event_type === 'tab_hidden' ||
+            ev.event_type === 'window_blur' ||
+            ev.event_type === 'rapid_exits'
         ).length;
         if (flaggedExits > 0) {
           await admin
