@@ -491,4 +491,201 @@
 .badge-danger { background: #fee2e2; color: #991b1b; }
 .badge-ok { background: #d1fae5; color: #065f46; }
 
+.review-queue-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  border: 1.5px solid var(--slate-200);
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-bottom: 10px;
+  background: #fff;
+}
+
+.review-queue-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.tinder-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  background: #f8fafc;
+  border: 1.5px solid var(--slate-200);
+  border-radius: 12px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+}
+
+.tinder-student-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.98rem;
+}
+
+.tinder-card {
+  max-width: 720px;
+  margin: 0 auto;
+  border: 2px solid var(--slate-200);
+  border-radius: 16px;
+  padding: 20px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+  animation: tinderCardIn 0.16s ease-out;
+}
+
+@keyframes tinderCardIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.tinder-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.tinder-prompt {
+  font-size: 1.2rem;
+  font-weight: 800;
+  line-height: 1.7;
+  color: var(--slate-900);
+  margin-bottom: 14px;
+}
+
+.tinder-answer-box {
+  background: var(--slate-100);
+  border-radius: 12px;
+  padding: 14px;
+  margin-bottom: 12px;
+}
+
+.tinder-photo {
+  display: block;
+  max-width: 100%;
+  max-height: 420px;
+  object-fit: contain;
+  border-radius: 10px;
+  margin-top: 10px;
+  border: 1.5px solid var(--slate-300);
+  cursor: zoom-in;
+  background: #fff;
+}
+
+.tinder-ai-question {
+  background: #fffbeb;
+  border: 1.5px solid #fcd34d;
+  color: #92400e;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-weight: 800;
+  font-size: 0.96rem;
+  margin-bottom: 10px;
+}
+
+.tinder-ai-feedback {
+  font-size: 0.95rem;
+  line-height: 1.6;
+  color: var(--slate-700);
+  margin-bottom: 16px;
+}
+
+.tinder-score-section {
+  border-top: 1.5px solid var(--slate-200);
+  padding-top: 14px;
+}
+
+.score-pills-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.score-pill-btn {
+  min-width: 64px;
+  min-height: 52px;
+  padding: 10px 14px;
+  border: 2px solid var(--slate-300);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--slate-900);
+  font-family: inherit;
+  font-size: 1.15rem;
+  font-weight: 900;
+  cursor: pointer;
+  transition: transform 0.08s ease, border-color 0.12s ease, background 0.12s ease;
+}
+
+.score-pill-btn:hover {
+  border-color: var(--primary);
+  background: #eef2ff;
+}
+
+.score-pill-btn:active {
+  transform: scale(0.96);
+}
+
+.score-pill-btn.active {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: #fff;
+}
+
+.tinder-nav-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--slate-200);
+}
+
+.photo-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(15, 23, 42, 0.9);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.photo-lightbox img {
+  max-width: 95vw;
+  max-height: 85vh;
+  object-fit: contain;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.photo-lightbox-close {
+  position: fixed;
+  top: 16px;
+  left: 16px;
+  padding: 10px 16px;
+  border: none;
+  border-radius: 999px;
+  background: #fff;
+  color: #0f172a;
+  font-weight: 900;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
 .hidden { display: none !important; }
