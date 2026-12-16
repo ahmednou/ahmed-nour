@@ -193,26 +193,180 @@ el('btn-add-stu').onclick = async () => {
   el('stu-guardian').value = '';
 };
 
+function toLocalInputValue(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const local = new Date(d.getTime() - d.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 16);
+}
+
+async function openExamPreview(ex) {
+  const box = el('exam-preview-box');
+  box.classList.remove('hidden');
+  box.innerHTML = '<p style="font-weight:800;font-size:0.9rem;">جاري تحميل معاينة النسخ الخمس...</p>';
+
+  const { data: versions, error } = await supabase
+    .from('exam_versions')
+    .select('id, version_number, questions(*)')
+    .eq('exam_id', ex.id)
+    .order('version_number');
+
+  if (error || !versions?.length) {
+    box.innerHTML = `<p style="color:var(--rose);font-weight:800;">تعذر تحميل المعاينة: ${escapeHtml(error?.message || 'لا توجد نسخ')}</p>`;
+    return;
+  }
+
+  let activeVer = versions[0].version_number;
+
+  const drawVersion = () => {
+    const ver = versions.find((v) => v.version_number === activeVer) || versions[0];
+    const qs = [...(ver.questions || [])].sort((a, b) => a.order_index - b.order_index);
+
+    box.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+        <strong style="font-size:0.95rem;">معاينة: ${escapeHtml(ex.title)}</strong>
+        <button type="button" id="btn-close-preview" class="btn-secondary" style="padding:5px 10px;">إغلاق المعاينة ✕</button>
+      </div>
+      <div id="preview-ver-tabs" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;"></div>
+      <div id="preview-q-list"></div>
+    `;
+
+    box.querySelector('#btn-close-preview').onclick = () => box.classList.add('hidden');
+    const tabs = box.querySelector('#preview-ver-tabs');
+    for (const v of versions) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `tab-btn${v.version_number === activeVer ? ' active' : ''}`;
+      b.textContent = `نسخة ${v.version_number}`;
+      b.onclick = () => {
+        activeVer = v.version_number;
+        drawVersion();
+      };
+      tabs.appendChild(b);
+    }
+
+    const list = box.querySelector('#preview-q-list');
+    for (const q of qs) {
+      const card = document.createElement('div');
+      card.style.cssText = 'border:1px solid var(--slate-200);border-radius:8px;padding:10px;margin-bottom:10px;background:#fff;';
+      const choicesHtml = Array.isArray(q.choices)
+        ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">${q.choices
+            .map((c) => {
+              const isRight = c === q.correct_answer;
+              return `<span class="badge ${isRight ? 'badge-ok' : ''}" style="${isRight ? '' : 'background:var(--slate-100);color:var(--slate-800);'}">${escapeHtml(c)}${isRight ? ' ✓' : ''}</span>`;
+            })
+            .join('')}</div>`
+        : '';
+      const tplHtml = Array.isArray(q.answer_template)
+        ? `<div style="margin-top:6px;font-size:0.84rem;"><strong>قالب الإجابة:</strong> ${q.answer_template
+            .map((p) => (p.type === 'text' ? escapeHtml(p.val) : `[ ${escapeHtml(p.placeholder || p.id)} ]`))
+            .join(' ')}</div>`
+        : '';
+
+      card.innerHTML = `
+        <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:4px;">
+          <strong>سؤال ${escapeHtml(q.order_index)}</strong>
+          <span class="badge badge-warn">${escapeHtml(q.max_points)} درجات</span>
+        </div>
+        <div style="font-size:0.9rem;font-weight:700;line-height:1.6;">${escapeHtml(q.prompt_text)}</div>
+        ${q.diagram_url ? `<img src="${escapeHtml(q.diagram_url)}" style="max-width:260px;max-height:180px;margin-top:6px;border:1px solid var(--slate-200);border-radius:6px;display:block;">` : ''}
+        ${choicesHtml}
+        ${tplHtml}
+        ${q.reference_steps ? `<div style="margin-top:6px;font-size:0.8rem;color:#065f46;background:#ecfdf5;padding:6px 8px;border-radius:6px;"><strong>خطوات الحل النموذجية:</strong> ${escapeHtml(q.reference_steps)}</div>` : ''}
+      `;
+      list.appendChild(card);
+    }
+  };
+
+  drawVersion();
+  box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
 function renderExams() {
-  const tbody = el('exams-tbody');
-  tbody.innerHTML = '';
+  const wrap = el('exams-list');
+  wrap.innerHTML = '';
 
   for (const ex of state.exams) {
-    const tr = document.createElement('tr');
+    const card = document.createElement('div');
+    card.style.cssText = 'border:1.5px solid var(--slate-200);border-radius:10px;padding:12px;margin-bottom:12px;background:#fff;';
     const examUrl = `${window.location.origin}${window.location.pathname.replace(/teacher\.html$/, 'exam.html')}?exam=${encodeURIComponent(ex.id)}`;
-    tr.innerHTML = `
-      <td><strong>${escapeHtml(ex.title)}</strong><br><small>${escapeHtml(ex.grade_level || '')}</small></td>
-      <td>${escapeHtml(ex.duration_minutes)} د</td>
-      <td style="font-size:0.78rem;">من: ${escapeHtml(new Date(ex.open_at).toLocaleString('ar-EG'))}<br>إلى: ${escapeHtml(new Date(ex.close_at).toLocaleString('ar-EG'))}</td>
-      <td><span class="badge ${ex.is_published ? 'badge-ok' : 'badge-warn'}">${ex.is_published ? 'منشور' : 'مسودة'}</span></td>
-      <td style="display:flex;flex-wrap:wrap;gap:6px;">
-        <button type="button" class="btn-secondary copy-link" style="padding:5px 8px;">نسخ الرابط</button>
-        <button type="button" class="btn-secondary toggle-pub" style="padding:5px 8px;">${ex.is_published ? 'إيقاف' : 'نشر'}</button>
-        <button type="button" class="btn-danger del-photos" style="padding:5px 8px;">🗑️ حذف صور الامتحان</button>
-      </td>
+    card.innerHTML = `
+      <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:flex-start;">
+        <div>
+          <strong style="font-size:0.96rem;">${escapeHtml(ex.title)}</strong>
+          <div style="font-size:0.8rem;color:var(--slate-600);margin-top:2px;">
+            ${escapeHtml(ex.grade_level || '')} • المدة: <strong>${escapeHtml(ex.duration_minutes)} دقيقة</strong>
+          </div>
+          <div style="font-size:0.78rem;color:var(--slate-700);margin-top:4px;">
+            يفتح: ${escapeHtml(new Date(ex.open_at).toLocaleString('ar-EG'))}<br>
+            يُغلق: ${escapeHtml(new Date(ex.close_at).toLocaleString('ar-EG'))}
+          </div>
+        </div>
+        <span class="badge ${ex.is_published ? 'badge-ok' : 'badge-warn'}">${ex.is_published ? 'منشور' : 'مسودة'}</span>
+      </div>
+
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;">
+        <button type="button" class="btn-secondary edit-time" style="padding:6px 10px;">⏰ تعديل الوقت والمدة</button>
+        <button type="button" class="btn-secondary preview-exam" style="padding:6px 10px;">👁️ معاينة الأسئلة (٥ نسخ)</button>
+        <a href="${escapeHtml(examUrl)}" target="_blank" rel="noopener" class="btn-secondary" style="padding:6px 10px;text-decoration:none;display:inline-block;">🔗 فتح كطالب</a>
+        <button type="button" class="btn-secondary copy-link" style="padding:6px 10px;">نسخ الرابط</button>
+        <button type="button" class="btn-secondary toggle-pub" style="padding:6px 10px;">${ex.is_published ? 'إيقاف' : 'نشر'}</button>
+        <button type="button" class="btn-danger del-photos" style="padding:6px 10px;">🗑️ حذف صور الامتحان</button>
+      </div>
+
+      <div class="edit-time-panel hidden" style="margin-top:10px;padding:10px;background:var(--slate-100);border-radius:8px;">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;">
+          <div>
+            <label class="field-label" style="margin-top:0;">مدة الامتحان (بالدقائق)</label>
+            <input type="number" min="5" max="300" class="exam-input math-ltr inp-dur" value="${escapeHtml(ex.duration_minutes)}">
+          </div>
+          <div>
+            <label class="field-label" style="margin-top:0;">موعد الفتح</label>
+            <input type="datetime-local" class="exam-input math-ltr inp-open" value="${escapeHtml(toLocalInputValue(ex.open_at))}">
+          </div>
+          <div>
+            <label class="field-label" style="margin-top:0;">موعد الإغلاق النهائي</label>
+            <input type="datetime-local" class="exam-input math-ltr inp-close" value="${escapeHtml(toLocalInputValue(ex.close_at))}">
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:10px;align-items:center;">
+          <button type="button" class="btn-primary save-time" style="max-width:160px;padding:8px 12px;">حفظ الموعد ✓</button>
+          <span class="time-msg" style="font-size:0.82rem;font-weight:800;"></span>
+        </div>
+      </div>
     `;
-    tr.querySelector('.copy-link').onclick = () => navigator.clipboard?.writeText(examUrl);
-    tr.querySelector('.toggle-pub').onclick = async () => {
+
+    const panel = card.querySelector('.edit-time-panel');
+    card.querySelector('.edit-time').onclick = () => panel.classList.toggle('hidden');
+    card.querySelector('.save-time').onclick = async () => {
+      const msg = card.querySelector('.time-msg');
+      const dur = Number(card.querySelector('.inp-dur').value);
+      const openVal = card.querySelector('.inp-open').value;
+      const closeVal = card.querySelector('.inp-close').value;
+      if (!dur || dur < 1 || !openVal || !closeVal || Date.parse(closeVal) <= Date.parse(openVal)) {
+        msg.style.color = 'var(--rose)';
+        msg.textContent = 'تأكد أن وقت الإغلاق بعد وقت الفتح وأن المدة صحيحة.';
+        return;
+      }
+      const { error } = await supabase
+        .from('exams')
+        .update({
+          duration_minutes: dur,
+          open_at: new Date(openVal).toISOString(),
+          close_at: new Date(closeVal).toISOString()
+        })
+        .eq('id', ex.id);
+      if (error) {
+        msg.style.color = 'var(--rose)';
+        msg.textContent = error.message;
+        return;
+      }
+      await refreshAll();
+    };
+
+    card.querySelector('.preview-exam').onclick = () => openExamPreview(ex);
+    card.querySelector('.copy-link').onclick = () => navigator.clipboard?.writeText(examUrl);
+    card.querySelector('.toggle-pub').onclick = async () => {
       const { error } = await supabase
         .from('exams')
         .update({ is_published: !ex.is_published })
@@ -220,14 +374,14 @@ function renderExams() {
       if (error) return alert(`تعذر تحديث الحالة: ${error.message}`);
       await refreshAll();
     };
-    tr.querySelector('.del-photos').onclick = async () => {
+    card.querySelector('.del-photos').onclick = async () => {
       if (!confirm(`حذف جميع صور الحل المرفوعة لامتحان "${ex.title}" نهائياً لتوفير المساحة؟ الدرجات والسجلات ستبقى محفوظة.`)) return;
       const { data, error } = await supabase.functions.invoke('teacher-cleanup-photos', {
         body: { exam_id: ex.id }
       });
       alert(error ? `فشل الحذف: ${error.message}` : `تم حذف ${data.deleted_count} صورة بنجاح.`);
     };
-    tbody.appendChild(tr);
+    wrap.appendChild(card);
   }
 }
 
