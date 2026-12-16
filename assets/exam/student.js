@@ -49,6 +49,7 @@ function lockOutReplacedSession(message) {
   clearInterval(state.timerHandle);
   clearInterval(state.syncHandle);
   clearTimeout(state.syncDebounceHandle);
+  if (state.attempt?.id) localStorage.removeItem(`exam_peeks_${state.attempt.id}`);
   el('screen-exam').classList.add('hidden');
   el('timer-pill').classList.add('hidden');
   el('cheat-banner').classList.add('hidden');
@@ -336,11 +337,16 @@ function showViolationBanner() {
 }
 
 function setupAntiCheatListeners() {
+  const persistPeeks = () => {
+    if (state.attempt?.id) {
+      localStorage.setItem(`exam_peeks_${state.attempt.id}`, String(state.rapidPeekCount));
+    }
+  };
+
   const onLeave = () => {
     if (!state.attempt || state.submitting || state.sessionReplaced) return;
-    if (state.cameraModalOpen) {
-      // Allow at most 30s for OS file picker fallback before tracking exits normally
-      if (!state.cameraFallbackAtMs || Date.now() - state.cameraFallbackAtMs < 30_000) return;
+    if (state.cameraFallbackAtMs !== null && Date.now() - state.cameraFallbackAtMs < 15_000) {
+      return;
     }
     if (!state.hiddenAtMs) {
       state.hiddenAtMs = Date.now();
@@ -383,6 +389,7 @@ function setupAntiCheatListeners() {
       state.rapidPeekCount += 1;
       if (state.rapidPeekCount >= 3) {
         state.rapidPeekCount = 0;
+        persistPeeks();
         state.cheatExitCount += 1;
         showViolationBanner();
         state.pendingEvents.push({
@@ -392,6 +399,8 @@ function setupAntiCheatListeners() {
           duration_away_seconds: awaySec
         });
         syncProgress();
+      } else {
+        persistPeeks();
       }
     }
   };
@@ -463,8 +472,10 @@ async function submitExam(isCutoff = false) {
     return;
   }
 
+  if (state.attempt?.id) localStorage.removeItem(`exam_peeks_${state.attempt.id}`);
   el('screen-exam').classList.add('hidden');
   el('timer-pill').classList.add('hidden');
+  el('cheat-banner').classList.add('hidden');
   el('screen-done').classList.remove('hidden');
   el('done-msg').textContent = isCutoff
     ? 'انتهى الوقت المحدد للامتحان وتم تسليم الأسئلة التي قمت بحلها تلقائياً — جاري التصحيح وفي انتظار تأكيد المعلم.'
@@ -560,12 +571,17 @@ async function startExamFlow() {
     state.serverOffsetMs = Date.parse(res.server_now) - Date.now();
     state.cheatExitCount = res.attempt.cheat_exit_count || 0;
     state.warningShown = state.cheatExitCount > 0;
+    state.rapidPeekCount = Math.max(
+      0,
+      Number(localStorage.getItem(`exam_peeks_${res.attempt.id}`) || 0) || 0
+    );
 
     el('hdr-title').textContent = res.exam.title;
     el('hdr-student').textContent = `${res.student.full_name} — ${res.student.student_phone}`;
 
     if (res.attempt.status !== 'in_progress') {
       el('screen-login').classList.add('hidden');
+      el('cheat-banner').classList.add('hidden');
       el('screen-done').classList.remove('hidden');
       el('done-msg').textContent =
         res.attempt.status === 'confirmed'
