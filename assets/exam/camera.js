@@ -24,26 +24,38 @@ function compressCroppedCanvas(sourceCanvas, crop, maxEdge = 1200, quality = 0.7
 export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose }) {
   const modal = document.createElement('div');
   modal.className = 'cam-modal';
+  const chromeHeight = document.getElementById('exam-chrome')?.getBoundingClientRect().height || 58;
+  modal.style.top = `${Math.ceil(chromeHeight)}px`;
   modal.innerHTML = `
-    <div style="color:#fff;display:flex;justify-content:space-between;align-items:center;">
+    <div style="color:#fff;display:flex;justify-content:space-between;align-items:center;gap:8px;">
       <strong id="cam-title">وجّه الكاميرا نحو خطوات السؤال</strong>
       <button type="button" id="cam-close" class="btn-secondary" style="padding:6px 12px;">إغلاق</button>
     </div>
     <div class="cam-stage">
       <video id="cam-video" autoplay playsinline></video>
+      <div id="cam-fallback-msg" class="cam-fallback-msg hidden">
+        لا توجد كاميرا متاحة على هذا الجهاز — اضغط «اختيار صورة من الجهاز» لرفع صورة خطوات الحل.
+      </div>
       <canvas id="cam-crop-canvas" class="hidden"></canvas>
     </div>
     <div class="cam-actions" id="cam-live-bar">
-      <button type="button" id="cam-snap" class="btn-primary">التقاط الصورة 📸</button>
+      <button type="button" id="cam-snap" class="btn-primary" style="flex:1;" disabled>التقاط الصورة 📸</button>
+      <label for="cam-file-input" id="cam-file-label" class="btn-secondary" style="flex:1;text-align:center;cursor:pointer;">
+        📁 اختيار صورة من الجهاز
+      </label>
+      <input id="cam-file-input" type="file" accept="image/*" capture="environment" class="sr-only">
     </div>
     <div class="cam-actions hidden" id="cam-crop-bar">
-      <button type="button" id="cam-retake" class="btn-secondary" style="flex:1;">إعادة التصوير</button>
+      <button type="button" id="cam-retake" class="btn-secondary" style="flex:1;">إعادة الاختيار</button>
       <button type="button" id="cam-confirm" class="btn-primary" style="flex:2;">اعتماد القص والحفظ ✓</button>
     </div>
   `;
   document.body.appendChild(modal);
 
   const video = modal.querySelector('#cam-video');
+  const fallbackMsg = modal.querySelector('#cam-fallback-msg');
+  const snapBtn = modal.querySelector('#cam-snap');
+  const fileInput = modal.querySelector('#cam-file-input');
   const cropCanvas = modal.querySelector('#cam-crop-canvas');
   const liveBar = modal.querySelector('#cam-live-bar');
   const cropBar = modal.querySelector('#cam-crop-bar');
@@ -56,14 +68,21 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
   let dragMode = null;
   let dragStart = null;
 
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape') cleanup();
+  };
+
   const cleanup = () => {
     window.removeEventListener('pointermove', moveDrag);
     window.removeEventListener('pointerup', endDrag);
+    window.removeEventListener('keydown', onKeyDown);
+    onFallbackStateChange?.(false);
     stream?.getTracks().forEach((t) => t.stop());
     modal.remove();
     onClose?.();
   };
 
+  window.addEventListener('keydown', onKeyDown);
   modal.querySelector('#cam-close').onclick = cleanup;
 
   const drawCropOverlay = () => {
@@ -102,6 +121,7 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
     };
 
     video.classList.add('hidden');
+    fallbackMsg.classList.add('hidden');
     liveBar.classList.add('hidden');
     cropCanvas.classList.remove('hidden');
     cropBar.classList.remove('hidden');
@@ -178,22 +198,24 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
   window.addEventListener('pointerup', endDrag);
 
   modal.querySelector('#cam-snap').onclick = () => {
-    enterCropMode(video.videoWidth || 1280, video.videoHeight || 720, (ctx) => {
+    if (!video.videoWidth || !video.videoHeight) return;
+    enterCropMode(video.videoWidth, video.videoHeight, (ctx) => {
       ctx.drawImage(video, 0, 0);
     });
   };
 
   modal.querySelector('#cam-retake').onclick = () => {
-    if (usedFileFallback) {
-      cropCanvas.classList.add('hidden');
-      cropBar.classList.add('hidden');
-      triggerFileFallback();
-      return;
-    }
     cropCanvas.classList.add('hidden');
     cropBar.classList.add('hidden');
-    video.classList.remove('hidden');
     liveBar.classList.remove('hidden');
+    if (usedFileFallback) {
+      video.classList.add('hidden');
+      fallbackMsg.classList.remove('hidden');
+      titleEl.textContent = 'اختر صورة خطوات الحل من جهازك';
+      return;
+    }
+    fallbackMsg.classList.add('hidden');
+    video.classList.remove('hidden');
     titleEl.textContent = 'وجّه الكاميرا نحو خطوات السؤال';
   };
 
@@ -203,6 +225,43 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
     onCropped(result);
   };
 
+  const enableSnapIfReady = () => {
+    if (video.videoWidth > 0 && video.videoHeight > 0) {
+      snapBtn.disabled = false;
+    }
+  };
+  video.addEventListener('loadeddata', enableSnapIfReady);
+  video.addEventListener('playing', enableSnapIfReady);
+
+  fileInput.addEventListener('click', () => onFallbackStateChange?.(true));
+  fileInput.addEventListener('cancel', () => onFallbackStateChange?.(false));
+  fileInput.addEventListener('change', () => {
+    onFallbackStateChange?.(false);
+    const file = fileInput.files?.[0];
+    fileInput.value = '';
+    if (!file) return;
+    usedFileFallback = true;
+    const objUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(objUrl);
+      enterCropMode(img.width, img.height, (ctx) => ctx.drawImage(img, 0, 0));
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objUrl);
+    };
+    img.src = objUrl;
+  });
+
+  const showNoCameraFallback = () => {
+    usedFileFallback = true;
+    snapBtn.disabled = true;
+    snapBtn.classList.add('hidden');
+    video.classList.add('hidden');
+    fallbackMsg.classList.remove('hidden');
+    titleEl.textContent = 'رفع صورة خطوات الحل';
+  };
+
   if (navigator.mediaDevices?.getUserMedia) {
     navigator.mediaDevices
       .getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false })
@@ -210,38 +269,8 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
         stream = s;
         video.srcObject = s;
       })
-      .catch(() => triggerFileFallback());
+      .catch(() => showNoCameraFallback());
   } else {
-    triggerFileFallback();
-  }
-
-  function triggerFileFallback() {
-    usedFileFallback = true;
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = 'image/*';
-    input.capture = 'environment';
-    onFallbackStateChange?.(true);
-    input.oncancel = () => {
-      onFallbackStateChange?.(false);
-      cleanup();
-    };
-    input.onchange = () => {
-      onFallbackStateChange?.(false);
-      const file = input.files?.[0];
-      if (!file) return cleanup();
-      const objUrl = URL.createObjectURL(file);
-      const img = new Image();
-      img.onload = () => {
-        URL.revokeObjectURL(objUrl);
-        enterCropMode(img.width, img.height, (ctx) => ctx.drawImage(img, 0, 0));
-      };
-      img.onerror = () => {
-        URL.revokeObjectURL(objUrl);
-        cleanup();
-      };
-      img.src = objUrl;
-    };
-    input.click();
+    showNoCameraFallback();
   }
 }

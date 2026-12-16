@@ -37,6 +37,7 @@ const state = {
   syncDebounceHandle: null,
   activeTickStartMs: null,
   submitting: false,
+  submitIdempotencyKey: null,
   sessionReplaced: false,
   renderSeq: 0
 };
@@ -145,6 +146,8 @@ function openQuestionAt(index) {
   const q = state.questions[state.currentIndex];
   const ans = state.answers[q.id];
   const nowIso = new Date().toISOString();
+  el('q-photo-error').classList.add('hidden');
+  el('q-photo-error').textContent = '';
   if (!ans.first_opened_at) ans.first_opened_at = nowIso;
   else ans.reopen_count = (ans.reopen_count || 0) + 1;
   state.activeTickStartMs = Date.now();
@@ -287,7 +290,11 @@ async function syncProgress() {
 function handleCameraCapture() {
   const q = state.questions[state.currentIndex];
   const ans = state.answers[q.id];
+  const camBtn = el('btn-camera');
+  const photoErr = el('q-photo-error');
   el('submit-error').textContent = '';
+  photoErr.classList.add('hidden');
+  photoErr.textContent = '';
   state.cameraModalOpen = true;
 
   openCameraCropModal({
@@ -306,6 +313,8 @@ function handleCameraCapture() {
       }
     },
     onCropped: async ({ blob, dataUrl, sizeKB }) => {
+      camBtn.disabled = true;
+      camBtn.textContent = '⏳ جاري رفع صورة الحل...';
       try {
         const up = await callEdge('student-sync', { action: 'upload_url', question_id: q.id });
         const putRes = await fetch(up.signedUrl, {
@@ -319,9 +328,12 @@ function handleCameraCapture() {
         ans.photo_size_kb = sizeKB;
         ans.photo_path = up.path;
         await syncProgress();
-        renderCurrentQuestion();
       } catch (err) {
-        el('submit-error').textContent = err.message || 'تعذر رفع صورة الحل.';
+        photoErr.textContent = err.message || 'تعذر رفع صورة الحل، حاول مرة أخرى.';
+        photoErr.classList.remove('hidden');
+      } finally {
+        camBtn.disabled = false;
+        renderCurrentQuestion();
       }
     }
   });
@@ -461,7 +473,7 @@ async function submitExam(isCutoff = false) {
 
   try {
     await syncProgress();
-    await callEdge('student-submit-grade', {});
+    await callEdge('student-submit-grade', { idempotency_key: state.submitIdempotencyKey });
   } catch (err) {
     if (state.sessionReplaced) return;
     state.submitting = false;
@@ -567,6 +579,7 @@ async function startExamFlow() {
     state.student = res.student;
     state.exam = res.exam;
     state.attempt = res.attempt;
+    state.submitIdempotencyKey = crypto.randomUUID();
     state.questions = res.questions;
     state.serverOffsetMs = Date.parse(res.server_now) - Date.now();
     state.cheatExitCount = res.attempt.cheat_exit_count || 0;

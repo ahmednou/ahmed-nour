@@ -178,15 +178,23 @@ serve(async (req) => {
     }
 
     if (attempt.status !== 'in_progress') {
-      return jsonResponse({ ok: true, status: attempt.status });
+      return jsonResponse({ ok: true, already_submitted: true, status: attempt.status });
     }
 
-    await admin
+    const { data: claimed, error: claimErr } = await admin
       .from('exam_attempts')
       .update({ status: 'grading', submitted_at: new Date().toISOString() })
-      .eq('id', attempt.id);
+      .eq('id', attempt.id)
+      .eq('status', 'in_progress')
+      .select('*')
+      .maybeSingle();
 
-    const task = gradeAttemptInBackground(attempt);
+    if (claimErr) throw claimErr;
+    if (!claimed) {
+      return jsonResponse({ ok: true, already_submitted: true, status: attempt.status });
+    }
+
+    const task = gradeAttemptInBackground(claimed);
     if (typeof EdgeRuntime !== 'undefined' && EdgeRuntime?.waitUntil) {
       EdgeRuntime.waitUntil(task);
     } else {

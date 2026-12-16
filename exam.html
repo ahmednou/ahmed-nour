@@ -9,15 +9,17 @@
 </head>
 <body class="exam-body">
   <div class="exam-shell">
-    <header class="exam-topbar">
-      <div>
-        <div id="hdr-title" style="font-weight:900;font-size:0.95rem;">امتحان الرياضيات</div>
-        <div id="hdr-student" style="font-size:0.75rem;color:#cbd5e1;">أ/ أحمد نورالدين</div>
-      </div>
-      <div id="timer-pill" class="timer-pill hidden">--:--</div>
-    </header>
+    <div id="exam-chrome" class="exam-chrome">
+      <header class="exam-topbar">
+        <div>
+          <div id="hdr-title" style="font-weight:900;font-size:0.95rem;">امتحان الرياضيات</div>
+          <div id="hdr-student" style="font-size:0.75rem;color:#cbd5e1;">أ/ أحمد نورالدين</div>
+        </div>
+        <div id="timer-pill" class="timer-pill hidden">--:--</div>
+      </header>
 
-    <div id="cheat-banner" class="cheat-banner hidden"></div>
+      <div id="cheat-banner" class="cheat-banner hidden"></div>
+    </div>
 
     <!-- Screen 1: Student Login + Do Not Disturb Caution -->
     <section id="screen-login" class="exam-card">
@@ -91,6 +93,7 @@
           <button id="btn-camera" type="button" class="btn-secondary" style="width:100%;">
             📷 تصوير خطوات الحل وتحديد الإجابة
           </button>
+          <p id="q-photo-error" class="inline-error hidden"></p>
           <div id="q-photo-preview" class="photo-preview hidden">
             <img id="q-photo-img" alt="معاينة خطوات الحل">
             <div id="q-photo-meta" style="font-size:0.78rem;font-weight:700;color:#065f46;"></div>
