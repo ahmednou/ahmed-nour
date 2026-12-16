@@ -35,6 +35,36 @@ function formatStudentAnswerText(ans) {
   return '<span style="color:var(--slate-500);">بدون إجابة نصية</span>';
 }
 
+function formatModelAnswerHtml(ans) {
+  const parts = [];
+  const ca = ans.correct_answer;
+  if (ca !== null && ca !== undefined && ca !== '') {
+    let caText = '';
+    if (typeof ca === 'string' || typeof ca === 'number') {
+      caText = String(ca);
+    } else if (Array.isArray(ca)) {
+      caText = ca.join(' | ');
+    } else if (typeof ca === 'object') {
+      caText = Object.values(ca).join(' | ');
+    }
+    if (caText.trim()) {
+      parts.push(`<div style="font-size:1.05rem;font-weight:900;"><span class="math-ltr">${escapeHtml(caText)}</span></div>`);
+    }
+  }
+  const steps = String(ans.reference_steps ?? '').trim();
+  if (steps) {
+    const linesHtml = steps
+      .split(/\r?\n/)
+      .map((line) => renderBiDiPromptHtml(line))
+      .join('<br>');
+    parts.push(`<div style="font-size:0.96rem;line-height:1.7;margin-top:6px;">${linesHtml}</div>`);
+  }
+  if (parts.length === 0) {
+    return '<span style="color:var(--slate-500);">لا يوجد نموذج إجابة مسجل لهذا السؤال.</span>';
+  }
+  return parts.join('');
+}
+
 function openPhotoLightbox(url) {
   if (!url) return;
   const overlay = document.createElement('div');
@@ -258,10 +288,17 @@ async function renderStudentGradingView(wrap, state, attempt, ctx) {
 
     <div class="tinder-prompt">${renderBiDiPromptHtml(ans.prompt)}</div>
 
-    <div class="tinder-answer-box">
-      <div style="font-size:0.86rem;color:var(--slate-600);font-weight:800;margin-bottom:4px;">إجابة الطالب:</div>
-      <div style="font-size:1.1rem;font-weight:800;">${formatStudentAnswerText(ans)}</div>
-      ${photoUrl ? `<img src="${escapeHtml(photoUrl)}" class="tinder-photo" alt="صورة حل الطالب" title="اضغط للتكبير" />` : ''}
+    <div class="tinder-compare-grid">
+      <div class="tinder-answer-box">
+        <div style="font-size:0.86rem;color:var(--slate-600);font-weight:800;margin-bottom:4px;">إجابة الطالب:</div>
+        <div style="font-size:1.1rem;font-weight:800;">${formatStudentAnswerText(ans)}</div>
+        ${photoUrl ? `<img src="${escapeHtml(photoUrl)}" class="tinder-photo" alt="صورة حل الطالب" title="اضغط للتكبير" />` : ''}
+      </div>
+
+      <div class="tinder-model-box">
+        <div style="font-size:0.86rem;color:#065f46;font-weight:800;margin-bottom:4px;">نموذج الإجابة (الحل الصحيح):</div>
+        ${formatModelAnswerHtml(ans)}
+      </div>
     </div>
 
     ${ans.ai_question_for_teacher ? `<div class="tinder-ai-question">❓ سؤال AI للمعلم: ${renderBiDiPromptHtml(ans.ai_question_for_teacher)}</div>` : ''}

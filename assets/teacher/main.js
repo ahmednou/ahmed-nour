@@ -95,7 +95,7 @@ async function loadAttemptsForExam(examId) {
       *,
       student:students(full_name, student_phone, guardian_phone),
       version:exam_versions(version_number),
-      answers:attempt_answers(*, question:questions(order_index, question_type, prompt_text, max_points)),
+      answers:attempt_answers(*, question:questions(order_index, question_type, prompt_text, max_points, correct_answer, reference_steps)),
       events:attempt_events(*, question:questions(order_index))
     `)
     .eq('exam_id', examId)
@@ -110,7 +110,9 @@ async function loadAttemptsForExam(examId) {
         prompt: x.question?.prompt_text ?? '',
         order_index: x.question?.order_index ?? 0,
         question_type: x.question?.question_type ?? 'mcq',
-        max_points: Number(x.question?.max_points ?? 1)
+        max_points: Number(x.question?.max_points ?? 1),
+        correct_answer: x.question?.correct_answer ?? null,
+        reference_steps: x.question?.reference_steps ?? ''
       }))
       .sort((x, y) => x.order_index - y.order_index),
     events: (a.events ?? [])
