@@ -179,6 +179,43 @@ export function shouldCountTabExit(awayMs, minAwayMs = 1500) {
   return Number(awayMs) >= minAwayMs;
 }
 
+export function shouldCountLeaveEvent(
+  awayMs,
+  { minAwayMs = 1500, usedPicker = false, pickerGraceMs = 15000 } = {}
+) {
+  const ms = Number(awayMs);
+  return usedPicker ? ms >= pickerGraceMs : ms >= minAwayMs;
+}
+
+export function mergeAnswerWithDraft(serverAns, draftAns) {
+  const sChoice = serverAns?.selected_choice ?? null;
+  const sTpl = serverAns?.template_values ?? {};
+  const dChoice = draftAns?.selected_choice ?? null;
+  const dTpl = draftAns?.template_values ?? {};
+
+  if (draftAns?.dirty) {
+    return {
+      selected_choice: dChoice ?? sChoice,
+      template_values: { ...sTpl, ...dTpl },
+      needsSync: true
+    };
+  }
+
+  let needsSync = false;
+  const mergedChoice = sChoice || dChoice || null;
+  if (!sChoice && dChoice) needsSync = true;
+
+  const mergedTpl = { ...dTpl, ...sTpl };
+  for (const [k, v] of Object.entries(dTpl)) {
+    if (!String(sTpl[k] ?? '').trim() && String(v ?? '').trim()) {
+      mergedTpl[k] = v;
+      needsSync = true;
+    }
+  }
+
+  return { selected_choice: mergedChoice, template_values: mergedTpl, needsSync };
+}
+
 export function validateFullNameAr(name) {
   const words = String(name ?? '').trim().split(/\s+/).filter(Boolean);
   return words.length >= 3 && words.every((w) => w.length >= 2);

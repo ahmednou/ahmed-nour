@@ -5,7 +5,8 @@ import {
   validateFullNameAr,
   validateSubmissionReadiness,
   getQuestionMissingReasonAr,
-  shouldCountTabExit,
+  shouldCountLeaveEvent,
+  mergeAnswerWithDraft,
   formatPointsAr,
   sanitizeMathInput,
   parseFractionChoice,
@@ -32,6 +33,7 @@ const state = {
   warningShown: false,
   hiddenAtMs: null,
   hiddenQuestionId: null,
+  hiddenUsedPicker: false,
   rapidPeekCount: 0,
   cameraModalOpen: false,
   cameraFallbackAtMs: null,
@@ -56,10 +58,11 @@ function saveLocalDraft() {
   try {
     const draft = {};
     for (const [qid, a] of Object.entries(state.answers)) {
-      if (a.selected_choice || Object.keys(a.template_values || {}).length > 0) {
+      if (a.selected_choice || Object.keys(a.template_values || {}).length > 0 || a.dirty) {
         draft[qid] = {
           selected_choice: a.selected_choice ?? null,
-          template_values: a.template_values ?? {}
+          template_values: a.template_values ?? {},
+          dirty: Boolean(a.dirty)
         };
       }
     }
@@ -266,6 +269,8 @@ async function renderCurrentQuestion() {
       buildChoiceContent(btn, c);
       btn.onclick = () => {
         ans.selected_choice = c;
+        ans.dirty = true;
+        ans.editRev = (ans.editRev || 0) + 1;
         saveLocalDraft();
         renderCurrentQuestion();
         scheduleDebouncedSync();
@@ -321,6 +326,8 @@ async function renderCurrentQuestion() {
             tplErr.classList.add('hidden');
           }
           ans.template_values = { ...(ans.template_values || {}), [part.id]: clean };
+          ans.dirty = true;
+          ans.editRev = (ans.editRev || 0) + 1;
           saveLocalDraft();
           renderStepper();
           updateQuestionStatusHint();
@@ -400,8 +407,15 @@ async function syncProgress() {
     reopen_count: a.reopen_count
   }));
 
+  const sentRevs = new Map(Object.entries(state.answers).map(([qid, a]) => [qid, a.editRev || 0]));
+
   try {
     const res = await callEdge('student-sync', { action: 'sync', answers: answersPayload, events });
+    for (const [qid, sentRev] of sentRevs.entries()) {
+      const a = state.answers[qid];
+      if (a && a.dirty && (a.editRev || 0) === sentRev) a.dirty = false;
+    }
+    saveLocalDraft();
     if (typeof res?.cheat_exit_count === 'number') {
       state.cheatExitCount = res.cheat_exit_count;
       state.warningShown = state.cheatExitCount > 0;
@@ -482,12 +496,10 @@ function setupAntiCheatListeners() {
 
   const onLeave = () => {
     if (!state.attempt || state.submitting || state.sessionReplaced) return;
-    if (state.cameraFallbackAtMs !== null && Date.now() - state.cameraFallbackAtMs < 15_000) {
-      return;
-    }
     if (!state.hiddenAtMs) {
       state.hiddenAtMs = Date.now();
       state.hiddenQuestionId = state.questions[state.currentIndex]?.id ?? null;
+      state.hiddenUsedPicker = state.cameraFallbackAtMs !== null;
     }
   };
 
@@ -496,12 +508,14 @@ function setupAntiCheatListeners() {
     const awayMs = Date.now() - state.hiddenAtMs;
     const hiddenAtIso = new Date(state.hiddenAtMs).toISOString();
     const qid = state.hiddenQuestionId;
+    const usedPicker = state.hiddenUsedPicker;
     state.hiddenAtMs = null;
     state.hiddenQuestionId = null;
+    state.hiddenUsedPicker = false;
 
     const awaySec = Math.max(1, Math.round(awayMs / 1000));
 
-    if (shouldCountTabExit(awayMs, 1500)) {
+    if (shouldCountLeaveEvent(awayMs, { minAwayMs: 1500, usedPicker, pickerGraceMs: 15000 })) {
       state.cheatExitCount += 1;
       if (!state.warningShown) {
         state.warningShown = true;
@@ -522,7 +536,7 @@ function setupAntiCheatListeners() {
         }
       );
       syncProgress();
-    } else if (awayMs >= 300) {
+    } else if (!usedPicker && awayMs >= 300) {
       state.rapidPeekCount += 1;
       if (state.rapidPeekCount >= 3) {
         state.rapidPeekCount = 0;
@@ -781,22 +795,14 @@ async function startExamFlow() {
     for (const q of state.questions) {
       const prev = savedMap.get(q.id);
       const draft = localDraft[q.id];
-      const serverChoice = prev?.selected_choice ?? null;
-      const mergedChoice = serverChoice || draft?.selected_choice || null;
-      if (!serverChoice && draft?.selected_choice) needsDraftSync = true;
-
-      const serverTpl = prev?.template_values ?? {};
-      const mergedTpl = { ...(draft?.template_values || {}), ...serverTpl };
-      for (const [k, v] of Object.entries(draft?.template_values || {})) {
-        if (!String(serverTpl[k] ?? '').trim() && String(v ?? '').trim()) {
-          mergedTpl[k] = v;
-          needsDraftSync = true;
-        }
-      }
+      const merged = mergeAnswerWithDraft(prev, draft);
+      if (merged.needsSync) needsDraftSync = true;
 
       state.answers[q.id] = {
-        selected_choice: mergedChoice,
-        template_values: mergedTpl,
+        selected_choice: merged.selected_choice,
+        template_values: merged.template_values,
+        dirty: Boolean(draft?.dirty),
+        editRev: 0,
         photo_path: prev?.photo_path ?? null,
         local_preview_url: prev?.photo_preview_url ?? null,
         first_opened_at: prev?.first_opened_at ?? null,

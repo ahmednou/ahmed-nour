@@ -13,6 +13,8 @@ import {
   validateStudentPin,
   tokenizeKeepMathChunks,
   shouldCountTabExit,
+  shouldCountLeaveEvent,
+  mergeAnswerWithDraft,
   validateFullNameAr,
   formatPointsAr,
   sanitizeMathInput,
@@ -155,6 +157,27 @@ test('shouldCountTabExit ignores brief blips under threshold and flags >= 1.5s',
   assert.equal(shouldCountTabExit(1499), false);
   assert.equal(shouldCountTabExit(1500), true);
   assert.equal(shouldCountTabExit(8000), true);
+  assert.equal(shouldCountLeaveEvent(14999, { usedPicker: true }), false);
+  assert.equal(shouldCountLeaveEvent(15000, { usedPicker: true }), true);
+  assert.equal(shouldCountLeaveEvent(1500, { usedPicker: false }), true);
+});
+
+test('mergeAnswerWithDraft prefers dirty local edits over already-synced server answers', () => {
+  const dirtyRes = mergeAnswerWithDraft(
+    { selected_choice: 'أ', template_values: { b1: '1' } },
+    { selected_choice: 'ب', template_values: { b1: '9' }, dirty: true }
+  );
+  assert.equal(dirtyRes.selected_choice, 'ب');
+  assert.equal(dirtyRes.template_values.b1, '9');
+  assert.equal(dirtyRes.needsSync, true);
+
+  const cleanRes = mergeAnswerWithDraft(
+    { selected_choice: 'أ', template_values: { b1: '1' } },
+    { selected_choice: 'ب', template_values: { b1: '9' }, dirty: false }
+  );
+  assert.equal(cleanRes.selected_choice, 'أ');
+  assert.equal(cleanRes.template_values.b1, '1');
+  assert.equal(cleanRes.needsSync, false);
 });
 
 test('validateFullNameAr requires at least 3 Arabic/text words', () => {
