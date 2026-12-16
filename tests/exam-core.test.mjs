@@ -24,7 +24,11 @@ import {
   isolateCanvasMathText,
   isInAppBrowser,
   buildChromeIntentUrl,
-  gradeMcqChoice
+  gradeMcqChoice,
+  filterReviewAnswers,
+  buildHalfPointSteps,
+  computeAttemptTotalScore,
+  findNextUnconfirmedAttemptId
 } from '../assets/core/exam-core.js';
 import { EGYPT_GRADES, getGradeLabel } from '../assets/core/grades.js';
 
@@ -264,4 +268,46 @@ test('gradeMcqChoice matches normalized Arabic/ASCII digits and whitespace deter
   assert.equal(gradeMcqChoice('١ / ٩', '١/٩', 1), 1);
   assert.equal(gradeMcqChoice('٣ / ٢', '٢ / ٥', 1), 0);
   assert.equal(gradeMcqChoice('', '٢', 1), 0);
+});
+
+test('filterReviewAnswers defaults to flagged or written/photo and supports all', () => {
+  const answers = [
+    { id: '1', question_type: 'mcq', ai_uncertain: false, photo_path: null },
+    { id: '2', question_type: 'mcq', ai_uncertain: true, photo_path: null },
+    { id: '3', question_type: 'written_steps', ai_uncertain: false, photo_path: 'p/3.jpg' },
+    { id: '4', question_type: 'mcq_with_steps', ai_uncertain: false, photo_path: null }
+  ];
+  assert.deepEqual(filterReviewAnswers(answers, 'flagged_or_written').map((a) => a.id), ['2', '3', '4']);
+  assert.deepEqual(filterReviewAnswers(answers, 'all').map((a) => a.id), ['1', '2', '3', '4']);
+  assert.deepEqual(filterReviewAnswers([], 'flagged_or_written'), []);
+});
+
+test('buildHalfPointSteps generates clean 0.5 increments and handles edge maxPoints', () => {
+  assert.deepEqual(buildHalfPointSteps(2), [0, 0.5, 1, 1.5, 2]);
+  assert.deepEqual(buildHalfPointSteps(1.5), [0, 0.5, 1, 1.5]);
+  assert.deepEqual(buildHalfPointSteps(0), [0]);
+  assert.deepEqual(buildHalfPointSteps(-1), [0]);
+  assert.deepEqual(buildHalfPointSteps(12), []);
+});
+
+test('computeAttemptTotalScore sums teacher_score falling back to ai_score across all answers', () => {
+  const answers = [
+    { teacher_score: 1.5, ai_score: 1 },
+    { teacher_score: null, ai_score: 2 },
+    { teacher_score: undefined, ai_score: null }
+  ];
+  assert.equal(computeAttemptTotalScore(answers), 3.5);
+  assert.equal(computeAttemptTotalScore([]), 0);
+});
+
+test('findNextUnconfirmedAttemptId picks next unconfirmed attempt wrapping around', () => {
+  const attempts = [
+    { id: 'a1', status: 'confirmed' },
+    { id: 'a2', status: 'awaiting_teacher' },
+    { id: 'a3', status: 'confirmed' },
+    { id: 'a4', status: 'awaiting_teacher' }
+  ];
+  assert.equal(findNextUnconfirmedAttemptId(attempts, 'a2'), 'a4');
+  assert.equal(findNextUnconfirmedAttemptId(attempts, 'a4'), 'a2');
+  assert.equal(findNextUnconfirmedAttemptId([{ id: 'a1', status: 'confirmed' }], 'a1'), null);
 });

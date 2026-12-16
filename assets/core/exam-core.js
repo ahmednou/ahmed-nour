@@ -301,3 +301,43 @@ export function isValidAttemptPhotoPath(photoPath, examId, attemptId) {
   if (parts[1].toLowerCase() !== aid.toLowerCase()) return false;
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$/i.test(parts[2]);
 }
+
+export function filterReviewAnswers(answers = [], mode = 'flagged_or_written') {
+  const list = Array.isArray(answers) ? answers : [];
+  if (mode === 'all') return list.slice();
+  return list.filter(
+    (a) => Boolean(a?.ai_uncertain) || Boolean(a?.photo_path) || (a?.question_type && a.question_type !== 'mcq')
+  );
+}
+
+export function buildHalfPointSteps(maxPoints) {
+  const n = Number(maxPoints);
+  if (!Number.isFinite(n) || n <= 0) return [0];
+  if (n > 10) return [];
+  const halfUnits = Math.round(n * 2);
+  const steps = [];
+  for (let h = 0; h <= halfUnits; h++) {
+    steps.push(h / 2);
+  }
+  return steps;
+}
+
+export function computeAttemptTotalScore(answers = []) {
+  const list = Array.isArray(answers) ? answers : [];
+  const sum = list.reduce((acc, a) => acc + Number(a?.teacher_score ?? a?.ai_score ?? 0), 0);
+  return Math.round(sum * 100) / 100;
+}
+
+export function findNextUnconfirmedAttemptId(attempts = [], currentAttemptId) {
+  const list = Array.isArray(attempts) ? attempts : [];
+  if (list.length === 0) return null;
+  const idx = list.findIndex((a) => a?.id === currentAttemptId);
+  const start = idx >= 0 ? idx + 1 : 0;
+  for (let offset = 0; offset < list.length; offset++) {
+    const candidate = list[(start + offset) % list.length];
+    if (candidate && candidate.id !== currentAttemptId && candidate.status !== 'confirmed') {
+      return candidate.id;
+    }
+  }
+  return null;
+}
