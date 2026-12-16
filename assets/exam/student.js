@@ -40,7 +40,8 @@ const state = {
   submitIdempotencyKey: null,
   sessionReplaced: false,
   renderSeq: 0,
-  lastCardWidth: 0
+  lastCardWidth: 0,
+  activeTemplateInput: null
 };
 
 const el = (id) => document.getElementById(id);
@@ -208,9 +209,18 @@ async function renderCurrentQuestion() {
 
   const tplWrap = el('q-template-wrap');
   const tplRow = el('q-template');
+  const keypadEl = el('q-math-keypad');
+  const tplErr = el('q-template-error');
   tplRow.innerHTML = '';
+  keypadEl.innerHTML = '';
+  tplErr.textContent = '';
+  tplErr.classList.add('hidden');
+  state.activeTemplateInput = null;
+
   if (q.question_type === 'written_steps' && Array.isArray(q.answer_template)) {
     tplWrap.classList.remove('hidden');
+    const boxParts = q.answer_template.filter((p) => p.type === 'box');
+    let boxIdx = 0;
     for (const part of q.answer_template) {
       if (part.type === 'text') {
         const sp = document.createElement('span');
@@ -220,18 +230,52 @@ async function renderCurrentQuestion() {
       } else if (part.type === 'box') {
         const inp = document.createElement('input');
         inp.type = 'text';
+        inp.inputMode = 'decimal';
+        inp.enterKeyHint = boxIdx === boxParts.length - 1 ? 'done' : 'next';
+        boxIdx += 1;
         inp.className = 'template-box';
         inp.placeholder = part.placeholder || '';
         inp.value = ans.template_values?.[part.id] ?? '';
+        if (!state.activeTemplateInput) state.activeTemplateInput = inp;
+        inp.onfocus = () => {
+          state.activeTemplateInput = inp;
+        };
         inp.oninput = () => {
-          const clean = sanitizeMathInput(inp.value);
-          if (clean !== inp.value) inp.value = clean;
+          const rawVal = inp.value;
+          const clean = sanitizeMathInput(rawVal);
+          if (clean !== rawVal) {
+            inp.value = clean;
+            tplErr.textContent = 'تم تجاهل رمز غير مدعوم — يُسمح بالأرقام والرموز: − . ٫ / √ π';
+            tplErr.classList.remove('hidden');
+          } else {
+            tplErr.textContent = '';
+            tplErr.classList.add('hidden');
+          }
           ans.template_values = { ...(ans.template_values || {}), [part.id]: clean };
           renderStepper();
           scheduleDebouncedSync();
         };
         tplRow.appendChild(inp);
       }
+    }
+
+    for (const sym of ['√', 'π', '/', '−', '٫']) {
+      const kBtn = document.createElement('button');
+      kBtn.type = 'button';
+      kBtn.className = 'math-key-btn';
+      kBtn.textContent = sym;
+      kBtn.onmousedown = (e) => e.preventDefault();
+      kBtn.onclick = () => {
+        const target = state.activeTemplateInput;
+        if (!target) return;
+        const start = target.selectionStart ?? target.value.length;
+        const end = target.selectionEnd ?? target.value.length;
+        target.value = target.value.slice(0, start) + sym + target.value.slice(end);
+        target.focus();
+        target.setSelectionRange?.(start + sym.length, start + sym.length);
+        target.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      keypadEl.appendChild(kBtn);
     }
   } else {
     tplWrap.classList.add('hidden');

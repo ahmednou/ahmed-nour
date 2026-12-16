@@ -179,7 +179,14 @@ export function formatPointsAr(points) {
 }
 
 export function sanitizeMathInput(raw) {
-  return String(raw ?? '').replace(/[^0-9٠-٩\-−.,\/]/g, '');
+  return String(raw ?? '').replace(/[^0-9٠-٩\-−.,٫\/√π]/g, '');
+}
+
+export function normalizeMathInput(raw) {
+  return toAsciiDigits(sanitizeMathInput(raw))
+    .replace(/٫/g, '.')
+    .replace(/−/g, '-')
+    .trim();
 }
 
 export function parseFractionChoice(text) {

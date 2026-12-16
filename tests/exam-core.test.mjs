@@ -15,6 +15,7 @@ import {
   validateFullNameAr,
   formatPointsAr,
   sanitizeMathInput,
+  normalizeMathInput,
   parseFractionChoice,
   isValidAttemptPhotoPath,
   isolateCanvasMathText
@@ -157,9 +158,10 @@ test('formatPointsAr formats singular, dual, and plural points in Arabic', () =>
   assert.equal(formatPointsAr(3), '3 درجات');
 });
 
-test('sanitizeMathInput strips Latin/Arabic letters while keeping numbers, signs, decimal, slash', () => {
+test('sanitizeMathInput strips Latin/Arabic letters while keeping numbers, signs, decimal, slash, root, pi', () => {
   assert.equal(sanitizeMathInput('abc-12.5/2'), '-12.5/2');
-  assert.equal(sanitizeMathInput('س −١٠,٥'), '−١٠,٥');
+  assert.equal(sanitizeMathInput('س −١٠٫٥ + √٣ / π'), '−١٠٫٥√٣/π');
+  assert.equal(normalizeMathInput('−١٠٫٥/√٣'), '-10.5/√3');
 });
 
 test('parseFractionChoice detects slash fractions cleanly and ignores non-fractions', () => {

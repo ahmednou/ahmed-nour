@@ -265,7 +265,8 @@
 }
 
 .template-box {
-  width: 62px;
+  width: 68px;
+  min-height: 44px;
   padding: 8px 6px;
   text-align: center;
   border: 2px solid var(--primary);
@@ -274,6 +275,28 @@
   font-weight: 800;
   background: #fff;
   direction: ltr;
+}
+
+.math-keypad {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.math-key-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1.5px solid var(--slate-300);
+  border-radius: var(--radius-sm);
+  background: #fff;
+  color: var(--slate-900);
+  font-family: inherit;
+  font-weight: 800;
+  font-size: 1rem;
+  cursor: pointer;
 }
 
 .photo-preview {
