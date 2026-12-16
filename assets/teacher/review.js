@@ -1,6 +1,5 @@
 import {
   escapeHtml,
-  tokenizeKeepMathChunks,
   filterReviewAnswers,
   buildHalfPointSteps,
   computeAttemptTotalScore,
@@ -20,10 +19,7 @@ async function getPhotoSignedUrl(supabase, path) {
 }
 
 function renderBiDiPromptHtml(text) {
-  const chunks = tokenizeKeepMathChunks(text ?? '');
-  return chunks
-    .map((c) => (c.isMath ? `<span class="math-ltr">${escapeHtml(c.text)}</span>` : escapeHtml(c.text)))
-    .join('');
+  return escapeHtml(String(text ?? '')).replace(/\r?\n/g, '<br>');
 }
 
 function formatStudentAnswerText(ans) {
@@ -287,6 +283,7 @@ async function renderStudentGradingView(wrap, state, attempt, ctx) {
     </div>
 
     <div class="tinder-prompt">${renderBiDiPromptHtml(ans.prompt)}</div>
+    ${ans.diagram_url ? `<img src="${escapeHtml(ans.diagram_url)}" class="tinder-photo" style="margin-bottom:14px;" alt="رسمة السؤال" />` : ''}
 
     <div class="tinder-compare-grid">
       <div class="tinder-answer-box">

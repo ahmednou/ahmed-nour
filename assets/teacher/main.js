@@ -89,17 +89,22 @@ async function loadAttemptsForExam(examId) {
   state.activeQuestionIndex = 0;
   if (!examId) return populateReviewSelectors();
 
-  const { data: attempts } = await supabase
+  const { data: attempts, error } = await supabase
     .from('exam_attempts')
     .select(`
       *,
       student:students(full_name, student_phone, guardian_phone),
       version:exam_versions(version_number),
-      answers:attempt_answers(*, question:questions(order_index, question_type, prompt_text, max_points, correct_answer, reference_steps)),
+      answers:attempt_answers(*, question:questions(order_index, question_type, prompt_text, diagram_url, max_points, correct_answer, reference_steps)),
       events:attempt_events(*, question:questions(order_index))
     `)
     .eq('exam_id', examId)
     .order('started_at', { ascending: false });
+
+  if (error) {
+    console.error('loadAttemptsForExam error:', error);
+    alert(`تعذر تحميل محاولات الامتحان: ${error.message}`);
+  }
 
   state.attempts = (attempts ?? []).map((a) => ({
     ...a,
@@ -108,6 +113,7 @@ async function loadAttemptsForExam(examId) {
       .map((x) => ({
         ...x,
         prompt: x.question?.prompt_text ?? '',
+        diagram_url: x.question?.diagram_url ?? '',
         order_index: x.question?.order_index ?? 0,
         question_type: x.question?.question_type ?? 'mcq',
         max_points: Number(x.question?.max_points ?? 1),
