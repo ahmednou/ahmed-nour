@@ -277,6 +277,18 @@ export function buildChromeIntentUrl(pageUrl) {
   }
 }
 
+export function gradeMcqChoice(studentChoice, correctAnswer, maxPoints = 1) {
+  const norm = (v) =>
+    toAsciiDigits(v)
+      .replace(/−/g, '-')
+      .replace(/\s+/g, '')
+      .trim();
+  const s = norm(studentChoice);
+  const c = norm(correctAnswer);
+  if (!s || !c) return 0;
+  return s === c ? Number(maxPoints) || 0 : 0;
+}
+
 export function isValidAttemptPhotoPath(photoPath, examId, attemptId) {
   const p = String(photoPath ?? '');
   const eid = String(examId ?? '');

@@ -5,7 +5,8 @@ import { getAdminClient } from '../_shared/supabase.ts';
 import {
   partitionGradingBatches,
   buildGeminiGradingPrompt,
-  parseGeminiJson
+  parseGeminiJson,
+  gradeMcqChoice
 } from '../_shared/exam-core.ts';
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | undefined;
@@ -28,6 +29,7 @@ async function gradeAttemptInBackground(attempt: Record<string, unknown>) {
 
     const ansByQ = new Map((answers ?? []).map((a) => [a.question_id, a]));
     const itemsForAi = [];
+    let totalScore = 0;
 
     for (const q of questions ?? []) {
       const a = ansByQ.get(q.id);
@@ -47,6 +49,24 @@ async function gradeAttemptInBackground(attempt: Record<string, unknown>) {
           },
           { onConflict: 'attempt_id,question_id' }
         );
+        continue;
+      }
+
+      if (q.question_type === 'mcq' && !a.photo_path) {
+        const pts = Number(q.max_points) || 1;
+        const mcqScore = gradeMcqChoice(a.selected_choice, q.correct_answer, pts);
+        totalScore += mcqScore;
+        await admin
+          .from('attempt_answers')
+          .update({
+            ai_score: mcqScore,
+            ai_feedback_ar: mcqScore === pts ? 'إجابة صحيحة.' : `إجابة غير صحيحة (الصحيح: ${q.correct_answer}).`,
+            ai_uncertain: false,
+            ai_question_for_teacher: '',
+            teacher_score: mcqScore
+          })
+          .eq('attempt_id', attemptId)
+          .eq('question_id', q.id);
         continue;
       }
 
@@ -71,7 +91,7 @@ async function gradeAttemptInBackground(attempt: Record<string, unknown>) {
     }
 
     const geminiKey = Deno.env.get('GEMINI_API_KEY');
-    const geminiModel = Deno.env.get('GEMINI_MODEL') || 'gemini-4-hydrogen';
+    const geminiModel = Deno.env.get('GEMINI_MODEL') || 'gemini-2.5-flash';
     const batches = partitionGradingBatches(itemsForAi, 3);
     const gradedById = new Map<string, Record<string, unknown>>();
 
@@ -100,6 +120,10 @@ async function gradeAttemptInBackground(attempt: Record<string, unknown>) {
         );
 
         const payload = await resp.json();
+        if (!resp.ok) {
+          console.error('Gemini API error:', resp.status, geminiModel, payload?.error?.message ?? payload);
+          continue;
+        }
         const rawText = payload?.candidates?.[0]?.content?.parts?.[0]?.text ?? '{"results":[]}';
         const parsed = parseGeminiJson(rawText);
         for (const r of parsed.results) {
@@ -108,7 +132,6 @@ async function gradeAttemptInBackground(attempt: Record<string, unknown>) {
       }
     }
 
-    let totalScore = 0;
     let anyUncertain = false;
 
     for (const item of itemsForAi) {

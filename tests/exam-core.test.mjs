@@ -23,7 +23,8 @@ import {
   isValidAttemptPhotoPath,
   isolateCanvasMathText,
   isInAppBrowser,
-  buildChromeIntentUrl
+  buildChromeIntentUrl,
+  gradeMcqChoice
 } from '../assets/core/exam-core.js';
 import { EGYPT_GRADES, getGradeLabel } from '../assets/core/grades.js';
 
@@ -256,4 +257,11 @@ test('isInAppBrowser detects WebViews and android-app referrers while allowing s
     'intent://ahmednou.github.io/teacher-website/exam.html?exam=123#Intent;scheme=https;package=com.android.chrome;end'
   );
   assert.equal(buildChromeIntentUrl('javascript:alert(1)'), '');
+});
+
+test('gradeMcqChoice matches normalized Arabic/ASCII digits and whitespace deterministically', () => {
+  assert.equal(gradeMcqChoice(']-∞ , 3[', ']-∞ , ٣[', 1), 1);
+  assert.equal(gradeMcqChoice('١ / ٩', '١/٩', 1), 1);
+  assert.equal(gradeMcqChoice('٣ / ٢', '٢ / ٥', 1), 0);
+  assert.equal(gradeMcqChoice('', '٢', 1), 0);
 });

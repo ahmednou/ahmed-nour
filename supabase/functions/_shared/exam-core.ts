@@ -116,3 +116,19 @@ export function isValidAttemptPhotoPath(
   if (parts[1].toLowerCase() !== aid.toLowerCase()) return false;
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$/i.test(parts[2]);
 }
+
+export function gradeMcqChoice(
+  studentChoice: unknown,
+  correctAnswer: unknown,
+  maxPoints = 1
+): number {
+  const norm = (v: unknown) =>
+    toAsciiDigits(v)
+      .replace(/−/g, '-')
+      .replace(/\s+/g, '')
+      .trim();
+  const s = norm(studentChoice);
+  const c = norm(correctAnswer);
+  if (!s || !c) return 0;
+  return s === c ? Number(maxPoints) || 0 : 0;
+}
