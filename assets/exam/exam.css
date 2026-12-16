@@ -167,8 +167,8 @@
 }
 
 .q-step-btn {
-  min-width: 42px;
-  height: 42px;
+  min-width: 44px;
+  height: 44px;
   border-radius: var(--radius-sm);
   border: 1.5px solid var(--slate-300);
   background: #fff;
@@ -188,6 +188,23 @@
   border-color: var(--success);
   background: #ecfdf5;
   color: #065f46;
+}
+
+.q-step-btn.partial {
+  border-color: var(--amber);
+  background: #fffbeb;
+  color: #92400e;
+}
+
+.q-status-hint {
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: #fffbeb;
+  border: 1.5px solid var(--amber);
+  color: #92400e;
+  font-size: 0.85rem;
+  font-weight: 800;
 }
 
 .question-canvas {
@@ -387,6 +404,7 @@
 }
 
 .tab-btn {
+  min-height: 44px;
   padding: 8px 14px;
   border-radius: var(--radius-sm);
   border: 1.5px solid var(--slate-300);
@@ -394,6 +412,24 @@
   font-family: inherit;
   font-weight: 800;
   cursor: pointer;
+}
+
+#cam-close {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.q-step-btn:focus-visible,
+.choice-btn:focus-visible,
+.btn-primary:focus-visible,
+.btn-secondary:focus-visible,
+.btn-danger:focus-visible,
+.tab-btn:focus-visible,
+.template-box:focus-visible,
+.exam-input:focus-visible,
+.math-key-btn:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
 }
 
 .tab-btn.active {

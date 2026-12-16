@@ -6,6 +6,7 @@ import {
   isWithinAvailabilityWindow,
   partitionGradingBatches,
   validateSubmissionReadiness,
+  getQuestionMissingReasonAr,
   formatDurationAr,
   escapeHtml,
   parseGeminiJson,
@@ -89,6 +90,15 @@ test('validateSubmissionReadiness enforces MCQ, template boxes, and required pho
   });
   assert.equal(good.ok, true);
   assert.equal(good.missing.length, 0);
+
+  assert.equal(
+    getQuestionMissingReasonAr(qs[1], { template_values: { b1: '4' }, photo_path: '' }),
+    'متبقي: تصوير خطوات الحل'
+  );
+  assert.equal(
+    getQuestionMissingReasonAr(qs[1], { template_values: { b1: '4' }, photo_path: 'exam/att/q2.jpg' }),
+    ''
+  );
 });
 
 test('formatDurationAr formats seconds and minutes cleanly in Arabic', () => {

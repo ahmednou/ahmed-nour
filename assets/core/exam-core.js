@@ -56,6 +56,19 @@ export function validateSubmissionReadiness(questions, answersMap) {
   return { ok: missing.length === 0, missing };
 }
 
+export function getQuestionMissingReasonAr(question, answer) {
+  if (!question) return '';
+  const res = validateSubmissionReadiness([question], { [question.id]: answer || {} });
+  if (res.ok) return '';
+  const m = res.missing[0];
+  if (!m) return '';
+  const parts = [];
+  if (m.missingChoice) parts.push('اختيار الإجابة');
+  if (m.missingBox) parts.push('استكمال الخانات');
+  if (m.missingPhoto) parts.push('تصوير خطوات الحل');
+  return parts.length ? `متبقي: ${parts.join(' و')}` : '';
+}
+
 export function formatDurationAr(seconds) {
   const s = Math.max(0, Math.floor(Number(seconds) || 0));
   const mins = Math.floor(s / 60);

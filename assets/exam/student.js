@@ -4,6 +4,7 @@ import {
   validateStudentPin,
   validateFullNameAr,
   validateSubmissionReadiness,
+  getQuestionMissingReasonAr,
   shouldCountTabExit,
   formatPointsAr,
   sanitizeMathInput,
@@ -98,6 +99,28 @@ function scheduleDebouncedSync() {
   }, 1500);
 }
 
+function hasQuestionStarted(ans) {
+  if (!ans) return false;
+  if (String(ans.selected_choice ?? '').trim()) return true;
+  if (Object.values(ans.template_values || {}).some((v) => String(v ?? '').trim() !== '')) return true;
+  return Boolean(ans.photo_path || ans.has_local_photo);
+}
+
+function updateQuestionStatusHint() {
+  const q = state.questions[state.currentIndex];
+  const ans = q ? state.answers[q.id] : null;
+  const hintEl = el('q-status-hint');
+  if (!hintEl) return;
+  const missingReason = getQuestionMissingReasonAr(q, ans);
+  if (hasQuestionStarted(ans) && missingReason) {
+    hintEl.textContent = `⚠️ ${missingReason}`;
+    hintEl.classList.remove('hidden');
+  } else {
+    hintEl.textContent = '';
+    hintEl.classList.add('hidden');
+  }
+}
+
 function renderStepper() {
   const stepper = el('q-stepper');
   stepper.innerHTML = '';
@@ -105,9 +128,17 @@ function renderStepper() {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'q-step-btn';
+    const ans = state.answers[item.id];
+    const missingReason = getQuestionMissingReasonAr(item, ans);
     if (idx === state.currentIndex) b.classList.add('active');
-    else if (validateSubmissionReadiness([item], state.answers).ok) b.classList.add('done');
+    else if (!missingReason) b.classList.add('done');
+    else if (hasQuestionStarted(ans)) b.classList.add('partial');
     b.textContent = String(idx + 1);
+    b.title = missingReason || 'مكتمل';
+    b.setAttribute(
+      'aria-label',
+      missingReason ? `سؤال ${idx + 1} — ${missingReason}` : `سؤال ${idx + 1} — مكتمل`
+    );
     b.onclick = () => openQuestionAt(idx);
     stepper.appendChild(b);
   });
@@ -253,6 +284,7 @@ async function renderCurrentQuestion() {
           }
           ans.template_values = { ...(ans.template_values || {}), [part.id]: clean };
           renderStepper();
+          updateQuestionStatusHint();
           scheduleDebouncedSync();
         };
         tplRow.appendChild(inp);
@@ -309,6 +341,7 @@ async function renderCurrentQuestion() {
 
   el('btn-prev').disabled = state.currentIndex === 0;
   el('btn-next').disabled = state.currentIndex === state.questions.length - 1;
+  updateQuestionStatusHint();
 
   await renderActiveQuestionCanvas();
 }
