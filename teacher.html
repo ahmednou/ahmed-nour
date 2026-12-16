@@ -82,16 +82,13 @@
         <div id="exam-preview-box" class="hidden" style="margin-top:14px;border-top:2px solid var(--slate-200);padding-top:12px;"></div>
       </section>
 
-      <!-- Tab 3: Submissions & Flag-Only AI Review -->
+      <!-- Tab 3: Submissions & Per-Student Tinder Review -->
       <section id="tab-review" class="exam-card hidden">
-        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;">
-          <select id="review-exam-select" class="exam-input" style="max-width:340px;"></select>
-          <label style="font-weight:800;font-size:0.88rem;display:flex;align-items:center;gap:6px;">
-            <input id="chk-uncertain-only" type="checkbox" checked>
-            إظهار الأسئلة غير المؤكدة فقط (Flag-Only)
-          </label>
+        <div id="review-toolbar" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;">
+          <select id="review-exam-select" class="exam-input" style="max-width:360px;"></select>
+          <span id="review-summary" style="font-size:0.86rem;font-weight:800;color:var(--slate-600);"></span>
         </div>
-        <div id="review-list" style="margin-top:12px;"></div>
+        <div id="review-workspace" style="margin-top:12px;"></div>
       </section>
 
       <!-- Tab 4: Timings & Cheat Log -->

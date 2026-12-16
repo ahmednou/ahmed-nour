@@ -1,7 +1,7 @@
 import { EXAM_CONFIG } from '../core/config.js';
 import { renderStudents, wireStudentEvents } from './students.js';
 import { renderExams, wireExamEvents } from './exams.js';
-import { renderReviewList } from './review.js';
+import { renderReviewWorkspace } from './review.js';
 import { renderTimingsForAttempt } from './timings.js';
 
 let supabase = null;
@@ -12,7 +12,10 @@ const state = {
   students: [],
   exams: [],
   attempts: [],
-  selectedExamId: null
+  selectedExamId: null,
+  activeAttemptId: null,
+  reviewFilterMode: 'flagged_or_written',
+  activeQuestionIndex: 0
 };
 
 const el = (id) => document.getElementById(id);
@@ -60,7 +63,12 @@ function populateReviewSelectors() {
     opt.selected = ex.id === state.selectedExamId;
     exSel.appendChild(opt);
   }
-  exSel.onchange = () => loadAttemptsForExam(exSel.value);
+  exSel.onchange = () => {
+    if (window.location.hash.startsWith('#attempt=')) {
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+    loadAttemptsForExam(exSel.value);
+  };
 
   const attSel = el('timing-attempt-select');
   attSel.innerHTML = '';
@@ -71,12 +79,14 @@ function populateReviewSelectors() {
     attSel.appendChild(opt);
   }
   attSel.onchange = () => renderTimingsForAttempt(state, attSel.value);
-  renderReviewList(state, ctx);
+  renderReviewWorkspace(state, ctx);
   renderTimingsForAttempt(state, state.attempts[0]?.id);
 }
 
 async function loadAttemptsForExam(examId) {
   state.selectedExamId = examId;
+  state.activeAttemptId = null;
+  state.activeQuestionIndex = 0;
   if (!examId) return populateReviewSelectors();
 
   const { data: attempts } = await supabase
@@ -85,7 +95,7 @@ async function loadAttemptsForExam(examId) {
       *,
       student:students(full_name, student_phone, guardian_phone),
       version:exam_versions(version_number),
-      answers:attempt_answers(*, question:questions(order_index, prompt_text, max_points)),
+      answers:attempt_answers(*, question:questions(order_index, question_type, prompt_text, max_points)),
       events:attempt_events(*, question:questions(order_index))
     `)
     .eq('exam_id', examId)
@@ -99,6 +109,7 @@ async function loadAttemptsForExam(examId) {
         ...x,
         prompt: x.question?.prompt_text ?? '',
         order_index: x.question?.order_index ?? 0,
+        question_type: x.question?.question_type ?? 'mcq',
         max_points: Number(x.question?.max_points ?? 1)
       }))
       .sort((x, y) => x.order_index - y.order_index),
@@ -125,7 +136,15 @@ async function refreshAll() {
 async function init() {
   wireStudentEvents(state, ctx);
   wireExamEvents(ctx);
-  el('chk-uncertain-only').onchange = () => renderReviewList(state, ctx);
+  window.addEventListener('hashchange', () => {
+    const m = window.location.hash.match(/^#attempt=([0-9a-f-]+)$/i);
+    const nextId = m ? m[1] : null;
+    if (nextId !== state.activeAttemptId) {
+      state.activeAttemptId = nextId && state.attempts.some((a) => a.id === nextId) ? nextId : null;
+      state.activeQuestionIndex = 0;
+      renderReviewWorkspace(state, ctx);
+    }
+  });
 
   document.querySelectorAll('.tab-btn').forEach((btn) => {
     btn.onclick = () => {
