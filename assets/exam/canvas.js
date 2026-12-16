@@ -43,12 +43,15 @@ export async function renderQuestionCanvas(
   const cssWidth = Math.max(240, Math.floor(innerW) - 2);
   const ctx = canvasEl.getContext('2d');
 
-  ctx.font = '700 18px Cairo, sans-serif';
+  const textFont = "700 20px 'Segoe UI', Tahoma, Cairo, sans-serif";
+  ctx.font = textFont;
   const lines = wrapArabicLines(ctx, promptText, cssWidth - 36);
-  const lineHeight = 32;
-  const textHeight = Math.max(60, lines.length * lineHeight + 28);
+  const lineHeight = 36;
+  const textHeight = Math.max(68, lines.length * lineHeight + 28);
 
   let img = null;
+  let drawW = 0;
+  let drawH = 0;
   let imgHeight = 0;
   if (diagramUrl) {
     img = await new Promise((resolve) => {
@@ -58,9 +61,11 @@ export async function renderQuestionCanvas(
       im.onerror = () => resolve(null);
       im.src = diagramUrl;
     });
-    if (img) {
-      const scale = Math.min(1, (cssWidth - 36) / img.width);
-      imgHeight = Math.round(img.height * scale) + 16;
+    if (img && img.width > 0) {
+      const scale = Math.min(1.35, (cssWidth - 24) / img.width);
+      drawW = Math.round(img.width * scale);
+      drawH = Math.round(img.height * scale);
+      imgHeight = drawH + 16;
     }
   }
 
@@ -74,15 +79,18 @@ export async function renderQuestionCanvas(
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, cssWidth, totalHeight);
 
-  // Faint diagonal watermark (student name + phone)
+  // Faint diagonal watermark clipped above the bottom notice
   ctx.save();
-  ctx.globalAlpha = 0.09;
+  ctx.beginPath();
+  ctx.rect(0, 0, cssWidth, Math.max(0, totalHeight - 24));
+  ctx.clip();
+  ctx.globalAlpha = 0.045;
   ctx.fillStyle = '#0f172a';
   ctx.font = '700 13px Cairo, sans-serif';
   ctx.translate(cssWidth / 2, totalHeight / 2);
   ctx.rotate(-0.35);
-  for (let y = -totalHeight; y <= totalHeight; y += 64) {
-    for (let x = -cssWidth; x <= cssWidth; x += 220) {
+  for (let y = -totalHeight; y <= totalHeight; y += 96) {
+    for (let x = -cssWidth; x <= cssWidth; x += 260) {
       ctx.fillText(watermarkText || 'نموذج امتحان', x, y);
     }
   }
@@ -90,7 +98,7 @@ export async function renderQuestionCanvas(
 
   // Subtle notice at bottom for external photo inspection
   ctx.save();
-  ctx.globalAlpha = 0.32;
+  ctx.globalAlpha = 0.4;
   ctx.fillStyle = '#475569';
   ctx.font = '600 10px Cairo, sans-serif';
   ctx.textAlign = 'left';
@@ -100,10 +108,10 @@ export async function renderQuestionCanvas(
   // Arabic RTL prompt text
   ctx.save();
   ctx.fillStyle = '#0f172a';
-  ctx.font = '700 18px Cairo, sans-serif';
+  ctx.font = textFont;
   ctx.direction = 'rtl';
   ctx.textAlign = 'right';
-  let y = 30;
+  let y = 32;
   for (const ln of lines) {
     const safeLine = isolateCanvasMathText(ln);
     ctx.fillText(safeLine, cssWidth - 18, y);
@@ -111,9 +119,11 @@ export async function renderQuestionCanvas(
   }
   ctx.restore();
 
-  if (img) {
-    const drawW = Math.min(img.width, cssWidth - 36);
-    const drawH = (img.height / img.width) * drawW;
+  if (img && drawW > 0) {
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(img, (cssWidth - drawW) / 2, textHeight, drawW, drawH);
+    ctx.restore();
   }
 }
