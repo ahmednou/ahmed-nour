@@ -1,4 +1,4 @@
-import { tokenizeKeepMathChunks } from '../core/exam-core.js';
+import { tokenizeKeepMathChunks, isolateCanvasMathText } from '../core/exam-core.js';
 
 function wrapArabicLines(ctx, text, maxWidth) {
   const tokens = tokenizeKeepMathChunks(text);
@@ -105,7 +105,7 @@ export async function renderQuestionCanvas(
   ctx.textAlign = 'right';
   let y = 30;
   for (const ln of lines) {
-    const safeLine = ln.replace(/√[٠-٩0-9]+/g, '\u2066$&\u2069');
+    const safeLine = isolateCanvasMathText(ln);
     ctx.fillText(safeLine, cssWidth - 18, y);
     y += lineHeight;
   }

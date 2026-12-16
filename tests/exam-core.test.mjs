@@ -16,7 +16,8 @@ import {
   formatPointsAr,
   sanitizeMathInput,
   parseFractionChoice,
-  isValidAttemptPhotoPath
+  isValidAttemptPhotoPath,
+  isolateCanvasMathText
 } from '../assets/core/exam-core.js';
 import { EGYPT_GRADES, getGradeLabel } from '../assets/core/grades.js';
 
@@ -187,4 +188,11 @@ test('isValidAttemptPhotoPath accepts only scoped exam/attempt/question.jpg path
   assert.equal(isValidAttemptPhotoPath(`${eid}/${aid}/../${qid}.jpg`, eid, aid), false);
   assert.equal(isValidAttemptPhotoPath(`${eid}/${aid}/${qid}.png`, eid, aid), false);
   assert.equal(isValidAttemptPhotoPath('', eid, aid), false);
+});
+
+test('isolateCanvasMathText isolates full inline fractions and standalone radicals without double-wrapping', () => {
+  assert.equal(isolateCanvasMathText('قياس الزاوية = π / ٣'), 'قياس الزاوية = \u2066π / ٣\u2069');
+  assert.equal(isolateCanvasMathText('ظا هـ = ١ / √٣'), 'ظا هـ = \u2066١ / √٣\u2069');
+  assert.equal(isolateCanvasMathText('الزاوية = ٢π / ٥'), 'الزاوية = \u2066٢π / ٥\u2069');
+  assert.equal(isolateCanvasMathText('الوتر = √١٢ سم'), 'الوتر = \u2066√١٢\u2069 سم');
 });
