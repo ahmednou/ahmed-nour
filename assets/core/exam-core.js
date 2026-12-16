@@ -215,7 +215,8 @@ const FRAC_OR_RADICAL_RE =
   /(?:[−\-+]?(?:[0-9٠-٩]+(?:[.,٫][0-9٠-٩]+)?|π|√[0-9٠-٩]+)+)\s*\/\s*(?:[−\-+]?(?:[0-9٠-٩]+(?:[.,٫][0-9٠-٩]+)?|π|√[0-9٠-٩]+)+)|√[0-9٠-٩]+/g;
 
 export function isolateCanvasMathText(line) {
-  return String(line ?? '').replace(FRAC_OR_RADICAL_RE, '\u2066$&\u2069');
+  // Use LRO (\u202D) + PDF (\u202C) so Arabic-Indic digits (BiDi class AN) do not flip `/` or `√` in RTL canvas
+  return String(line ?? '').replace(FRAC_OR_RADICAL_RE, '\u202D$&\u202C');
 }
 
 export function isValidAttemptPhotoPath(photoPath, examId, attemptId) {

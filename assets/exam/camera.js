@@ -210,12 +210,14 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
     liveBar.classList.remove('hidden');
     if (usedFileFallback) {
       video.classList.add('hidden');
+      snapBtn.classList.add('hidden');
       fallbackMsg.classList.remove('hidden');
       titleEl.textContent = 'اختر صورة خطوات الحل من جهازك';
       return;
     }
     fallbackMsg.classList.add('hidden');
     video.classList.remove('hidden');
+    snapBtn.classList.remove('hidden');
     titleEl.textContent = 'وجّه الكاميرا نحو خطوات السؤال';
   };
 

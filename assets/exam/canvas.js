@@ -47,7 +47,7 @@ export async function renderQuestionCanvas(
   ctx.font = textFont;
   const lines = wrapArabicLines(ctx, promptText, cssWidth - 36);
   const lineHeight = 36;
-  const textHeight = Math.max(68, lines.length * lineHeight + 28);
+  const textHeight = Math.max(72, lines.length * lineHeight + 32);
 
   let img = null;
   let drawW = 0;
@@ -111,7 +111,7 @@ export async function renderQuestionCanvas(
   ctx.font = textFont;
   ctx.direction = 'rtl';
   ctx.textAlign = 'right';
-  let y = 32;
+  let y = 36;
   for (const ln of lines) {
     const safeLine = isolateCanvasMathText(ln);
     ctx.fillText(safeLine, cssWidth - 18, y);

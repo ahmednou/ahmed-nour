@@ -202,9 +202,9 @@ test('isValidAttemptPhotoPath accepts only scoped exam/attempt/question.jpg path
   assert.equal(isValidAttemptPhotoPath('', eid, aid), false);
 });
 
-test('isolateCanvasMathText isolates full inline fractions and standalone radicals without double-wrapping', () => {
-  assert.equal(isolateCanvasMathText('قياس الزاوية = π / ٣'), 'قياس الزاوية = \u2066π / ٣\u2069');
-  assert.equal(isolateCanvasMathText('ظا هـ = ١ / √٣'), 'ظا هـ = \u2066١ / √٣\u2069');
-  assert.equal(isolateCanvasMathText('الزاوية = ٢π / ٥'), 'الزاوية = \u2066٢π / ٥\u2069');
-  assert.equal(isolateCanvasMathText('الوتر = √١٢ سم'), 'الوتر = \u2066√١٢\u2069 سم');
+test('isolateCanvasMathText isolates full inline fractions and standalone radicals with LRO without double-wrapping', () => {
+  assert.equal(isolateCanvasMathText('قياس الزاوية = π / ٣'), 'قياس الزاوية = \u202Dπ / ٣\u202C');
+  assert.equal(isolateCanvasMathText('ظا هـ = ١ / √٣'), 'ظا هـ = \u202D١ / √٣\u202C');
+  assert.equal(isolateCanvasMathText('الزاوية = ٢π / ٥'), 'الزاوية = \u202D٢π / ٥\u202C');
+  assert.equal(isolateCanvasMathText('الوتر = √١٢ سم'), 'الوتر = \u202D√١٢\u202C سم');
 });
