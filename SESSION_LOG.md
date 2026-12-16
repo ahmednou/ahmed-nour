@@ -12,11 +12,11 @@
   - `https://ahmednou.github.io/teacher-website/exam.html` (Student exam runner)
   - `https://ahmednou.github.io/teacher-website/teacher.html` (Teacher dashboard; login `anour7234@gmail.com`)
 - **Supabase Project:** `Exams` (`vwllrylmwvazedvyakfz`, URL `https://vwllrylmwvazedvyakfz.supabase.co`)
-  - **Migrations applied:** `001_exam_system.sql`, `002_security_hardening.sql` (includes `authenticated` + `service_role` grants)
+  - **Migrations applied:** `001_exam_system.sql`, `002_security_hardening.sql`, `003_exam_qa_fixes.sql` (explicit `anon` revoke, `session_resume` event type, atomic `sync_attempt_cheat_count` RPC)
   - **Edge Functions (`ACTIVE`):**
-    - `student-auth-start` (v5)
-    - `student-sync` (v3)
-    - `student-submit-grade` (v4 — uses `EdgeRuntime.waitUntil` + `GEMINI_MODEL=gemini-4-hydrogen`)
+    - `student-auth-start` (updated 2026-12-16: `session_resume` + 2h signed `photo_preview_url`)
+    - `student-sync` (updated 2026-12-16: `exam_version_id` question/photo-path check + atomic `sync_attempt_cheat_count`)
+    - `student-submit-grade` (updated 2026-12-16: atomic `in_progress -> grading` claim + `EdgeRuntime.waitUntil` + `GEMINI_MODEL=gemini-4-hydrogen`)
     - `teacher-cleanup-photos` (v2)
 - **Live Published Exam:**
   - **Title:** `امتحان شامل رياضيات — الصف الأول الثانوي (الترم الأول)`
@@ -24,10 +24,10 @@
   - **URL:** `https://ahmednou.github.io/teacher-website/exam.html?exam=d6449d1a-97e0-4696-aaac-57898a7a739b`
   - **Scope:** 5 versions × 21 questions (15 MCQ + 6 written/steps), all 5 `exam_versions` marked `verified_by_agent_at`
 - **Local Test Suite:** `node --test tests/exam-core.test.mjs` → **20/20 passing**
-- **Frontend & Diagram QA Pass (Pushed to GitHub Pages `main`):**
-  - Local Playwright mocked scorecard (`15/15` checks passing across `390×844`, `768×1024`, `1024×768`, `1366×768`, including WebView in-app browser warning/prompt), Independent QA Reviewer subagent `VERDICT: PASS`.
-  - Fixed reviewer caveats (`2d9c940`: `shouldCountLeaveEvent` 15s picker grace + `mergeAnswerWithDraft` dirty offline draft priority) and cleaned 7 diagram PNGs (`3810f0e`: `q08`, `q09`, `q10`, `q11`, `q17`, `q18`, `q19` crop bars, smudges, watermarks).
-  - **Pending Supabase deploy/DB actions (blocked until `npx supabase login`):** apply `supabase/migrations/003_exam_qa_fixes.sql`, deploy Edge Functions (`student-auth-start`, `student-sync`, `student-submit-grade`), approve/apply DB question text fixes (Q14 unit, Q3 Western digit `4`, Q17 placeholders, Q16 paper-photo note, Q20 parenthesis), and clear requested student/QA data (`01000000002`–`01000000025`).
+- **Live QA Deployment & DB Status (2026-12-16):**
+  - Frontend + cleaned diagrams (`q08`–`q19`) live on GitHub Pages (`main`); SQL `003_exam_qa_fixes.sql` and 3 Edge Functions deployed and smoke-tested (`400`/`401`/`401`, `anon` REST `401`).
+  - QA dummy accounts (`01000000002`–`01000000025` + test rows) deleted; 2 real submitted (`awaiting_teacher`) student attempts preserved (`active_now = 0`).
+  - **Still pending owner approval:** DB question-text edits (Q14 unit, Q3 Western digit `4`, Q17 placeholders, Q16 paper-photo note, Q20 parenthesis) and whether to keep or wipe the 2 real submitted attempts.
 
 ---
 
@@ -74,3 +74,4 @@
 | 2026-12-16 | Local hill-climbing QA fix pass (F1–F5, F7–F9 + Audit #2 bypass/BiDi/UI fixes) across commits `a1f60e3`..`a5048fd`. Zero pushes, deploys, or production DB writes. | `node --test` (18/18), `node --check` (all JS), Playwright local scorecard (`0/14` → `14/14`), Independent QA Reviewer `VERDICT: PASS`. |
 | 2026-12-16 | Added Arabic Chrome instructions + in-app browser detection (`isInAppBrowser`, `buildChromeIntentUrl`), warning banner, and continue confirmation prompt (`029e893`, local only). | `node --test` (19/19), `node --check` (all JS), Playwright scorecard (`15/15`, including `C11_INAPP_WARNING`). |
 | 2026-12-16 | Fixed picker-blur & dirty-draft caveats (`2d9c940`), cleaned 7 exam diagram PNGs (`3810f0e`), and pushed frontend + diagrams to GitHub Pages. | `node --test` (20/20), `node --check` (all JS), Playwright scorecard (`15/15`), visual check of all 7 PNGs. |
+| 2026-12-16 | Applied `003_exam_qa_fixes.sql`, deployed `student-auth-start`, `student-sync`, and `student-submit-grade`, deleted QA dummy accounts (`0` test rows left, `2` real submitted attempts preserved). | Live Edge smoke tests (`400`/`401`/`401`, `anon` REST `401`), RPC `sync_attempt_cheat_count` verified, DB row counts verified. |
