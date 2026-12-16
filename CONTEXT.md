@@ -20,6 +20,7 @@ Arabic RTL mathematics learning center platform for **أ/ أحمد نورالد�
 teacher_website/
 ├── AGENTS.md                       # First stop for any agent
 ├── CONTEXT.md                      # Architecture, URLs, backend map
+├── SESSION_LOG.md                  # Rolling verified progress log (updated every 5–6 messages)
 ├── index.html                      # Interactive lessons home
 ├── exam.html                       # Student exam runner
 ├── teacher.html                    # Teacher dashboard

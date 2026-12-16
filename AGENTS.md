@@ -1,6 +1,6 @@
 # AI Agent Entry Point
 
-Read `CONTEXT.md` first before touching any file in this repository.
+Read `CONTEXT.md` and `SESSION_LOG.md` first before touching any file in this repository.
 
 ## Mandatory Rules
 
@@ -10,6 +10,7 @@ Read `CONTEXT.md` first before touching any file in this repository.
 4. **Never break live URLs:** Keep `index.html`, `exam.html`, `teacher.html` (and any future `student.html`) at the repository root so GitHub Pages links stay stable.
 5. **Test before commit:** Always run `node --test tests/exam-core.test.mjs` and `node --check` on every edited JS file before committing.
 6. **Verify live deploys:** When asked to push live, wait for GitHub Pages to finish building and verify Edge Functions if `supabase/functions/` changed.
+7. **Session log discipline:** Update `SESSION_LOG.md` **every 5–6 messages** and after every deploy or completed milestone with verified facts only (never guessed or unrun claims) so new sessions start with zero context loss or hallucinations.
 
 ## Workflows (ICM Stages)
 
