@@ -97,3 +97,22 @@ export function validateFullNameAr(name: unknown): boolean {
   const words = String(name ?? '').trim().split(/\s+/).filter(Boolean);
   return words.length >= 3 && words.every((w) => w.length >= 2);
 }
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isValidAttemptPhotoPath(
+  photoPath: unknown,
+  examId: unknown,
+  attemptId: unknown
+): boolean {
+  const p = String(photoPath ?? '');
+  const eid = String(examId ?? '');
+  const aid = String(attemptId ?? '');
+  if (!UUID_RE.test(eid) || !UUID_RE.test(aid)) return false;
+  if (!p || p.includes('..') || p.includes('\\')) return false;
+  const parts = p.split('/');
+  if (parts.length !== 3) return false;
+  if (parts[0].toLowerCase() !== eid.toLowerCase()) return false;
+  if (parts[1].toLowerCase() !== aid.toLowerCase()) return false;
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$/i.test(parts[2]);
+}

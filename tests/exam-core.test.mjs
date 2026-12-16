@@ -15,7 +15,8 @@ import {
   validateFullNameAr,
   formatPointsAr,
   sanitizeMathInput,
-  parseFractionChoice
+  parseFractionChoice,
+  isValidAttemptPhotoPath
 } from '../assets/core/exam-core.js';
 import { EGYPT_GRADES, getGradeLabel } from '../assets/core/grades.js';
 
@@ -173,4 +174,17 @@ test('EGYPT_GRADES covers all 9 grades from 4p (٤ب) to 3s (٣ث)', () => {
   assert.equal(EGYPT_GRADES[8].short, '٣ث');
   assert.equal(getGradeLabel('1s'), 'الصف الأول الثانوي');
   assert.equal(getGradeLabel('٤ب'), 'الصف الرابع الابتدائي');
+});
+
+test('isValidAttemptPhotoPath accepts only scoped exam/attempt/question.jpg paths', () => {
+  const eid = 'd6449d1a-97e0-4696-aaac-57898a7a739b';
+  const aid = '11111111-2222-3333-4444-555555555555';
+  const qid = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+  const otherAid = '99999999-2222-3333-4444-555555555555';
+
+  assert.equal(isValidAttemptPhotoPath(`${eid}/${aid}/${qid}.jpg`, eid, aid), true);
+  assert.equal(isValidAttemptPhotoPath(`${eid}/${otherAid}/${qid}.jpg`, eid, aid), false);
+  assert.equal(isValidAttemptPhotoPath(`${eid}/${aid}/../${qid}.jpg`, eid, aid), false);
+  assert.equal(isValidAttemptPhotoPath(`${eid}/${aid}/${qid}.png`, eid, aid), false);
+  assert.equal(isValidAttemptPhotoPath('', eid, aid), false);
 });

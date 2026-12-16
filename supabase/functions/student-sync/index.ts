@@ -1,6 +1,7 @@
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
 import { corsHeaders, jsonResponse } from '../_shared/cors.ts';
 import { getAdminClient } from '../_shared/supabase.ts';
+import { isValidAttemptPhotoPath } from '../_shared/exam-core.ts';
 
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
@@ -36,7 +37,19 @@ serve(async (req) => {
     if (body.action === 'upload_url') {
       const qid = String(body.question_id ?? '').trim();
       if (!qid) return jsonResponse({ error: 'Missing question_id' }, 400);
+      const { data: qRow } = await admin
+        .from('questions')
+        .select('id')
+        .eq('id', qid)
+        .eq('exam_version_id', attempt.exam_version_id)
+        .maybeSingle();
+      if (!qRow) {
+        return jsonResponse({ error: 'السؤال غير تابع لهذه المحاولة.' }, 403);
+      }
       const path = `${attempt.exam_id}/${attempt.id}/${qid}.jpg`;
+      if (!isValidAttemptPhotoPath(path, attempt.exam_id, attempt.id)) {
+        return jsonResponse({ error: 'مسار الصورة غير صالح.' }, 403);
+      }
       const { data, error } = await admin.storage
         .from('exam-uploads')
         .createSignedUploadUrl(path, { upsert: true });
@@ -46,11 +59,24 @@ serve(async (req) => {
 
     if (body.action === 'sync') {
       const answers = Array.isArray(body.answers) ? body.answers : [];
+      const { data: versionQuestions } = await admin
+        .from('questions')
+        .select('id')
+        .eq('exam_version_id', attempt.exam_version_id);
+      const validQuestionIds = new Set((versionQuestions ?? []).map((q: { id: string }) => q.id));
+
       for (const ans of answers) {
+        const qid = String(ans.question_id ?? '').trim();
+        if (!validQuestionIds.has(qid)) continue;
+        if (ans.photo_path != null && String(ans.photo_path).trim() !== '') {
+          if (!isValidAttemptPhotoPath(ans.photo_path, attempt.exam_id, attempt.id)) {
+            return jsonResponse({ error: 'مسار صورة غير مصرح به لهذه المحاولة.' }, 403);
+          }
+        }
         await admin.from('attempt_answers').upsert(
           {
             attempt_id: attempt.id,
-            question_id: ans.question_id,
+            question_id: qid,
             selected_choice: ans.selected_choice ?? null,
             template_values: ans.template_values ?? {},
             photo_path: ans.photo_path ?? null,

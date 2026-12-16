@@ -188,3 +188,18 @@ export function parseFractionChoice(text) {
   if (!m) return null;
   return { num: m[1].trim(), den: m[2].trim() };
 }
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isValidAttemptPhotoPath(photoPath, examId, attemptId) {
+  const p = String(photoPath ?? '');
+  const eid = String(examId ?? '');
+  const aid = String(attemptId ?? '');
+  if (!UUID_RE.test(eid) || !UUID_RE.test(aid)) return false;
+  if (!p || p.includes('..') || p.includes('\\')) return false;
+  const parts = p.split('/');
+  if (parts.length !== 3) return false;
+  if (parts[0].toLowerCase() !== eid.toLowerCase()) return false;
+  if (parts[1].toLowerCase() !== aid.toLowerCase()) return false;
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$/i.test(parts[2]);
+}
