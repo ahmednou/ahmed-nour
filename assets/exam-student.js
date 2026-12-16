@@ -108,7 +108,15 @@ async function renderCurrentQuestion() {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `choice-btn${ans.selected_choice === c ? ' selected' : ''}`;
-      btn.textContent = c;
+      if (/[\[\]∞√\/−+\d٠-٩π°]/.test(c)) {
+        const sp = document.createElement('span');
+        sp.dir = 'ltr';
+        sp.style.cssText = 'unicode-bidi:isolate;display:inline-block;';
+        sp.textContent = c;
+        btn.appendChild(sp);
+      } else {
+        btn.textContent = c;
+      }
       btn.onclick = () => {
         ans.selected_choice = c;
         renderCurrentQuestion();
@@ -133,7 +141,6 @@ async function renderCurrentQuestion() {
       } else if (part.type === 'box') {
         const inp = document.createElement('input');
         inp.type = 'text';
-        inp.inputMode = 'decimal';
         inp.className = 'template-box';
         inp.placeholder = part.placeholder || '';
         inp.value = ans.template_values?.[part.id] ?? '';

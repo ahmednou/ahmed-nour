@@ -146,6 +146,12 @@
   cursor: pointer;
 }
 
+.btn-primary:disabled,
+.btn-secondary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .q-stepper {
   display: flex;
   flex-wrap: wrap;
@@ -216,7 +222,7 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  direction: ltr;
+  direction: rtl;
   background: var(--slate-100);
   padding: 12px;
   border-radius: var(--radius-sm);
@@ -225,12 +231,12 @@
 
 .template-text {
   font-weight: 800;
-  font-size: 1.05rem;
+  font-size: 1rem;
   color: var(--slate-900);
 }
 
 .template-box {
-  width: 72px;
+  width: 62px;
   padding: 8px 6px;
   text-align: center;
   border: 2px solid var(--primary);
