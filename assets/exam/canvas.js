@@ -1,4 +1,4 @@
-import { tokenizeKeepMathChunks } from './exam-core.js';
+import { tokenizeKeepMathChunks } from '../core/exam-core.js';
 
 function wrapArabicLines(ctx, text, maxWidth) {
   const tokens = tokenizeKeepMathChunks(text);

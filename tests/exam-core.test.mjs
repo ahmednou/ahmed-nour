@@ -12,7 +12,8 @@ import {
   validateStudentPin,
   tokenizeKeepMathChunks,
   shouldCountTabExit
-} from '../assets/exam-core.js';
+} from '../assets/core/exam-core.js';
+import { EGYPT_GRADES, getGradeLabel } from '../assets/core/grades.js';
 
 test('normalizeEgyptPhone handles Arabic digits, spaces, +20, 0020, and rejects invalid', () => {
   assert.equal(normalizeEgyptPhone('٠١٠١٢٣٤٥٦٧٨'), '01012345678');
@@ -131,4 +132,12 @@ test('shouldCountTabExit ignores brief blips under threshold and flags >= 2.5s',
   assert.equal(shouldCountTabExit(2499), false);
   assert.equal(shouldCountTabExit(2500), true);
   assert.equal(shouldCountTabExit(8000), true);
+});
+
+test('EGYPT_GRADES covers all 9 grades from 4p (٤ب) to 3s (٣ث)', () => {
+  assert.equal(EGYPT_GRADES.length, 9);
+  assert.equal(EGYPT_GRADES[0].short, '٤ب');
+  assert.equal(EGYPT_GRADES[8].short, '٣ث');
+  assert.equal(getGradeLabel('1s'), 'الصف الأول الثانوي');
+  assert.equal(getGradeLabel('٤ب'), 'الصف الرابع الابتدائي');
 });

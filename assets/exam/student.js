@@ -1,12 +1,12 @@
-import { EXAM_CONFIG } from './exam-config.js';
+import { EXAM_CONFIG } from '../core/config.js';
 import {
   normalizeEgyptPhone,
   validateStudentPin,
   validateSubmissionReadiness,
   shouldCountTabExit
-} from './exam-core.js';
-import { renderQuestionCanvas } from './exam-canvas.js';
-import { openCameraCropModal } from './exam-camera.js';
+} from '../core/exam-core.js';
+import { renderQuestionCanvas } from './canvas.js';
+import { openCameraCropModal } from './camera.js';
 
 const params = new URLSearchParams(window.location.search);
 const examId = params.get('exam')?.trim() || '';

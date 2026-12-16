@@ -1,0 +1,171 @@
+import { EXAM_CONFIG } from '../core/config.js';
+import { renderStudents, wireStudentEvents } from './students.js';
+import { renderExams, wireExamEvents } from './exams.js';
+import { renderReviewList } from './review.js';
+import { renderTimingsForAttempt } from './timings.js';
+
+let supabase = null;
+let authInitialized = false;
+let authInFlight = false;
+
+const state = {
+  students: [],
+  exams: [],
+  attempts: [],
+  selectedExamId: null
+};
+
+const el = (id) => document.getElementById(id);
+const ctx = { getSupabase: () => supabase, refreshAll };
+
+async function handleSignedInUser(user) {
+  if (!user || authInitialized || authInFlight) return;
+  authInFlight = true;
+  try {
+    const { data: allowed, error } = await supabase
+      .from('teacher_allowlist')
+      .select('email')
+      .ilike('email', user.email)
+      .maybeSingle();
+
+    if (error) {
+      el('auth-error').textContent = `خطأ في التحقق من الصلاحية: ${error.message}`;
+      return;
+    }
+
+    if (!allowed) {
+      el('auth-error').textContent = 'هذا الحساب غير مصرح له بالدخول للوحة المعلم.';
+      await supabase.auth.signOut();
+      return;
+    }
+
+    authInitialized = true;
+    el('teacher-email').textContent = user.email;
+    el('gate-login').classList.add('hidden');
+    el('btn-logout').classList.remove('hidden');
+    el('dash-main').classList.remove('hidden');
+    await refreshAll();
+  } finally {
+    authInFlight = false;
+  }
+}
+
+function populateReviewSelectors() {
+  const exSel = el('review-exam-select');
+  exSel.innerHTML = '';
+  for (const ex of state.exams) {
+    const opt = document.createElement('option');
+    opt.value = ex.id;
+    opt.textContent = ex.title;
+    opt.selected = ex.id === state.selectedExamId;
+    exSel.appendChild(opt);
+  }
+  exSel.onchange = () => loadAttemptsForExam(exSel.value);
+
+  const attSel = el('timing-attempt-select');
+  attSel.innerHTML = '';
+  for (const a of state.attempts) {
+    const opt = document.createElement('option');
+    opt.value = a.id;
+    opt.textContent = `${a.student?.full_name || ''} (نسخة ${a.version_number})`;
+    attSel.appendChild(opt);
+  }
+  attSel.onchange = () => renderTimingsForAttempt(state, attSel.value);
+  renderReviewList(state, ctx);
+  renderTimingsForAttempt(state, state.attempts[0]?.id);
+}
+
+async function loadAttemptsForExam(examId) {
+  state.selectedExamId = examId;
+  if (!examId) return populateReviewSelectors();
+
+  const { data: attempts } = await supabase
+    .from('exam_attempts')
+    .select(`
+      *,
+      student:students(full_name, student_phone, guardian_phone),
+      version:exam_versions(version_number),
+      answers:attempt_answers(*, question:questions(order_index, prompt_text, max_points)),
+      events:attempt_events(*, question:questions(order_index))
+    `)
+    .eq('exam_id', examId)
+    .order('started_at', { ascending: false });
+
+  state.attempts = (attempts ?? []).map((a) => ({
+    ...a,
+    version_number: a.version?.version_number ?? '-',
+    answers: (a.answers ?? [])
+      .map((x) => ({
+        ...x,
+        prompt: x.question?.prompt_text ?? '',
+        order_index: x.question?.order_index ?? 0,
+        max_points: Number(x.question?.max_points ?? 1)
+      }))
+      .sort((x, y) => x.order_index - y.order_index),
+    events: (a.events ?? [])
+      .map((ev) => ({ ...ev, question_order: ev.question?.order_index ?? '-' }))
+      .sort((x, y) => Date.parse(x.occurred_at) - Date.parse(y.occurred_at))
+  }));
+  populateReviewSelectors();
+}
+
+async function refreshAll() {
+  const [{ data: students }, { data: exams }] = await Promise.all([
+    supabase.from('students').select('*').order('created_at', { ascending: false }),
+    supabase.from('exams').select('*').order('created_at', { ascending: false })
+  ]);
+  state.students = students ?? [];
+  state.exams = exams ?? [];
+  if (!state.selectedExamId && state.exams[0]) state.selectedExamId = state.exams[0].id;
+  renderStudents(state);
+  renderExams(state, ctx);
+  await loadAttemptsForExam(state.selectedExamId);
+}
+
+async function init() {
+  wireStudentEvents(state, ctx);
+  wireExamEvents(ctx);
+  el('chk-uncertain-only').onchange = () => renderReviewList(state, ctx);
+
+  document.querySelectorAll('.tab-btn').forEach((btn) => {
+    btn.onclick = () => {
+      document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      ['students', 'exams', 'review', 'timings'].forEach((name) => {
+        el(`tab-${name}`).classList.toggle('hidden', btn.dataset.tab !== name);
+      });
+    };
+  });
+
+  const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2');
+  supabase = createClient(EXAM_CONFIG.SUPABASE_URL, EXAM_CONFIG.SUPABASE_ANON_KEY);
+
+  supabase.auth.onAuthStateChange((_event, session) => {
+    if (session?.user) handleSignedInUser(session.user);
+  });
+
+  const { data: { session } } = await supabase.auth.getSession();
+  if (session?.user) await handleSignedInUser(session.user);
+}
+
+el('login-form').onsubmit = async (e) => {
+  e.preventDefault();
+  if (!supabase) return;
+  el('auth-error').textContent = '';
+  const email = el('inp-teacher-email').value.trim().toLowerCase();
+  const password = el('inp-teacher-pass').value;
+  if (!email || !password) {
+    el('auth-error').textContent = 'اكتب البريد الإلكتروني وكلمة المرور.';
+    return;
+  }
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error) el('auth-error').textContent = error.message;
+  else if (data?.user) await handleSignedInUser(data.user);
+};
+
+el('btn-logout').onclick = async () => {
+  if (supabase) await supabase.auth.signOut();
+  window.location.reload();
+};
+
+init();
