@@ -23,11 +23,11 @@
   - **Exam ID:** `d6449d1a-97e0-4696-aaac-57898a7a739b`
   - **URL:** `https://ahmednou.github.io/teacher-website/exam.html?exam=d6449d1a-97e0-4696-aaac-57898a7a739b`
   - **Scope:** 5 versions × 21 questions (15 MCQ + 6 written/steps), all 5 `exam_versions` marked `verified_by_agent_at`
-- **Local Test Suite:** `node --test tests/exam-core.test.mjs` → **19/19 passing**
-- **Local Unpushed QA Commits (13 commits `a1f60e3`..`029e893`, NOT pushed/deployed yet):**
+- **Local Test Suite:** `node --test tests/exam-core.test.mjs` → **20/20 passing**
+- **Frontend & Diagram QA Pass (Pushed to GitHub Pages `main`):**
   - Local Playwright mocked scorecard (`15/15` checks passing across `390×844`, `768×1024`, `1024×768`, `1366×768`, including WebView in-app browser warning/prompt), Independent QA Reviewer subagent `VERDICT: PASS`.
-  - **Pending deploy/migration when owner approves:** `supabase/migrations/003_exam_qa_fixes.sql`, updated Edge Functions (`student-auth-start`, `student-sync`, `student-submit-grade`), and static frontend (`exam.html`, `assets/core/exam-core.js`, `assets/exam/{exam.css,student.js,camera.js,canvas.js}`).
-  - **Deferred for owner approval (zero content/diagram edits made):** Q14 (`س = ... سم` unit), Q3 (Western digits `4`), Q17 (unspecified root box order / numeric placeholders `1`, `2`), Q16 (photo-only paper instruction), Q20 (closing parenthesis before comma), and diagram cleanup (`q08.png`–`q19.png` borders/watermarks/ticks), plus cleanup of 13 QA dummy accounts (`01000000002`–`01000000025`) on live Supabase.
+  - Fixed reviewer caveats (`2d9c940`: `shouldCountLeaveEvent` 15s picker grace + `mergeAnswerWithDraft` dirty offline draft priority) and cleaned 7 diagram PNGs (`3810f0e`: `q08`, `q09`, `q10`, `q11`, `q17`, `q18`, `q19` crop bars, smudges, watermarks).
+  - **Pending Supabase deploy/DB actions (blocked until `npx supabase login`):** apply `supabase/migrations/003_exam_qa_fixes.sql`, deploy Edge Functions (`student-auth-start`, `student-sync`, `student-submit-grade`), approve/apply DB question text fixes (Q14 unit, Q3 Western digit `4`, Q17 placeholders, Q16 paper-photo note, Q20 parenthesis), and clear requested student/QA data (`01000000002`–`01000000025`).
 
 ---
 
@@ -73,3 +73,4 @@
 | 2026-12-16 | Initialized `SESSION_LOG.md` at handoff after deploying Chunk 1 ICM refactor + full security/anti-cheat/UX hardening pass live. | `node --test` (16/16), `node --check` (11 files), Pages `built`, live smoke tests (400/400/401). |
 | 2026-12-16 | Local hill-climbing QA fix pass (F1–F5, F7–F9 + Audit #2 bypass/BiDi/UI fixes) across commits `a1f60e3`..`a5048fd`. Zero pushes, deploys, or production DB writes. | `node --test` (18/18), `node --check` (all JS), Playwright local scorecard (`0/14` → `14/14`), Independent QA Reviewer `VERDICT: PASS`. |
 | 2026-12-16 | Added Arabic Chrome instructions + in-app browser detection (`isInAppBrowser`, `buildChromeIntentUrl`), warning banner, and continue confirmation prompt (`029e893`, local only). | `node --test` (19/19), `node --check` (all JS), Playwright scorecard (`15/15`, including `C11_INAPP_WARNING`). |
+| 2026-12-16 | Fixed picker-blur & dirty-draft caveats (`2d9c940`), cleaned 7 exam diagram PNGs (`3810f0e`), and pushed frontend + diagrams to GitHub Pages. | `node --test` (20/20), `node --check` (all JS), Playwright scorecard (`15/15`), visual check of all 7 PNGs. |
