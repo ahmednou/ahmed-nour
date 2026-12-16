@@ -1,15 +1,30 @@
+import { tokenizeKeepMathChunks } from './exam-core.js';
+
 function wrapArabicLines(ctx, text, maxWidth) {
-  const words = String(text ?? '').split(/\s+/);
+  const tokens = tokenizeKeepMathChunks(text);
   const lines = [];
   let line = '';
 
-  for (const w of words) {
-    const test = line ? `${line} ${w}` : w;
+  const pushWrapped = (word) => {
+    const test = line ? `${line} ${word}` : word;
     if (ctx.measureText(test).width > maxWidth && line) {
       lines.push(line);
-      line = w;
+      line = word;
     } else {
       line = test;
+    }
+  };
+
+  for (const tok of tokens) {
+    const isPunct = tok === '،' || tok === '؛' || tok === '.' || tok === ':';
+    const test = line ? (isPunct ? `${line}${tok}` : `${line} ${tok}`) : tok;
+    if (ctx.measureText(test).width <= maxWidth) {
+      line = test;
+    } else if (!line && tok.includes(' ')) {
+      for (const w of tok.split(' ')) pushWrapped(w);
+    } else {
+      if (line) lines.push(line);
+      line = tok;
     }
   }
   if (line) lines.push(line);

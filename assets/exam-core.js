@@ -113,3 +113,49 @@ export function validateStudentPin(pin, confirmPin) {
   }
   return { ok: true, pin: normalized, error: '' };
 }
+
+const MATH_TOKEN_RE = /[=+\-−×÷\/:()△∠⊥~∈∩√πθ²³0-9٠-٩]/;
+const GEOM_VAR_RE = /^[أ-ي]ـ?$/;
+const UNIT_RE = /^سم[²³]?$/;
+
+function isMathAtom(word) {
+  return MATH_TOKEN_RE.test(word) || GEOM_VAR_RE.test(word) || UNIT_RE.test(word);
+}
+
+export function tokenizeKeepMathChunks(text) {
+  const words = String(text ?? '').trim().split(/\s+/).filter(Boolean);
+  const chunks = [];
+  let buf = [];
+
+  const flush = () => {
+    if (buf.length) {
+      chunks.push(buf.join(' '));
+      buf = [];
+    }
+  };
+
+  for (const w of words) {
+    if (w === '،' || w === '؛' || w === '.' || w === ':') {
+      flush();
+      chunks.push(w);
+      continue;
+    }
+
+    const endsBreak = /[،؛.:]$/.test(w);
+    const core = endsBreak ? w.slice(0, -1) : w;
+
+    if (core && isMathAtom(core)) {
+      buf.push(w);
+      if (endsBreak) flush();
+    } else {
+      flush();
+      chunks.push(w);
+    }
+  }
+  flush();
+  return chunks;
+}
+
+export function shouldCountTabExit(awayMs, minAwayMs = 2500) {
+  return Number(awayMs) >= minAwayMs;
+}

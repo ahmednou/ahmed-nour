@@ -9,7 +9,9 @@ import {
   formatDurationAr,
   escapeHtml,
   parseGeminiJson,
-  validateStudentPin
+  validateStudentPin,
+  tokenizeKeepMathChunks,
+  shouldCountTabExit
 } from '../assets/exam-core.js';
 
 test('normalizeEgyptPhone handles Arabic digits, spaces, +20, 0020, and rejects invalid', () => {
@@ -112,4 +114,21 @@ test('validateStudentPin converts Arabic digits, checks 4-6 digits, and checks c
   assert.equal(validateStudentPin('12ab', '12ab').ok, false);
   assert.equal(validateStudentPin('1234', '5678').ok, false);
   assert.deepEqual(validateStudentPin('567890'), { ok: true, pin: '567890', error: '' });
+});
+
+test('tokenizeKeepMathChunks keeps math equations and relations unbroken across spaces', () => {
+  const tokens = tokenizeKeepMathChunks('ابحث إشارة الدالة د(س) = ١٢ − ٥س − ٢س² موضحاً ذلك');
+  assert.ok(tokens.includes('د(س) = ١٢ − ٥س − ٢س²'));
+  assert.ok(!tokens.includes('='));
+
+  const tokens2 = tokenizeKeepMathChunks('إذا كان أ ب = ١٠ سم ، ب د = ٤ سم');
+  assert.ok(tokens2.includes('أ ب = ١٠ سم'));
+  assert.ok(tokens2.includes('ب د = ٤ سم'));
+});
+
+test('shouldCountTabExit ignores brief blips under threshold and flags >= 2.5s', () => {
+  assert.equal(shouldCountTabExit(0), false);
+  assert.equal(shouldCountTabExit(2499), false);
+  assert.equal(shouldCountTabExit(2500), true);
+  assert.equal(shouldCountTabExit(8000), true);
 });

@@ -21,7 +21,7 @@ function compressCroppedCanvas(sourceCanvas, crop, maxEdge = 1200, quality = 0.7
   });
 }
 
-export function openCameraCropModal({ onCropped, onFallbackStateChange }) {
+export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose }) {
   const modal = document.createElement('div');
   modal.className = 'cam-modal';
   modal.innerHTML = `
@@ -60,6 +60,7 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange }) {
     window.removeEventListener('pointerup', endDrag);
     stream?.getTracks().forEach((t) => t.stop());
     modal.remove();
+    onClose?.();
   };
 
   modal.querySelector('#cam-close').onclick = cleanup;

@@ -2,7 +2,8 @@ import { EXAM_CONFIG } from './exam-config.js';
 import {
   normalizeEgyptPhone,
   validateStudentPin,
-  validateSubmissionReadiness
+  validateSubmissionReadiness,
+  shouldCountTabExit
 } from './exam-core.js';
 import { renderQuestionCanvas } from './exam-canvas.js';
 import { openCameraCropModal } from './exam-camera.js';
@@ -23,6 +24,8 @@ const state = {
   cheatExitCount: 0,
   warningShown: false,
   hiddenAtMs: null,
+  hiddenQuestionId: null,
+  cameraModalOpen: false,
   cameraFallbackOpen: false,
   timerHandle: null,
   syncHandle: null,
@@ -202,8 +205,12 @@ function handleCameraCapture() {
   const q = state.questions[state.currentIndex];
   const ans = state.answers[q.id];
   el('submit-error').textContent = '';
+  state.cameraModalOpen = true;
 
   openCameraCropModal({
+    onClose: () => {
+      state.cameraModalOpen = false;
+    },
     onFallbackStateChange: (isOpen) => {
       state.cameraFallbackOpen = isOpen;
       if (isOpen) {
@@ -237,11 +244,25 @@ function handleCameraCapture() {
 }
 
 function setupAntiCheatListeners() {
-  const onLeave = (type) => {
-    if (!state.attempt || state.submitting || state.cameraFallbackOpen) return;
-    if (state.hiddenAtMs) return;
-    state.hiddenAtMs = Date.now();
-    const q = state.questions[state.currentIndex];
+  const onHidden = () => {
+    if (!state.attempt || state.submitting || state.cameraModalOpen || state.cameraFallbackOpen) return;
+    if (!state.hiddenAtMs) {
+      state.hiddenAtMs = Date.now();
+      state.hiddenQuestionId = state.questions[state.currentIndex]?.id ?? null;
+    }
+  };
+
+  const onVisible = () => {
+    if (!state.hiddenAtMs) return;
+    const awayMs = Date.now() - state.hiddenAtMs;
+    const hiddenAtIso = new Date(state.hiddenAtMs).toISOString();
+    const qid = state.hiddenQuestionId;
+    state.hiddenAtMs = null;
+    state.hiddenQuestionId = null;
+
+    if (!shouldCountTabExit(awayMs, 2500)) return;
+
+    const awaySec = Math.max(1, Math.round(awayMs / 1000));
     state.cheatExitCount += 1;
 
     if (!state.warningShown) {
@@ -250,9 +271,9 @@ function setupAntiCheatListeners() {
         '⚠️ تحذير أول: تم تسجيل خروجك من شاشة الامتحان. التكرار يُحتسب مخالفة — العداد مستمر.';
       el('cheat-banner').classList.remove('hidden');
       state.pendingEvents.push({
-        question_id: q?.id ?? null,
+        question_id: qid,
         event_type: 'warning_shown',
-        occurred_at: new Date().toISOString()
+        occurred_at: hiddenAtIso
       });
     } else {
       el('cheat-banner').textContent =
@@ -260,33 +281,26 @@ function setupAntiCheatListeners() {
       el('cheat-banner').classList.remove('hidden');
     }
 
-    state.pendingEvents.push({
-      question_id: q?.id ?? null,
-      event_type: type,
-      occurred_at: new Date().toISOString()
-    });
-  };
-
-  const onReturn = () => {
-    if (!state.hiddenAtMs) return;
-    const awaySec = Math.max(1, Math.round((Date.now() - state.hiddenAtMs) / 1000));
-    state.hiddenAtMs = null;
-    const q = state.questions[state.currentIndex];
-    state.pendingEvents.push({
-      question_id: q?.id ?? null,
-      event_type: 'tab_visible',
-      occurred_at: new Date().toISOString(),
-      duration_away_seconds: awaySec
-    });
+    state.pendingEvents.push(
+      {
+        question_id: qid,
+        event_type: 'tab_hidden',
+        occurred_at: hiddenAtIso
+      },
+      {
+        question_id: qid,
+        event_type: 'tab_visible',
+        occurred_at: new Date().toISOString(),
+        duration_away_seconds: awaySec
+      }
+    );
     syncProgress();
   };
 
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) onLeave('tab_hidden');
-    else onReturn();
+    if (document.hidden) onHidden();
+    else onVisible();
   });
-  window.addEventListener('blur', () => onLeave('window_blur'));
-  window.addEventListener('focus', onReturn);
 }
 
 function startCountdownTimer() {
