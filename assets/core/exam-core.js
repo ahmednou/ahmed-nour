@@ -219,6 +219,27 @@ export function isolateCanvasMathText(line) {
   return String(line ?? '').replace(FRAC_OR_RADICAL_RE, '\u202D$&\u202C');
 }
 
+const IN_APP_UA_RE =
+  /FBAN|FBAV|Instagram|TikTok|BytedanceWebview|Snapchat|Line\/|Telegram|; wv\)|\bWebView\b/i;
+
+export function isInAppBrowser(userAgent, referrer = '') {
+  const ua = String(userAgent ?? '');
+  const ref = String(referrer ?? '').trim().toLowerCase();
+  if (ref.startsWith('android-app://')) return true;
+  return IN_APP_UA_RE.test(ua);
+}
+
+export function buildChromeIntentUrl(pageUrl) {
+  try {
+    const u = new URL(String(pageUrl ?? ''));
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return '';
+    const scheme = u.protocol.slice(0, -1);
+    return `intent://${u.host}${u.pathname}${u.search}${u.hash}#Intent;scheme=${scheme};package=com.android.chrome;end`;
+  } catch {
+    return '';
+  }
+}
+
 export function isValidAttemptPhotoPath(photoPath, examId, attemptId) {
   const p = String(photoPath ?? '');
   const eid = String(examId ?? '');

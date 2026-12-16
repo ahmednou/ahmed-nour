@@ -8,7 +8,9 @@ import {
   shouldCountTabExit,
   formatPointsAr,
   sanitizeMathInput,
-  parseFractionChoice
+  parseFractionChoice,
+  isInAppBrowser,
+  buildChromeIntentUrl
 } from '../core/exam-core.js';
 import { renderQuestionCanvas } from './canvas.js';
 import { openCameraCropModal } from './camera.js';
@@ -42,7 +44,9 @@ const state = {
   sessionReplaced: false,
   renderSeq: 0,
   lastCardWidth: 0,
-  activeTemplateInput: null
+  activeTemplateInput: null,
+  inAppBrowser: false,
+  inAppAcknowledged: false
 };
 
 const el = (id) => document.getElementById(id);
@@ -635,10 +639,56 @@ if (savedPhone) {
   setAuthMode('login');
 }
 
+function showInAppCopyFeedback(msg) {
+  for (const id of ['inapp-copy-status', 'inapp-confirm-copy-status']) {
+    const statusEl = el(id);
+    if (!statusEl) continue;
+    statusEl.textContent = msg;
+    statusEl.classList.remove('hidden');
+  }
+}
+
+function openExamInChrome() {
+  const isAndroid = /Android/i.test(navigator.userAgent || '');
+  const intentUrl = isAndroid ? buildChromeIntentUrl(window.location.href) : '';
+  if (intentUrl) {
+    window.location.href = intentUrl;
+    return;
+  }
+  copyExamLink();
+}
+
+async function copyExamLink() {
+  try {
+    await navigator.clipboard.writeText(window.location.href);
+    showInAppCopyFeedback('✓ تم نسخ الرابط — افتح متصفح Chrome والصقه هناك.');
+  } catch {
+    showInAppCopyFeedback('اضغط على قائمة ⋮ بالأعلى واختر (فتح في كروم / Open in Chrome).');
+  }
+}
+
+state.inAppBrowser = isInAppBrowser(navigator.userAgent, document.referrer);
+if (state.inAppBrowser) {
+  el('inapp-banner')?.classList.remove('hidden');
+}
+el('btn-open-chrome')?.addEventListener('click', openExamInChrome);
+el('btn-copy-link')?.addEventListener('click', copyExamLink);
+el('btn-confirm-open-chrome')?.addEventListener('click', openExamInChrome);
+el('btn-confirm-copy')?.addEventListener('click', copyExamLink);
+el('btn-continue-inapp')?.addEventListener('click', () => {
+  state.inAppAcknowledged = true;
+  el('inapp-confirm-box')?.classList.add('hidden');
+  startExamFlow();
+});
+
 async function startExamFlow() {
   el('login-error').textContent = '';
   if (!examId) {
     el('login-error').textContent = 'رابط الامتحان غير مكتمل. افتح الرابط المرسل من المعلم.';
+    return;
+  }
+  if (state.inAppBrowser && !state.inAppAcknowledged) {
+    el('inapp-confirm-box')?.classList.remove('hidden');
     return;
   }
 

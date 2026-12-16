@@ -19,7 +19,9 @@ import {
   normalizeMathInput,
   parseFractionChoice,
   isValidAttemptPhotoPath,
-  isolateCanvasMathText
+  isolateCanvasMathText,
+  isInAppBrowser,
+  buildChromeIntentUrl
 } from '../assets/core/exam-core.js';
 import { EGYPT_GRADES, getGradeLabel } from '../assets/core/grades.js';
 
@@ -207,4 +209,28 @@ test('isolateCanvasMathText isolates full inline fractions and standalone radica
   assert.equal(isolateCanvasMathText('ظا هـ = ١ / √٣'), 'ظا هـ = \u202D١ / √٣\u202C');
   assert.equal(isolateCanvasMathText('الزاوية = ٢π / ٥'), 'الزاوية = \u202D٢π / ٥\u202C');
   assert.equal(isolateCanvasMathText('الوتر = √١٢ سم'), 'الوتر = \u202D√١٢\u202C سم');
+});
+
+test('isInAppBrowser detects WebViews and android-app referrers while allowing standard Chrome', () => {
+  assert.equal(
+    isInAppBrowser('Mozilla/5.0 (Linux; Android 13; wv) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36'),
+    true
+  );
+  assert.equal(
+    isInAppBrowser('Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 [FBAN/EMA;FBAV/390.0]'),
+    true
+  );
+  assert.equal(
+    isInAppBrowser('Mozilla/5.0 (Linux; Android 13) Chrome/120.0 Mobile Safari/537.36', 'android-app://com.whatsapp/'),
+    true
+  );
+  assert.equal(
+    isInAppBrowser('Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36', ''),
+    false
+  );
+  assert.equal(
+    buildChromeIntentUrl('https://ahmednou.github.io/teacher-website/exam.html?exam=123'),
+    'intent://ahmednou.github.io/teacher-website/exam.html?exam=123#Intent;scheme=https;package=com.android.chrome;end'
+  );
+  assert.equal(buildChromeIntentUrl('javascript:alert(1)'), '');
 });
