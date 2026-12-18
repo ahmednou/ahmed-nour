@@ -246,6 +246,25 @@ export function parseFractionChoice(text) {
   return { num: m[1].trim(), den: m[2].trim() };
 }
 
+export function isArabicMathChoice(text) {
+  return /[\u0621-\u064A،]/.test(String(text ?? ''));
+}
+
+const INLINE_FRAC_RE = /([0-9٠-٩√π]+)\s*\/\s*([0-9٠-٩√π]+)/g;
+
+export function splitInlineFractions(text) {
+  const s = String(text ?? '');
+  const parts = [];
+  let last = 0;
+  for (const m of s.matchAll(INLINE_FRAC_RE)) {
+    if (m.index > last) parts.push({ type: 'text', val: s.slice(last, m.index) });
+    parts.push({ type: 'frac', num: m[1], den: m[2] });
+    last = m.index + m[0].length;
+  }
+  if (last < s.length) parts.push({ type: 'text', val: s.slice(last) });
+  return parts;
+}
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const FRAC_OR_RADICAL_RE =

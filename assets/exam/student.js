@@ -10,6 +10,8 @@ import {
   formatPointsAr,
   sanitizeMathInput,
   parseFractionChoice,
+  isArabicMathChoice,
+  splitInlineFractions,
   isInAppBrowser,
   buildChromeIntentUrl
 } from '../core/exam-core.js';
@@ -184,19 +186,35 @@ function renderStepper() {
   });
 }
 
+function createMathFracEl(numText, denText) {
+  const wrap = document.createElement('span');
+  wrap.className = 'math-frac';
+  const num = document.createElement('span');
+  num.className = 'math-frac-num';
+  num.textContent = numText;
+  const den = document.createElement('span');
+  den.className = 'math-frac-den';
+  den.textContent = denText;
+  wrap.append(num, den);
+  return wrap;
+}
+
 function buildChoiceContent(btn, text) {
-  const frac = parseFractionChoice(text);
+  const frac = !isArabicMathChoice(text) ? parseFractionChoice(text) : null;
   if (frac) {
-    const wrap = document.createElement('span');
-    wrap.className = 'math-frac';
-    const num = document.createElement('span');
-    num.className = 'math-frac-num';
-    num.textContent = frac.num;
-    const den = document.createElement('span');
-    den.className = 'math-frac-den';
-    den.textContent = frac.den;
-    wrap.append(num, den);
-    btn.appendChild(wrap);
+    btn.appendChild(createMathFracEl(frac.num, frac.den));
+    return;
+  }
+
+  if (isArabicMathChoice(text)) {
+    const sp = document.createElement('span');
+    sp.dir = 'rtl';
+    sp.style.cssText = 'unicode-bidi:isolate;display:inline-block;';
+    for (const part of splitInlineFractions(text)) {
+      if (part.type === 'frac') sp.appendChild(createMathFracEl(part.num, part.den));
+      else sp.appendChild(document.createTextNode(part.val));
+    }
+    btn.appendChild(sp);
     return;
   }
 
