@@ -12,6 +12,9 @@ import {
   parseGeminiJson,
   validateStudentPin,
   tokenizeKeepMathChunks,
+  parseVectorRuns,
+  stripVectorMarkup,
+  splitCanvasParagraphs,
   shouldCountTabExit,
   shouldCountLeaveEvent,
   mergeAnswerWithDraft,
@@ -153,6 +156,17 @@ test('tokenizeKeepMathChunks keeps math equations unbroken and attaches commas t
 
   const tokens3 = tokenizeKeepMathChunks('ب د ∩ جـ هـ = {أ} ، أ د = س');
   assert.ok(tokens3.includes('ب د ∩ جـ هـ = {أ} ،'));
+
+  const tupleTokens = tokenizeKeepMathChunks('على المستوى [v:ر] · ( ١ ، ٢ ، −١ ) = ٢ يساوي');
+  assert.ok(tupleTokens.includes('[v:ر] · ( ١ ، ٢ ، −١ ) = ٢'));
+  assert.deepEqual(stripVectorMarkup('[v:ن] = ( ٢ ، −٣ ، ٤ )'), 'ن = ( ٢ ، −٣ ، ٤ )');
+  assert.deepEqual(parseVectorRuns('المتجه [v:أ ب] يوازي [v:ن]'), [
+    { type: 'text', val: 'المتجه ' },
+    { type: 'vec', val: 'أ ب' },
+    { type: 'text', val: ' يوازي ' },
+    { type: 'vec', val: 'ن' }
+  ]);
+  assert.deepEqual(splitCanvasParagraphs('أول\r\nثاني\nثالث'), ['أول', 'ثاني', 'ثالث']);
 });
 
 test('shouldCountTabExit ignores brief blips under threshold and flags >= 1.5s', () => {
