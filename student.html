@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>لوحة الطالب — درجاتي ونماذج الإجابة</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <link rel="stylesheet" href="assets/exam/exam.css">
+</head>
+<body class="exam-body">
+  <div class="exam-shell">
+    <header class="exam-topbar">
+      <div>
+        <div style="font-weight:900;font-size:1rem;">لوحة الطالب — أ/ أحمد نورالدين</div>
+        <div style="font-size:0.75rem;color:#cbd5e1;">متابعة الدرجات ونماذج الإجابة</div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <a href="index.html" class="btn-secondary" style="padding:6px 10px;font-size:0.8rem;text-decoration:none;">الرئيسية</a>
+        <button id="btn-dash-logout" type="button" class="btn-secondary hidden" style="padding:6px 10px;font-size:0.8rem;">خروج</button>
+      </div>
+    </header>
+
+    <!-- Login Screen -->
+    <section id="dash-login" class="exam-card" style="max-width:440px;margin:28px auto;width:calc(100% - 28px);">
+      <h1 style="font-size:1.15rem;font-weight:900;margin-bottom:6px;">دخول لوحة درجاتي</h1>
+      <p style="font-size:0.88rem;color:var(--slate-600);margin-bottom:12px;">
+        ادخل برقم هاتفك والكود السري (<span class="math-ltr">PIN</span>) لعرض نتائج امتحاناتك ونماذج الإجابة.
+      </p>
+      <form id="dash-login-form">
+        <label class="field-label" for="dash-phone">رقم هاتف الطالب</label>
+        <input id="dash-phone" class="exam-input math-ltr" type="tel" inputmode="tel" required placeholder="01012345678">
+
+        <label class="field-label" for="dash-pin">الكود السري (PIN)</label>
+        <input id="dash-pin" class="exam-input math-ltr" type="password" inputmode="numeric" maxlength="6" required placeholder="••••">
+
+        <p id="dash-login-error" style="color:var(--rose);font-weight:800;font-size:0.85rem;margin-top:8px;"></p>
+        <button id="btn-dash-login" type="submit" class="btn-primary" style="margin-top:12px;">عرض لوحتي ودرجاتي ←</button>
+      </form>
+    </section>
+
+    <!-- Dashboard Home -->
+    <section id="dash-home" class="hidden" style="padding-bottom:28px;">
+      <div id="dash-profile-card" class="exam-card"></div>
+      <div id="dash-retakes-wrap" style="padding:0 12px;"></div>
+      <div class="exam-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+          <h2 style="font-size:1.05rem;font-weight:900;">امتحاناتي السابقة</h2>
+          <button id="btn-dash-refresh" type="button" class="btn-secondary" style="padding:6px 12px;font-size:0.82rem;">🔄 تحديث</button>
+        </div>
+        <div id="dash-exams-list" style="margin-top:10px;"></div>
+      </div>
+    </section>
+
+    <!-- Exam Detail Breakdown -->
+    <section id="dash-detail" class="hidden" style="padding-bottom:28px;"></section>
+  </div>
+
+  <script type="module" src="assets/exam/student-dash.js"></script>
+</body>
+</html>

@@ -15,12 +15,15 @@ import {
 } from '../core/exam-core.js';
 import { renderQuestionCanvas } from './canvas.js';
 import { openCameraCropModal } from './camera.js';
+import { EGYPT_GRADES } from '../core/grades.js';
 
 const params = new URLSearchParams(window.location.search);
 const examId = params.get('exam')?.trim() || '';
+const isTeacherPreview = params.get('teacher_preview') === '1';
 
 const state = {
   authMode: 'register',
+  previewMode: false,
   attempt: null,
   student: null,
   exam: null,
@@ -54,7 +57,7 @@ const state = {
 const el = (id) => document.getElementById(id);
 
 function saveLocalDraft() {
-  if (!state.attempt?.id) return;
+  if (!state.attempt?.id || state.previewMode) return;
   try {
     const draft = {};
     for (const [qid, a] of Object.entries(state.answers)) {
@@ -393,7 +396,7 @@ async function renderCurrentQuestion() {
 }
 
 async function syncProgress() {
-  if (!state.attempt || state.submitting || state.sessionReplaced) return;
+  if (!state.attempt || state.previewMode || state.submitting || state.sessionReplaced) return;
   flushActiveQuestionTime();
   const events = state.pendingEvents.splice(0, state.pendingEvents.length);
   const answersPayload = Object.entries(state.answers).map(([qid, a]) => ({
@@ -452,6 +455,13 @@ function handleCameraCapture() {
       }
     },
     onCropped: async ({ blob, dataUrl, sizeKB }) => {
+      if (state.previewMode) {
+        ans.local_preview_url = dataUrl;
+        ans.has_local_photo = true;
+        ans.photo_size_kb = sizeKB;
+        renderCurrentQuestion();
+        return;
+      }
       camBtn.disabled = true;
       camBtn.textContent = '⏳ جاري رفع صورة الحل...';
       try {
@@ -488,6 +498,7 @@ function showViolationBanner() {
 }
 
 function setupAntiCheatListeners() {
+  if (state.previewMode) return;
   const persistPeeks = () => {
     if (state.attempt?.id) {
       localStorage.setItem(`exam_peeks_${state.attempt.id}`, String(state.rapidPeekCount));
@@ -606,6 +617,15 @@ async function submitExam(isCutoff = false) {
   clearInterval(state.timerHandle);
   clearInterval(state.syncHandle);
   clearTimeout(state.syncDebounceHandle);
+  if (state.previewMode) {
+    el('screen-exam').classList.add('hidden');
+    el('timer-pill').classList.add('hidden');
+    el('screen-done').classList.remove('hidden');
+    el('done-title').textContent = 'اكتملت معاينة المعلم';
+    el('done-msg').textContent = 'تمت تجربة جميع الأسئلة بنجاح (وضع المعاينة لا يحفظ أي بيانات).';
+    el('btn-go-dashboard')?.classList.add('hidden');
+    return;
+  }
   el('submit-error').textContent = '';
   el('btn-submit').disabled = true;
   el('btn-submit').textContent = 'جاري تسليم الإجابات...';
@@ -646,6 +666,17 @@ function setAuthMode(mode) {
 document.querySelectorAll('[data-auth-mode]').forEach((btn) => {
   btn.onclick = () => setAuthMode(btn.dataset.authMode);
 });
+
+const gradeSelect = el('inp-grade');
+if (gradeSelect) {
+  gradeSelect.innerHTML = '<option value="">اختر الصف الدراسي...</option>';
+  for (const g of EGYPT_GRADES) {
+    const opt = document.createElement('option');
+    opt.value = g.id;
+    opt.textContent = `${g.label} (${g.short})`;
+    gradeSelect.appendChild(opt);
+  }
+}
 
 const savedPhone = localStorage.getItem('exam_student_phone');
 if (savedPhone) {
@@ -733,6 +764,7 @@ async function startExamFlow() {
       mode: 'register',
       exam_id: examId,
       full_name: fullName,
+      grade_level: el('inp-grade')?.value || '',
       student_phone: phone,
       guardian_phone: guardian,
       pin_code: pinCheck.pin,
@@ -783,7 +815,7 @@ async function startExamFlow() {
       el('screen-done').classList.remove('hidden');
       el('done-msg').textContent =
         res.attempt.status === 'confirmed'
-          ? `درجتك المعتمدة: ${res.attempt.teacher_total_score}`
+          ? `درجتك المعتمدة: ${res.attempt.teacher_total_score} — اضغط بالأسفل لعرض تفاصيل إجاباتك ونموذج الإجابة.`
           : 'تم تسليم هذا الامتحان مسبقاً — في انتظار مراجعة وتأكيد المعلم.';
       return;
     }
@@ -852,3 +884,62 @@ if (typeof ResizeObserver !== 'undefined') {
   if (cardEl) new ResizeObserver(scheduleCanvasResize).observe(cardEl);
 }
 window.addEventListener('orientationchange', () => setTimeout(scheduleCanvasResize, 120));
+
+async function initTeacherPreview() {
+  if (!isTeacherPreview || !examId) return;
+  try {
+    const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2');
+    const sb = createClient(EXAM_CONFIG.SUPABASE_URL, EXAM_CONFIG.SUPABASE_ANON_KEY);
+    const { data: { session } } = await sb.auth.getSession();
+    if (!session?.access_token) {
+      el('login-error').textContent = 'يرجى تسجيل الدخول في لوحة المعلم أولاً لاستخدام المعاينة الفورية.';
+      return;
+    }
+
+    const res = await fetch(`${EXAM_CONFIG.SUPABASE_URL}/functions/v1/student-auth-start`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: EXAM_CONFIG.SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${session.access_token}`
+      },
+      body: JSON.stringify({ teacher_preview: true, exam_id: examId })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'تعذر فتح معاينة المعلم.');
+
+    state.previewMode = true;
+    state.student = data.student;
+    state.exam = data.exam;
+    state.attempt = data.attempt;
+    state.questions = data.questions || [];
+    state.serverOffsetMs = Date.parse(data.server_now) - Date.now();
+    for (const q of state.questions) {
+      state.answers[q.id] = {
+        selected_choice: null,
+        template_values: {},
+        dirty: false,
+        editRev: 0,
+        photo_path: null,
+        local_preview_url: null,
+        first_opened_at: null,
+        last_closed_at: null,
+        total_seconds: 0,
+        reopen_count: 0,
+        has_local_photo: false
+      };
+    }
+
+    el('hdr-title').textContent = data.exam.title;
+    el('hdr-student').textContent = data.student.full_name;
+    el('preview-banner')?.classList.remove('hidden');
+    el('screen-login').classList.add('hidden');
+    el('screen-exam').classList.remove('hidden');
+    startCountdownTimer();
+    openQuestionAt(0);
+  } catch (err) {
+    el('login-error').textContent = err.message;
+  }
+}
+
+initTeacherPreview();

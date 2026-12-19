@@ -1,0 +1,360 @@
+import { EXAM_CONFIG } from '../core/config.js';
+import { escapeHtml, normalizeEgyptPhone, validateStudentPin } from '../core/exam-core.js';
+import { EGYPT_GRADES, getGradeLabel } from '../core/grades.js';
+
+const el = (id) => document.getElementById(id);
+
+const state = {
+  phone: '',
+  pin: '',
+  data: null,
+  selectedAttemptId: null
+};
+
+async function callDashboard(payload) {
+  const res = await fetch(`${EXAM_CONFIG.SUPABASE_URL}/functions/v1/student-dashboard`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: EXAM_CONFIG.SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${EXAM_CONFIG.SUPABASE_ANON_KEY}`
+    },
+    body: JSON.stringify(payload)
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'تعذر تحميل بيانات الطالب.');
+  return data;
+}
+
+function formatArDate(iso) {
+  if (!iso) return '';
+  try {
+    return new Date(iso).toLocaleString('ar-EG');
+  } catch {
+    return String(iso);
+  }
+}
+
+function renderMultilineHtml(text) {
+  return escapeHtml(String(text ?? '')).replace(/\r?\n/g, '<br>');
+}
+
+function formatAnswerText(item) {
+  if (item.selected_choice) return `<span class="math-ltr">${escapeHtml(item.selected_choice)}</span>`;
+  const tpl = item.template_values;
+  if (tpl && typeof tpl === 'object' && Object.keys(tpl).length > 0) {
+    return `<span class="math-ltr">${escapeHtml(Object.values(tpl).join(' | '))}</span>`;
+  }
+  return '<span style="color:var(--slate-500);">بدون إجابة نصية</span>';
+}
+
+function formatModelAnswerHtml(item) {
+  const parts = [];
+  const ca = item.correct_answer;
+  if (ca !== null && ca !== undefined && ca !== '') {
+    const txt = Array.isArray(ca) ? ca.join(' | ') : typeof ca === 'object' ? Object.values(ca).join(' | ') : String(ca);
+    if (txt.trim()) {
+      parts.push(`<div style="font-weight:900;font-size:1.02rem;"><span class="math-ltr">${escapeHtml(txt)}</span></div>`);
+    }
+  }
+  if (String(item.reference_steps ?? '').trim()) {
+    parts.push(`<div style="font-size:0.9rem;line-height:1.65;margin-top:4px;">${renderMultilineHtml(item.reference_steps)}</div>`);
+  }
+  if (String(item.ai_feedback_ar ?? '').trim()) {
+    parts.push(`<div style="font-size:0.84rem;color:var(--slate-700);margin-top:6px;"><strong>ملاحظة التصحيح:</strong> ${renderMultilineHtml(item.ai_feedback_ar)}</div>`);
+  }
+  return parts.length ? parts.join('') : '<span style="color:var(--slate-500);">لا يوجد نموذج إجابة مسجل.</span>';
+}
+
+function openPhotoLightbox(url) {
+  if (!url) return;
+  const overlay = document.createElement('div');
+  overlay.className = 'photo-lightbox';
+  overlay.innerHTML = `
+    <button type="button" class="photo-lightbox-close" aria-label="إغلاق">✕ إغلاق</button>
+    <img src="${escapeHtml(url)}" alt="صورة الحل" />
+  `;
+  overlay.onclick = (e) => {
+    if (e.target === overlay || e.target.classList.contains('photo-lightbox-close')) overlay.remove();
+  };
+  document.body.appendChild(overlay);
+}
+
+function renderProfileHeader() {
+  const { student, attempts } = state.data;
+  const confirmedCount = (attempts ?? []).filter((a) => a.status === 'confirmed').length;
+  const gradeOptions = EGYPT_GRADES.map(
+    (g) => `<option value="${g.id}" ${student.grade_level === g.id ? 'selected' : ''}>${escapeHtml(g.label)} (${escapeHtml(g.short)})</option>`
+  ).join('');
+
+  const card = el('dash-profile-card');
+  card.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+      <div>
+        <div style="font-size:0.82rem;color:var(--slate-600);font-weight:800;">مرحباً يا بطل 👋</div>
+        <h1 style="font-size:1.25rem;font-weight:900;">${escapeHtml(student.full_name)}</h1>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px;">
+          ${student.grade_level ? `<span class="badge badge-info">${escapeHtml(getGradeLabel(student.grade_level))}</span>` : '<span class="badge badge-warn">اختر صفك الدراسي</span>'}
+          <span class="math-ltr" style="font-size:0.84rem;color:var(--slate-600);">${escapeHtml(student.student_phone)}</span>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap;">
+          <select id="dash-grade-sel" class="exam-input" style="max-width:210px;padding:6px 8px;font-size:0.84rem;">
+            <option value="">اختر الصف الدراسي...</option>
+            ${gradeOptions}
+          </select>
+          <button id="btn-save-grade" type="button" class="btn-secondary" style="padding:6px 10px;font-size:0.82rem;">حفظ الصف</button>
+        </div>
+      </div>
+      <div style="text-align:center;background:#eef2ff;padding:10px 18px;border-radius:12px;">
+        <div style="font-size:0.78rem;color:#3730a3;font-weight:800;">الامتحانات المعتمدة</div>
+        <div class="math-ltr" style="font-size:1.45rem;font-weight:900;color:var(--primary);">${confirmedCount}</div>
+      </div>
+    </div>
+  `;
+
+  el('btn-save-grade').onclick = async () => {
+    const gradeVal = el('dash-grade-sel').value;
+    const btn = el('btn-save-grade');
+    btn.disabled = true;
+    try {
+      state.data = await callDashboard({
+        student_phone: state.phone,
+        pin_code: state.pin,
+        action: 'update_grade',
+        grade_level: gradeVal
+      });
+      renderDashboard();
+    } catch (err) {
+      alert(err.message);
+      btn.disabled = false;
+    }
+  };
+}
+
+function renderRetakeGrants() {
+  const wrap = el('dash-retakes-wrap');
+  const grants = state.data?.retake_grants ?? [];
+  wrap.innerHTML = '';
+  for (const g of grants) {
+    const card = document.createElement('div');
+    card.className = 'retake-card';
+    card.innerHTML = `
+      <div>
+        <div style="font-weight:900;color:#92400e;font-size:1rem;">🔄 إعادة امتحان متاحة لك</div>
+        <div style="font-size:0.88rem;color:#78350f;margin-top:2px;">
+          <strong>${escapeHtml(g.title)}</strong> — متاح حتى <span class="math-ltr">${escapeHtml(formatArDate(g.expires_at))}</span>
+        </div>
+      </div>
+      <a href="exam.html?exam=${encodeURIComponent(g.exam_id)}" class="btn-primary" style="width:auto;background:#d97706;text-decoration:none;">
+        بدء الإعادة الآن ←
+      </a>
+    `;
+    wrap.appendChild(card);
+  }
+}
+
+function renderExamsList() {
+  const listEl = el('dash-exams-list');
+  const attempts = state.data?.attempts ?? [];
+  listEl.innerHTML = '';
+
+  if (attempts.length === 0) {
+    listEl.innerHTML = '<p style="color:var(--slate-600);font-size:0.92rem;">لم تشارك في أي امتحان حتى الآن.</p>';
+    return;
+  }
+
+  for (const a of attempts) {
+    const row = document.createElement('div');
+    row.className = 'review-queue-card';
+    row.style.marginBottom = '10px';
+    const isConfirmed = a.status === 'confirmed';
+    const isInProgress = a.status === 'in_progress';
+    const unlockBadge = isConfirmed
+      ? a.model_answers_unlocked
+        ? '<span class="badge badge-info">نموذج الإجابة متاح</span>'
+        : '<span class="badge badge-warn">نموذج الإجابة يفتح بعد انتهاء الموعد</span>'
+      : '';
+
+    row.innerHTML = `
+      <div>
+        <div style="font-weight:900;font-size:1rem;">${escapeHtml(a.exam?.title || 'امتحان')}</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+          ${a.exam?.grade_level ? `<span class="badge">${escapeHtml(getGradeLabel(a.exam.grade_level))}</span>` : ''}
+          <span class="badge ${isConfirmed ? 'badge-ok' : 'badge-warn'}">
+            ${isConfirmed ? 'تم الاعتماد ✓' : isInProgress ? 'قيد الحل' : 'في انتظار تصحيح ومراجعة المعلم'}
+          </span>
+          ${unlockBadge}
+        </div>
+        <div style="font-size:0.78rem;color:var(--slate-600);margin-top:4px;">${escapeHtml(formatArDate(a.started_at))}</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        ${
+          isConfirmed
+            ? `<div class="math-ltr" style="font-size:1.2rem;font-weight:900;color:var(--primary);">${escapeHtml(a.total_score ?? 0)} / ${escapeHtml(a.max_total_score)}</div>
+               <button type="button" class="btn-secondary view-detail-btn" style="padding:8px 14px;">التفاصيل ←</button>`
+            : isInProgress
+              ? `<a href="exam.html?exam=${encodeURIComponent(a.exam?.id || '')}" class="btn-primary" style="text-decoration:none;padding:8px 14px;">متابعة الامتحان ←</a>`
+              : '<span style="font-size:0.86rem;font-weight:800;color:var(--slate-500);">الدرجة قيد المراجعة</span>'
+        }
+      </div>
+    `;
+
+    const detailBtn = row.querySelector('.view-detail-btn');
+    if (detailBtn) {
+      detailBtn.onclick = () => {
+        state.selectedAttemptId = a.attempt_id;
+        renderDashboard();
+      };
+    }
+    listEl.appendChild(row);
+  }
+}
+
+function renderAttemptDetail(attempt) {
+  const detailEl = el('dash-detail');
+  const items = attempt.items ?? [];
+  const rightCount = items.filter((i) => i.outcome === 'correct').length;
+  const partialCount = items.filter((i) => i.outcome === 'partial').length;
+  const wrongCount = items.filter((i) => i.outcome === 'wrong').length;
+
+  detailEl.innerHTML = `
+    <div class="exam-card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+        <button id="btn-back-dash" type="button" class="btn-secondary" style="padding:8px 14px;">→ رجوع لامتحاناتي</button>
+        <div class="math-ltr" style="font-size:1.4rem;font-weight:900;color:var(--primary);">${escapeHtml(attempt.total_score ?? 0)} / ${escapeHtml(attempt.max_total_score)}</div>
+      </div>
+      <h2 style="font-size:1.1rem;font-weight:900;margin-top:10px;">${escapeHtml(attempt.exam?.title || '')}</h2>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">
+        <span class="badge badge-ok">صحيح: ${rightCount}</span>
+        ${partialCount > 0 ? `<span class="badge badge-warn">درجة جزئية: ${partialCount}</span>` : ''}
+        <span class="badge badge-danger">خطأ: ${wrongCount}</span>
+        <span class="badge ${attempt.model_answers_unlocked ? 'badge-info' : 'badge-warn'}">
+          ${attempt.model_answers_unlocked ? '🔓 نموذج الإجابة متاح' : '🔒 نموذج الإجابة مقفول حتى انتهاء الموعد'}
+        </span>
+      </div>
+      ${
+        !attempt.model_answers_unlocked
+          ? `<div style="margin-top:12px;background:#fffbeb;border:1.5px solid #fcd34d;color:#92400e;border-radius:10px;padding:10px 12px;font-size:0.88rem;font-weight:800;">
+               🔒 الامتحان ما زال مفتوحاً لباقي الطلاب — سيظهر نموذج الإجابة والخطوات الصحيحة تلقائياً بعد انتهاء الموعد في
+               <span class="math-ltr">${escapeHtml(formatArDate(attempt.exam?.close_at))}</span>.
+             </div>`
+          : ''
+      }
+    </div>
+    <div id="dash-detail-items" class="exam-card"></div>
+  `;
+
+  el('btn-back-dash').onclick = () => {
+    state.selectedAttemptId = null;
+    renderDashboard();
+  };
+
+  const itemsWrap = el('dash-detail-items');
+  for (const item of items) {
+    const cls = item.outcome === 'correct' ? 'is-correct' : item.outcome === 'partial' ? 'is-partial' : 'is-wrong';
+    const badgeCls = item.outcome === 'correct' ? 'badge-ok' : item.outcome === 'partial' ? 'badge-warn' : 'badge-danger';
+    const badgeLabel = item.outcome === 'correct' ? 'إجابة صحيحة ✓' : item.outcome === 'partial' ? 'درجة جزئية' : 'إجابة خاطئة ✕';
+
+    const box = document.createElement('div');
+    box.className = `q-breakdown ${cls}`;
+    box.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
+        <span class="badge ${badgeCls}">سؤال ${escapeHtml(item.order_index)} — ${badgeLabel}</span>
+        <strong class="math-ltr">${escapeHtml(item.earned_score)} / ${escapeHtml(item.max_points)}</strong>
+      </div>
+      <div style="font-weight:800;font-size:1.05rem;line-height:1.7;margin-top:8px;">${renderMultilineHtml(item.prompt_text)}</div>
+      ${item.diagram_url ? `<img src="${escapeHtml(item.diagram_url)}" class="tinder-photo" style="margin-top:8px;" alt="رسمة السؤال" />` : ''}
+      <div class="tinder-compare-grid" style="margin-top:10px;margin-bottom:0;">
+        <div class="tinder-answer-box">
+          <div style="font-size:0.82rem;color:var(--slate-600);font-weight:800;margin-bottom:4px;">إجابتك:</div>
+          <div style="font-weight:900;font-size:1rem;">${formatAnswerText(item)}</div>
+          ${item.photo_preview_url ? `<img src="${escapeHtml(item.photo_preview_url)}" class="tinder-photo student-dash-photo" alt="صورة حلك" title="اضغط للتكبير" />` : ''}
+          ${item.teacher_note ? `<div style="margin-top:6px;font-size:0.84rem;color:#3730a3;font-weight:800;">ملاحظة المعلم: ${renderMultilineHtml(item.teacher_note)}</div>` : ''}
+        </div>
+        ${
+          attempt.model_answers_unlocked
+            ? `<div class="tinder-model-box">
+                 <div style="font-size:0.82rem;color:#065f46;font-weight:800;margin-bottom:4px;">نموذج الإجابة (الحل الصحيح):</div>
+                 ${formatModelAnswerHtml(item)}
+               </div>`
+            : `<div class="box-locked">🔒 نموذج الإجابة يظهر بعد انتهاء موعد الامتحان (حتى لا تتسرب الإجابات قبل الإغلاق).</div>`
+        }
+      </div>
+    `;
+    const photo = box.querySelector('.student-dash-photo');
+    if (photo) photo.onclick = () => openPhotoLightbox(item.photo_preview_url);
+    itemsWrap.appendChild(box);
+  }
+}
+
+function renderDashboard() {
+  el('dash-login').classList.add('hidden');
+  el('btn-dash-logout').classList.remove('hidden');
+
+  const selected = state.selectedAttemptId
+    ? (state.data?.attempts ?? []).find((a) => a.attempt_id === state.selectedAttemptId)
+    : null;
+
+  if (selected && selected.status === 'confirmed') {
+    el('dash-home').classList.add('hidden');
+    el('dash-detail').classList.remove('hidden');
+    renderAttemptDetail(selected);
+    return;
+  }
+
+  state.selectedAttemptId = null;
+  el('dash-detail').classList.add('hidden');
+  el('dash-home').classList.remove('hidden');
+  renderProfileHeader();
+  renderRetakeGrants();
+  renderExamsList();
+}
+
+async function refreshDashboard() {
+  if (!state.phone || !state.pin) return;
+  state.data = await callDashboard({ student_phone: state.phone, pin_code: state.pin });
+  renderDashboard();
+}
+
+const savedPhone = localStorage.getItem('exam_student_phone');
+if (savedPhone) el('dash-phone').value = savedPhone;
+
+el('dash-login-form').onsubmit = async (e) => {
+  e.preventDefault();
+  el('dash-login-error').textContent = '';
+  const phone = normalizeEgyptPhone(el('dash-phone').value);
+  const pinCheck = validateStudentPin(el('dash-pin').value);
+  if (!phone || !pinCheck.ok) {
+    el('dash-login-error').textContent = 'اكتب رقم هاتفك المصري والكود السري (4–6 أرقام).';
+    return;
+  }
+
+  const btn = el('btn-dash-login');
+  btn.disabled = true;
+  btn.textContent = 'جاري التحميل...';
+  try {
+    state.phone = phone;
+    state.pin = pinCheck.pin;
+    state.data = await callDashboard({ student_phone: phone, pin_code: pinCheck.pin });
+    localStorage.setItem('exam_student_phone', phone);
+    renderDashboard();
+  } catch (err) {
+    el('dash-login-error').textContent = err.message;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'عرض لوحتي ودرجاتي ←';
+  }
+};
+
+el('btn-dash-refresh').onclick = () => refreshDashboard().catch((err) => alert(err.message));
+el('btn-dash-logout').onclick = () => {
+  state.phone = '';
+  state.pin = '';
+  state.data = null;
+  state.selectedAttemptId = null;
+  el('dash-pin').value = '';
+  el('dash-home').classList.add('hidden');
+  el('dash-detail').classList.add('hidden');
+  el('btn-dash-logout').classList.add('hidden');
+  el('dash-login').classList.remove('hidden');
+};
