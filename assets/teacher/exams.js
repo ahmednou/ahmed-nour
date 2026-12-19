@@ -117,7 +117,7 @@ export function renderExams(state, { getSupabase, refreshAll }) {
       <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;">
         <button type="button" class="btn-secondary edit-time" style="padding:6px 10px;">⏰ تعديل الوقت والمدة</button>
         <button type="button" class="btn-secondary preview-exam" style="padding:6px 10px;">👁️ معاينة الأسئلة (٥ نسخ)</button>
-        <a href="${escapeHtml(examUrl)}" target="_blank" rel="noopener" class="btn-secondary" style="padding:6px 10px;text-decoration:none;display:inline-block;">🔗 فتح كطالب</a>
+        <a href="${escapeHtml(examUrl)}&teacher_preview=1" target="_blank" rel="noopener" class="btn-secondary" style="padding:6px 10px;text-decoration:none;display:inline-block;">🔗 فتح كطالب</a>
         <button type="button" class="btn-secondary copy-link" style="padding:6px 10px;">نسخ الرابط</button>
         <button type="button" class="btn-secondary toggle-pub" style="padding:6px 10px;">${ex.is_published ? 'إيقاف' : 'نشر'}</button>
         <button type="button" class="btn-danger del-photos" style="padding:6px 10px;">🗑️ حذف صور الامتحان</button>

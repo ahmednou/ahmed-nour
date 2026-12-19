@@ -44,8 +44,9 @@
       <!-- Tab 1: Students Roster -->
       <section id="tab-students" class="exam-card">
         <h2 style="font-size:1rem;font-weight:900;margin-bottom:10px;">إضافة طالب جديد للقائمة</h2>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;">
           <input id="stu-name" class="exam-input" placeholder="اسم الطالب ثلاثي">
+          <select id="stu-grade" class="exam-input"></select>
           <input id="stu-phone" class="exam-input math-ltr" placeholder="هاتف الطالب (010...)">
           <input id="stu-guardian" class="exam-input math-ltr" placeholder="هاتف ولي الأمر (010...)">
         </div>
@@ -53,17 +54,21 @@
         <p id="stu-msg" style="font-size:0.84rem;font-weight:800;margin-top:6px;"></p>
 
         <input id="stu-search" class="exam-input" style="margin-top:14px;" placeholder="بحث بالاسم أو رقم الهاتف...">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>الاسم</th>
-              <th>هاتف الطالب</th>
-              <th>هاتف ولي الأمر</th>
-              <th>الكود (PIN)</th>
-            </tr>
-          </thead>
-          <tbody id="stu-tbody"></tbody>
-        </table>
+        <div style="overflow-x:auto;">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>الاسم</th>
+                <th>الصف</th>
+                <th>هاتف الطالب</th>
+                <th>هاتف ولي الأمر</th>
+                <th>الكود (PIN)</th>
+                <th>إجراءات</th>
+              </tr>
+            </thead>
+            <tbody id="stu-tbody"></tbody>
+          </table>
+        </div>
       </section>
 
       <!-- Tab 2: Exams & Photo Cleanup -->

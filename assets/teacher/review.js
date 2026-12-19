@@ -2,6 +2,7 @@ import {
   escapeHtml,
   filterReviewAnswers,
   buildHalfPointSteps,
+  buildQuickScoreOptions,
   computeAttemptTotalScore,
   findNextUnconfirmedAttemptId
 } from '../core/exam-core.js';
@@ -49,11 +50,7 @@ function formatModelAnswerHtml(ans) {
   }
   const steps = String(ans.reference_steps ?? '').trim();
   if (steps) {
-    const linesHtml = steps
-      .split(/\r?\n/)
-      .map((line) => renderBiDiPromptHtml(line))
-      .join('<br>');
-    parts.push(`<div style="font-size:0.96rem;line-height:1.7;margin-top:6px;">${linesHtml}</div>`);
+    parts.push(`<div style="font-size:0.96rem;line-height:1.7;margin-top:6px;">${renderBiDiPromptHtml(steps)}</div>`);
   }
   if (parts.length === 0) {
     return '<span style="color:var(--slate-500);">لا يوجد نموذج إجابة مسجل لهذا السؤال.</span>';
@@ -90,6 +87,46 @@ function closeStudentAttempt(state, ctx) {
     history.replaceState(null, '', window.location.pathname + window.location.search);
   }
   renderReviewWorkspace(state, ctx);
+}
+
+async function resetAttemptForRetake(state, attempt, ctx) {
+  const name = attempt.student?.full_name || 'الطالب';
+  if (!confirm(`هل تريد حذف محاولة "${name}" والسماح له بإعادة الامتحان؟ (ستُحذف إجاباته وصوره القديمة ويُفتح له الامتحان من جديد)`)) {
+    return;
+  }
+
+  const supabase = ctx.getSupabase();
+  const photoPaths = (attempt.answers ?? []).map((x) => x.photo_path).filter(Boolean);
+  if (photoPaths.length > 0) {
+    await supabase.storage.from('exam-uploads').remove(photoPaths);
+  }
+
+  const { error: delErr } = await supabase.from('exam_attempts').delete().eq('id', attempt.id);
+  if (delErr) {
+    alert(`تعذر حذف المحاولة: ${delErr.message}`);
+    return;
+  }
+
+  const examObj = (state.exams ?? []).find((ex) => ex.id === attempt.exam_id);
+  const closeMs = examObj?.close_at ? Date.parse(examObj.close_at) : 0;
+  const expiresAt = new Date(Math.max(closeMs || 0, Date.now() + 48 * 3600_000)).toISOString();
+
+  const { error: grantErr } = await supabase
+    .from('exam_retake_grants')
+    .upsert(
+      { exam_id: attempt.exam_id, student_id: attempt.student_id, expires_at: expiresAt },
+      { onConflict: 'exam_id,student_id' }
+    );
+  if (grantErr) {
+    alert(`تم حذف المحاولة لكن تعذر تسجيل إذن الإعادة: ${grantErr.message}`);
+  }
+
+  state.attempts = (state.attempts ?? []).filter((a) => a.id !== attempt.id);
+  if (state.activeAttemptId === attempt.id) {
+    closeStudentAttempt(state, ctx);
+  } else {
+    renderReviewWorkspace(state, ctx);
+  }
 }
 
 function renderStudentQueue(wrap, state, ctx) {
@@ -132,12 +169,14 @@ function renderStudentQueue(wrap, state, ctx) {
         <div style="font-weight:900;font-size:1.05rem;color:var(--slate-900);">
           <span class="math-ltr">${escapeHtml(totalScore)} / ${escapeHtml(maxTotal)}</span>
         </div>
+        <button type="button" class="btn-warn retake-attempt-btn" style="padding:8px 12px;">🔄 إعادة الامتحان</button>
         <button type="button" class="btn-primary open-attempt-btn" style="padding:10px 18px;">
           ${isConfirmed ? 'مراجعة الدرجة' : 'ابدأ التصحيح ←'}
         </button>
       </div>
     `;
     card.querySelector('.open-attempt-btn').onclick = () => openStudentAttempt(state, a.id, ctx);
+    card.querySelector('.retake-attempt-btn').onclick = () => resetAttemptForRetake(state, a, ctx);
     wrap.appendChild(card);
   }
 }
@@ -168,7 +207,9 @@ function renderFinalConfirmCard(wrap, state, attempt, deckLength, ctx) {
         ${deckLength === 0 && state.reviewFilterMode !== 'all'
           ? '<button type="button" class="btn-secondary show-all-btn" style="padding:10px;">عرض كل الأسئلة</button>'
           : ''}
-        ${deckLength > 0 ? '<button type="button" class="btn-secondary back-to-last-btn" style="padding:10px;">→ العودة لآخر سؤال</button>' : ''}
+        ${deckLength > 0 && state.reviewViewMode === 'card'
+          ? '<button type="button" class="btn-secondary back-to-last-btn" style="padding:10px;">→ العودة لآخر سؤال</button>'
+          : ''}
       </div>
     </div>
   `;
@@ -225,52 +266,80 @@ async function persistAnswerScore(supabase, ans, val) {
   return true;
 }
 
-async function renderStudentGradingView(wrap, state, attempt, ctx) {
-  const supabase = ctx.getSupabase();
-  const deck = filterReviewAnswers(attempt.answers, state.reviewFilterMode);
-  if (state.activeQuestionIndex < 0) state.activeQuestionIndex = 0;
-  if (state.activeQuestionIndex > deck.length) state.activeQuestionIndex = deck.length;
-
-  const totalScore = computeAttemptTotalScore(attempt.answers);
-  const maxTotal = (attempt.answers ?? []).reduce((s, x) => s + Number(x.max_points ?? 1), 0);
-  const progressText =
-    state.activeQuestionIndex < deck.length
-      ? `${state.activeQuestionIndex + 1} / ${deck.length}`
-      : 'الاعتماد';
-
-  const topbar = document.createElement('div');
-  topbar.className = 'tinder-topbar';
-  topbar.innerHTML = `
-    <button type="button" class="btn-secondary back-queue-btn" style="padding:8px 14px;">→ رجوع للطلاب</button>
-    <div class="tinder-student-meta">
-      <strong>${escapeHtml(attempt.student?.full_name || 'طالب')}</strong>
-      <span class="badge">نسخة ${escapeHtml(attempt.version_number)}</span>
-      <span class="badge badge-ok math-ltr">المجموع: ${escapeHtml(totalScore)} / ${escapeHtml(maxTotal)}</span>
-      <span class="badge math-ltr">${escapeHtml(progressText)}</span>
-    </div>
-    <button type="button" class="btn-secondary filter-toggle-btn" style="padding:8px 14px;">
-      ${state.reviewFilterMode === 'all' ? 'الكل (اضغط للمقالي فقط)' : 'المقالي وغير المؤكد (اضغط للكل)'}
-    </button>
-  `;
-
-  topbar.querySelector('.back-queue-btn').onclick = () => closeStudentAttempt(state, ctx);
-  topbar.querySelector('.filter-toggle-btn').onclick = () => {
-    state.reviewFilterMode = state.reviewFilterMode === 'all' ? 'flagged_or_written' : 'all';
-    state.activeQuestionIndex = 0;
-    renderReviewWorkspace(state, ctx);
-  };
-  wrap.appendChild(topbar);
-
-  if (state.activeQuestionIndex >= deck.length) {
-    renderFinalConfirmCard(wrap, state, attempt, deck.length, ctx);
-    return;
-  }
-
-  const ans = deck[state.activeQuestionIndex];
-  const photoUrl = await getPhotoSignedUrl(supabase, ans.photo_path);
+function attachScoreControls(scoreHost, supabase, ans, onScored) {
+  const quick = buildQuickScoreOptions(ans.max_points);
   const steps = buildHalfPointSteps(ans.max_points);
   const activeScore = ans.teacher_score ?? ans.ai_score;
+  const activeNum = activeScore === null || activeScore === undefined ? NaN : Number(activeScore);
 
+  scoreHost.innerHTML = `
+    <div style="font-weight:900;font-size:0.95rem;margin-bottom:8px;">تصحيح سريع:</div>
+    <div class="quick-grade-bar">
+      <button type="button" class="quick-btn quick-full${activeNum === quick.full ? ' active' : ''}" data-quick="${quick.full}">
+        ✓ الدرجة كاملة
+        <span class="math-ltr">${escapeHtml(quick.full)} / ${escapeHtml(ans.max_points)}</span>
+      </button>
+      <button type="button" class="quick-btn quick-half${activeNum === quick.half && quick.half !== quick.full && quick.half !== 0 ? ' active' : ''}" data-quick="${quick.half}">
+        ½ نصف الدرجة
+        <span class="math-ltr">${escapeHtml(quick.half)} / ${escapeHtml(ans.max_points)}</span>
+      </button>
+      <button type="button" class="quick-btn quick-zero${activeNum === 0 ? ' active' : ''}" data-quick="0">
+        ✕ صفر
+        <span class="math-ltr">0 / ${escapeHtml(ans.max_points)}</span>
+      </button>
+    </div>
+    <div style="font-size:0.84rem;color:var(--slate-600);font-weight:800;margin-bottom:6px;">أو اختر درجة دقيقة بالأنصاف:</div>
+    <div class="score-pills-grid"></div>
+  `;
+
+  const setDisabled = (flag) => {
+    scoreHost.querySelectorAll('button').forEach((b) => { b.disabled = flag; });
+  };
+
+  scoreHost.querySelectorAll('[data-quick]').forEach((btn) => {
+    btn.onclick = async () => {
+      const val = Number(btn.dataset.quick) || 0;
+      setDisabled(true);
+      const ok = await persistAnswerScore(supabase, ans, val);
+      if (ok) onScored(val);
+      else setDisabled(false);
+    };
+  });
+
+  const pillsGrid = scoreHost.querySelector('.score-pills-grid');
+  if (steps.length > 0) {
+    for (const step of steps) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `score-pill-btn math-ltr${activeNum === step ? ' active' : ''}`;
+      btn.textContent = String(step);
+      btn.onclick = async () => {
+        setDisabled(true);
+        const ok = await persistAnswerScore(supabase, ans, step);
+        if (ok) onScored(step);
+        else setDisabled(false);
+      };
+      pillsGrid.appendChild(btn);
+    }
+  } else {
+    pillsGrid.innerHTML = `
+      <input type="number" step="0.5" min="0" max="${escapeHtml(ans.max_points)}" value="${escapeHtml(activeScore ?? 0)}" class="exam-input math-ltr custom-score-inp" style="width:110px;font-size:1.1rem;font-weight:900;text-align:center;">
+      <button type="button" class="btn-primary save-custom-score-btn" style="max-width:160px;">حفظ الدرجة</button>
+    `;
+    pillsGrid.querySelector('.save-custom-score-btn').onclick = async () => {
+      const raw = Number(pillsGrid.querySelector('.custom-score-inp').value);
+      const maxP = Number(ans.max_points) || 0;
+      const val = Number.isFinite(raw) ? Math.min(maxP, Math.max(0, raw)) : 0;
+      setDisabled(true);
+      const ok = await persistAnswerScore(supabase, ans, val);
+      if (ok) onScored(val);
+      else setDisabled(false);
+    };
+  }
+}
+
+async function buildQuestionCardElement(supabase, ans, { showNav, isFirst, onPrev, onNext, onScored }) {
+  const photoUrl = await getPhotoSignedUrl(supabase, ans.photo_path);
   const card = document.createElement('div');
   card.className = 'tinder-card';
   card.innerHTML = `
@@ -289,7 +358,7 @@ async function renderStudentGradingView(wrap, state, attempt, ctx) {
       <div class="tinder-answer-box">
         <div style="font-size:0.86rem;color:var(--slate-600);font-weight:800;margin-bottom:4px;">إجابة الطالب:</div>
         <div style="font-size:1.1rem;font-weight:800;">${formatStudentAnswerText(ans)}</div>
-        ${photoUrl ? `<img src="${escapeHtml(photoUrl)}" class="tinder-photo" alt="صورة حل الطالب" title="اضغط للتكبير" />` : ''}
+        ${photoUrl ? `<img src="${escapeHtml(photoUrl)}" class="tinder-photo student-ans-photo" alt="صورة حل الطالب" title="اضغط للتكبير" />` : ''}
       </div>
 
       <div class="tinder-model-box">
@@ -301,98 +370,139 @@ async function renderStudentGradingView(wrap, state, attempt, ctx) {
     ${ans.ai_question_for_teacher ? `<div class="tinder-ai-question">❓ سؤال AI للمعلم: ${renderBiDiPromptHtml(ans.ai_question_for_teacher)}</div>` : ''}
     <div class="tinder-ai-feedback"><strong>تعليق AI:</strong> ${renderBiDiPromptHtml(ans.ai_feedback_ar || '-')}</div>
 
-    <div class="tinder-score-section">
-      <div style="font-weight:900;font-size:0.95rem;margin-bottom:8px;">اختر الدرجة (يحفظ وينتقل للسؤال التالي):</div>
-      <div class="score-pills-grid"></div>
-    </div>
+    <div class="tinder-score-section"></div>
 
-    <div class="tinder-nav-row">
-      <button type="button" class="btn-secondary prev-card-btn" ${state.activeQuestionIndex === 0 ? 'disabled' : ''}>→ السابق</button>
-      <button type="button" class="btn-secondary next-card-btn">التالي ←</button>
+    ${showNav ? `
+      <div class="tinder-nav-row">
+        <button type="button" class="btn-secondary prev-card-btn" ${isFirst ? 'disabled' : ''}>→ السابق</button>
+        <button type="button" class="btn-secondary next-card-btn">التالي ←</button>
+      </div>
+    ` : ''}
+  `;
+
+  const photoImg = card.querySelector('.student-ans-photo');
+  if (photoImg) photoImg.onclick = () => openPhotoLightbox(photoUrl);
+
+  const scoreSection = card.querySelector('.tinder-score-section');
+  attachScoreControls(scoreSection, supabase, ans, onScored);
+
+  if (showNav) {
+    card.querySelector('.prev-card-btn').onclick = onPrev;
+    card.querySelector('.next-card-btn').onclick = onNext;
+
+    let touchStartX = 0;
+    let touchStartY = 0;
+    card.addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 1) return;
+      touchStartX = e.touches[0].clientX;
+      touchStartY = e.touches[0].clientY;
+    }, { passive: true });
+    card.addEventListener('touchend', (e) => {
+      if (e.changedTouches.length !== 1) return;
+      const dx = e.changedTouches[0].clientX - touchStartX;
+      const dy = e.changedTouches[0].clientY - touchStartY;
+      if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+      if (dx < 0) onNext();
+      else if (!isFirst) onPrev();
+    }, { passive: true });
+  }
+
+  return card;
+}
+
+async function renderStudentGradingView(wrap, state, attempt, ctx) {
+  const supabase = ctx.getSupabase();
+  const deck = filterReviewAnswers(attempt.answers, state.reviewFilterMode);
+  const viewMode = state.reviewViewMode === 'list' ? 'list' : 'card';
+  if (state.activeQuestionIndex < 0) state.activeQuestionIndex = 0;
+  if (state.activeQuestionIndex > deck.length) state.activeQuestionIndex = deck.length;
+
+  const totalScore = computeAttemptTotalScore(attempt.answers);
+  const maxTotal = (attempt.answers ?? []).reduce((s, x) => s + Number(x.max_points ?? 1), 0);
+  const progressText =
+    viewMode === 'list'
+      ? `القائمة (${deck.length})`
+      : state.activeQuestionIndex < deck.length
+        ? `${state.activeQuestionIndex + 1} / ${deck.length}`
+        : 'الاعتماد';
+
+  const topbar = document.createElement('div');
+  topbar.className = 'tinder-topbar';
+  topbar.innerHTML = `
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+      <button type="button" class="btn-secondary back-queue-btn" style="padding:8px 14px;">→ رجوع للطلاب</button>
+      <div class="tinder-student-meta">
+        <strong>${escapeHtml(attempt.student?.full_name || 'طالب')}</strong>
+        <span class="badge">نسخة ${escapeHtml(attempt.version_number)}</span>
+        <span class="badge badge-ok math-ltr live-total-badge">المجموع: ${escapeHtml(totalScore)} / ${escapeHtml(maxTotal)}</span>
+        <span class="badge math-ltr">${escapeHtml(progressText)}</span>
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+      <button type="button" class="btn-primary view-mode-btn" style="padding:8px 12px;">
+        ${viewMode === 'list' ? '🃏 التبديل لسؤال بسؤال' : '📋 التبديل لوضع القائمة'}
+      </button>
+      <button type="button" class="btn-secondary filter-toggle-btn" style="padding:8px 12px;">
+        ${state.reviewFilterMode === 'all' ? 'الكل (اضغط للمقالي فقط)' : 'المقالي وغير المؤكد (اضغط للكل)'}
+      </button>
+      <button type="button" class="btn-warn retake-top-btn" style="padding:8px 12px;">🔄 إعادة الامتحان</button>
     </div>
   `;
 
-  const photoImg = card.querySelector('.tinder-photo');
-  if (photoImg) photoImg.onclick = () => openPhotoLightbox(photoUrl);
-
-  const pillsGrid = card.querySelector('.score-pills-grid');
-  if (steps.length > 0) {
-    for (const step of steps) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `score-pill-btn math-ltr${Number(activeScore) === step ? ' active' : ''}`;
-      btn.textContent = String(step);
-      btn.onclick = async () => {
-        pillsGrid.querySelectorAll('button').forEach((b) => { b.disabled = true; });
-        const ok = await persistAnswerScore(supabase, ans, step);
-        if (ok) {
-          state.activeQuestionIndex += 1;
-          renderReviewWorkspace(state, ctx);
-        } else {
-          pillsGrid.querySelectorAll('button').forEach((b) => { b.disabled = false; });
-        }
-      };
-      pillsGrid.appendChild(btn);
-    }
-  } else {
-    pillsGrid.innerHTML = `
-      <button type="button" class="score-pill-btn math-ltr" data-val="0">0</button>
-      <input type="number" step="0.5" min="0" max="${escapeHtml(ans.max_points)}" value="${escapeHtml(activeScore ?? 0)}" class="exam-input math-ltr custom-score-inp" style="width:110px;font-size:1.1rem;font-weight:900;text-align:center;">
-      <button type="button" class="score-pill-btn math-ltr" data-val="${escapeHtml(ans.max_points)}">${escapeHtml(ans.max_points)}</button>
-      <button type="button" class="btn-primary save-custom-score-btn" style="max-width:160px;">حفظ والتالي</button>
-    `;
-    pillsGrid.querySelectorAll('[data-val]').forEach((b) => {
-      b.onclick = async () => {
-        const val = Number(b.dataset.val) || 0;
-        if (await persistAnswerScore(supabase, ans, val)) {
-          state.activeQuestionIndex += 1;
-          renderReviewWorkspace(state, ctx);
-        }
-      };
-    });
-    pillsGrid.querySelector('.save-custom-score-btn').onclick = async () => {
-      const raw = Number(pillsGrid.querySelector('.custom-score-inp').value);
-      const maxP = Number(ans.max_points) || 0;
-      const val = Number.isFinite(raw) ? Math.min(maxP, Math.max(0, raw)) : 0;
-      if (await persistAnswerScore(supabase, ans, val)) {
-        state.activeQuestionIndex += 1;
-        renderReviewWorkspace(state, ctx);
-      }
-    };
-  }
-
-  card.querySelector('.prev-card-btn').onclick = () => {
-    if (state.activeQuestionIndex > 0) {
-      state.activeQuestionIndex -= 1;
-      renderReviewWorkspace(state, ctx);
-    }
-  };
-  card.querySelector('.next-card-btn').onclick = () => {
-    state.activeQuestionIndex += 1;
+  topbar.querySelector('.back-queue-btn').onclick = () => closeStudentAttempt(state, ctx);
+  topbar.querySelector('.view-mode-btn').onclick = () => {
+    state.reviewViewMode = viewMode === 'list' ? 'card' : 'list';
+    state.activeQuestionIndex = 0;
     renderReviewWorkspace(state, ctx);
   };
+  topbar.querySelector('.filter-toggle-btn').onclick = () => {
+    state.reviewFilterMode = state.reviewFilterMode === 'all' ? 'flagged_or_written' : 'all';
+    state.activeQuestionIndex = 0;
+    renderReviewWorkspace(state, ctx);
+  };
+  topbar.querySelector('.retake-top-btn').onclick = () => resetAttemptForRetake(state, attempt, ctx);
+  wrap.appendChild(topbar);
 
-  let touchStartX = 0;
-  let touchStartY = 0;
-  card.addEventListener('touchstart', (e) => {
-    if (e.touches.length !== 1) return;
-    touchStartX = e.touches[0].clientX;
-    touchStartY = e.touches[0].clientY;
-  }, { passive: true });
-  card.addEventListener('touchend', (e) => {
-    if (e.changedTouches.length !== 1) return;
-    const dx = e.changedTouches[0].clientX - touchStartX;
-    const dy = e.changedTouches[0].clientY - touchStartY;
-    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
-    if (dx < 0) {
+  if (viewMode === 'list') {
+    for (const ans of deck) {
+      const card = await buildQuestionCardElement(supabase, ans, {
+        showNav: false,
+        isFirst: false,
+        onPrev: () => {},
+        onNext: () => {},
+        onScored: () => renderReviewWorkspace(state, ctx)
+      });
+      card.style.marginBottom = '14px';
+      wrap.appendChild(card);
+    }
+    renderFinalConfirmCard(wrap, state, attempt, deck.length, ctx);
+    return;
+  }
+
+  if (state.activeQuestionIndex >= deck.length) {
+    renderFinalConfirmCard(wrap, state, attempt, deck.length, ctx);
+    return;
+  }
+
+  const ans = deck[state.activeQuestionIndex];
+  const card = await buildQuestionCardElement(supabase, ans, {
+    showNav: true,
+    isFirst: state.activeQuestionIndex === 0,
+    onPrev: () => {
+      if (state.activeQuestionIndex > 0) {
+        state.activeQuestionIndex -= 1;
+        renderReviewWorkspace(state, ctx);
+      }
+    },
+    onNext: () => {
       state.activeQuestionIndex += 1;
       renderReviewWorkspace(state, ctx);
-    } else if (state.activeQuestionIndex > 0) {
-      state.activeQuestionIndex -= 1;
+    },
+    onScored: () => {
+      state.activeQuestionIndex += 1;
       renderReviewWorkspace(state, ctx);
     }
-  }, { passive: true });
-
+  });
   wrap.appendChild(card);
 }
 

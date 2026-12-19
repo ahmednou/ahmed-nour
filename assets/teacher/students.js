@@ -1,8 +1,193 @@
-import { normalizeEgyptPhone, escapeHtml } from '../core/exam-core.js';
+import { normalizeEgyptPhone, escapeHtml, validateFullNameAr, validateStudentPin } from '../core/exam-core.js';
+import { EGYPT_GRADES, getGradeLabel } from '../core/grades.js';
 
 const el = (id) => document.getElementById(id);
 
-export function renderStudents(state) {
+function populateGradeOptions(selectEl, selectedVal = '') {
+  if (!selectEl) return;
+  selectEl.innerHTML = '<option value="">اختر الصف الدراسي...</option>';
+  for (const g of EGYPT_GRADES) {
+    const opt = document.createElement('option');
+    opt.value = g.id;
+    opt.textContent = `${g.label} (${g.short})`;
+    if (g.id === selectedVal || g.short === selectedVal || g.label === selectedVal) opt.selected = true;
+    selectEl.appendChild(opt);
+  }
+}
+
+function showModal(htmlContent) {
+  const existing = document.getElementById('teacher-stu-modal');
+  if (existing) existing.remove();
+  const backdrop = document.createElement('div');
+  backdrop.id = 'teacher-stu-modal';
+  backdrop.className = 'modal-backdrop';
+  backdrop.innerHTML = `<div class="modal-box">${htmlContent}</div>`;
+  backdrop.onclick = (e) => {
+    if (e.target === backdrop) backdrop.remove();
+  };
+  document.body.appendChild(backdrop);
+  return backdrop;
+}
+
+async function openStudentProfileModal(student, getSupabase) {
+  const supabase = getSupabase();
+  const modal = showModal(`
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+      <h3 style="font-size:1.1rem;font-weight:900;">ملف الطالب: ${escapeHtml(student.full_name)}</h3>
+      <button type="button" class="btn-secondary close-modal-btn" style="padding:6px 12px;">✕ إغلاق</button>
+    </div>
+    <p style="font-weight:800;color:var(--slate-600);">جاري تحميل سجل الامتحانات...</p>
+  `);
+  modal.querySelector('.close-modal-btn').onclick = () => modal.remove();
+
+  const { data: attempts, error } = await supabase
+    .from('exam_attempts')
+    .select('id, exam_id, status, started_at, confirmed_at, teacher_total_score, exam:exams(title, grade_level), answers:attempt_answers(teacher_score, ai_score, question:questions(max_points))')
+    .eq('student_id', student.id)
+    .order('started_at', { ascending: false });
+
+  const box = modal.querySelector('.modal-box');
+  if (error) {
+    box.innerHTML += `<p style="color:var(--rose);font-weight:800;">تعذر التحميل: ${escapeHtml(error.message)}</p>`;
+    return;
+  }
+
+  const rowsHtml = (attempts ?? []).length
+    ? (attempts ?? [])
+        .map((a) => {
+          const maxTotal = (a.answers ?? []).reduce((sum, x) => sum + Number(x.question?.max_points ?? 1), 0);
+          const curScore = a.status === 'confirmed'
+            ? a.teacher_total_score
+            : (a.answers ?? []).reduce((sum, x) => sum + Number(x.teacher_score ?? x.ai_score ?? 0), 0);
+          const statusLabel =
+            a.status === 'confirmed'
+              ? '<span class="badge badge-ok">معتمد ✓</span>'
+              : a.status === 'in_progress'
+                ? '<span class="badge badge-warn">قيد الحل</span>'
+                : '<span class="badge badge-warn">بانتظار الاعتماد</span>';
+          return `
+            <div style="border:1.5px solid var(--slate-200);border-radius:12px;padding:12px;margin-top:8px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                <strong>${escapeHtml(a.exam?.title || 'امتحان')}</strong>
+                <strong class="math-ltr" style="color:var(--primary);">${escapeHtml(curScore ?? 0)} / ${escapeHtml(maxTotal)}</strong>
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;gap:8px;flex-wrap:wrap;">
+                ${statusLabel}
+                <span style="font-size:0.78rem;color:var(--slate-600);">${escapeHtml(new Date(a.started_at).toLocaleString('ar-EG'))}</span>
+              </div>
+            </div>
+          `;
+        })
+        .join('')
+    : '<p style="color:var(--slate-600);font-size:0.9rem;margin-top:8px;">لم يشارك الطالب في أي امتحان بعد.</p>';
+
+  box.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+      <h3 style="font-size:1.1rem;font-weight:900;">ملف الطالب: ${escapeHtml(student.full_name)}</h3>
+      <button type="button" class="btn-secondary close-modal-btn" style="padding:6px 12px;">✕ إغلاق</button>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+      ${student.grade_level ? `<span class="badge badge-info">${escapeHtml(getGradeLabel(student.grade_level))}</span>` : '<span class="badge badge-warn">الصف غير محدد</span>'}
+      <span class="badge">الطالب: <span class="math-ltr">${escapeHtml(student.student_phone)}</span></span>
+      <span class="badge">ولي الأمر: <span class="math-ltr">${escapeHtml(student.guardian_phone)}</span></span>
+      <span class="badge">PIN: <code class="math-ltr">${escapeHtml(student.pin_code)}</code></span>
+    </div>
+    <h4 style="font-size:0.95rem;font-weight:900;margin-top:12px;">سجل الامتحانات (${(attempts ?? []).length})</h4>
+    ${rowsHtml}
+  `;
+  box.querySelector('.close-modal-btn').onclick = () => modal.remove();
+}
+
+function openEditStudentModal(student, { getSupabase, refreshAll }) {
+  const modal = showModal(`
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <h3 style="font-size:1.1rem;font-weight:900;">تعديل بيانات الطالب</h3>
+      <button type="button" class="btn-secondary close-modal-btn" style="padding:6px 12px;">✕</button>
+    </div>
+    <label class="field-label">اسم الطالب (ثلاثي)</label>
+    <input id="edit-stu-name" class="exam-input" value="${escapeHtml(student.full_name)}" />
+    <label class="field-label">الصف الدراسي</label>
+    <select id="edit-stu-grade" class="exam-input"></select>
+    <label class="field-label">هاتف الطالب</label>
+    <input id="edit-stu-phone" class="exam-input math-ltr" value="${escapeHtml(student.student_phone)}" />
+    <label class="field-label">هاتف ولي الأمر</label>
+    <input id="edit-stu-guardian" class="exam-input math-ltr" value="${escapeHtml(student.guardian_phone)}" />
+    <label class="field-label">الكود السري (PIN)</label>
+    <input id="edit-stu-pin" class="exam-input math-ltr" maxlength="6" value="${escapeHtml(student.pin_code)}" />
+    <p id="edit-stu-err" style="color:var(--rose);font-weight:800;font-size:0.84rem;margin-top:8px;"></p>
+    <div style="display:flex;gap:8px;margin-top:14px;">
+      <button type="button" id="btn-save-stu-edit" class="btn-primary" style="flex:1;">حفظ التعديلات ✓</button>
+      <button type="button" class="btn-secondary close-modal-btn">إلغاء</button>
+    </div>
+  `);
+
+  populateGradeOptions(modal.querySelector('#edit-stu-grade'), student.grade_level || '');
+  modal.querySelectorAll('.close-modal-btn').forEach((b) => { b.onclick = () => modal.remove(); });
+
+  modal.querySelector('#btn-save-stu-edit').onclick = async () => {
+    const errEl = modal.querySelector('#edit-stu-err');
+    errEl.textContent = '';
+    const fullName = modal.querySelector('#edit-stu-name').value.trim();
+    const gradeLevel = modal.querySelector('#edit-stu-grade').value;
+    const studentPhone = normalizeEgyptPhone(modal.querySelector('#edit-stu-phone').value);
+    const guardianPhone = normalizeEgyptPhone(modal.querySelector('#edit-stu-guardian').value);
+    const pinRes = validateStudentPin(modal.querySelector('#edit-stu-pin').value);
+
+    if (!validateFullNameAr(fullName)) {
+      errEl.textContent = 'اكتب اسم الطالب ثلاثياً على الأقل.';
+      return;
+    }
+    if (!studentPhone || !guardianPhone || studentPhone === guardianPhone) {
+      errEl.textContent = 'تأكد من صحة أرقام الهواتف المصرية وأنها مختلفة.';
+      return;
+    }
+    if (!pinRes.ok) {
+      errEl.textContent = pinRes.error;
+      return;
+    }
+
+    const { error } = await getSupabase()
+      .from('students')
+      .update({
+        full_name: fullName,
+        grade_level: gradeLevel,
+        student_phone: studentPhone,
+        guardian_phone: guardianPhone,
+        pin_code: pinRes.pin
+      })
+      .eq('id', student.id);
+
+    if (error) {
+      errEl.textContent = error.message;
+      return;
+    }
+    modal.remove();
+    await refreshAll();
+  };
+}
+
+async function deleteStudentRecord(student, { getSupabase, refreshAll }) {
+  if (!confirm(`هل تريد حذف حساب الطالب "${student.full_name}" وجميع محاولاته نهائياً؟`)) return;
+  const supabase = getSupabase();
+
+  const { data: stuAttempts } = await supabase
+    .from('exam_attempts')
+    .select('answers:attempt_answers(photo_path)')
+    .eq('student_id', student.id);
+
+  const photoPaths = (stuAttempts ?? [])
+    .flatMap((a) => (a.answers ?? []).map((x) => x.photo_path))
+    .filter(Boolean);
+  if (photoPaths.length > 0) {
+    await supabase.storage.from('exam-uploads').remove(photoPaths);
+  }
+
+  const { error } = await supabase.from('students').delete().eq('id', student.id);
+  if (error) return alert(`تعذر حذف الطالب: ${error.message}`);
+  await refreshAll();
+}
+
+export function renderStudents(state, ctx = {}) {
   const q = el('stu-search').value.trim();
   const tbody = el('stu-tbody');
   tbody.innerHTML = '';
@@ -13,33 +198,48 @@ export function renderStudents(state) {
 
   for (const s of filtered) {
     const tr = document.createElement('tr');
+    const gradeTxt = s.grade_level ? getGradeLabel(s.grade_level) : '—';
     tr.innerHTML = `
       <td><strong>${escapeHtml(s.full_name)}</strong></td>
-      <td class="math-ltr">${escapeHtml(s.student_phone)}</td>
-      <td class="math-ltr">${escapeHtml(s.guardian_phone)}</td>
-      <td class="math-ltr"><code>${escapeHtml(s.pin_code)}</code></td>
+      <td><span class="badge ${s.grade_level ? 'badge-info' : ''}">${escapeHtml(gradeTxt)}</span></td>
+      <td><span class="math-ltr">${escapeHtml(s.student_phone)}</span></td>
+      <td><span class="math-ltr">${escapeHtml(s.guardian_phone)}</span></td>
+      <td><span class="math-ltr"><code>${escapeHtml(s.pin_code)}</code></span></td>
+      <td>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn-secondary view-stu-btn" style="padding:5px 9px;font-size:0.8rem;">👁️ عرض الملف</button>
+          <button type="button" class="btn-secondary edit-stu-btn" style="padding:5px 9px;font-size:0.8rem;">✏️ تعديل</button>
+          <button type="button" class="btn-danger del-stu-btn" style="padding:5px 9px;font-size:0.8rem;">🗑️ حذف</button>
+        </div>
+      </td>
     `;
+    tr.querySelector('.view-stu-btn').onclick = () => openStudentProfileModal(s, ctx.getSupabase);
+    tr.querySelector('.edit-stu-btn').onclick = () => openEditStudentModal(s, ctx);
+    tr.querySelector('.del-stu-btn').onclick = () => deleteStudentRecord(s, ctx);
     tbody.appendChild(tr);
   }
 }
 
-export function wireStudentEvents(state, { getSupabase, refreshAll }) {
-  el('stu-search').oninput = () => renderStudents(state);
+export function wireStudentEvents(state, ctx) {
+  populateGradeOptions(el('stu-grade'));
+  el('stu-search').oninput = () => renderStudents(state, ctx);
 
   el('btn-add-stu').onclick = async () => {
     el('stu-msg').textContent = '';
     const fullName = el('stu-name').value.trim();
+    const gradeLevel = el('stu-grade')?.value ?? '';
     const studentPhone = normalizeEgyptPhone(el('stu-phone').value);
     const guardianPhone = normalizeEgyptPhone(el('stu-guardian').value);
 
-    if (fullName.length < 3 || !studentPhone || !guardianPhone) {
+    if (!validateFullNameAr(fullName) || !studentPhone || !guardianPhone || studentPhone === guardianPhone) {
       el('stu-msg').style.color = 'var(--rose)';
-      el('stu-msg').textContent = 'تأكد من الاسم ثلاثياً وأرقام الهواتف المصرية الصحيحة.';
+      el('stu-msg').textContent = 'تأكد من الاسم ثلاثياً وأرقام الهواتف المصرية الصحيحة والمختلفة.';
       return;
     }
 
-    const { error } = await getSupabase().from('students').insert({
+    const { error } = await ctx.getSupabase().from('students').insert({
       full_name: fullName,
+      grade_level: gradeLevel,
       student_phone: studentPhone,
       guardian_phone: guardianPhone,
       pin_code: '0000'
@@ -50,10 +250,11 @@ export function wireStudentEvents(state, { getSupabase, refreshAll }) {
       return;
     }
 
-    await refreshAll();
+    await ctx.refreshAll();
     el('stu-msg').style.color = 'var(--success-dark)';
     el('stu-msg').textContent = 'تم حفظ الطالب بنجاح.';
     el('stu-name').value = '';
+    if (el('stu-grade')) el('stu-grade').value = '';
     el('stu-phone').value = '';
     el('stu-guardian').value = '';
   };

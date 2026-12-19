@@ -15,6 +15,7 @@ const state = {
   selectedExamId: null,
   activeAttemptId: null,
   reviewFilterMode: 'flagged_or_written',
+  reviewViewMode: 'card',
   activeQuestionIndex: 0
 };
 
@@ -146,7 +147,7 @@ async function refreshAll() {
   state.students = students ?? [];
   state.exams = exams ?? [];
   if (!state.selectedExamId && state.exams[0]) state.selectedExamId = state.exams[0].id;
-  renderStudents(state);
+  renderStudents(state, ctx);
   renderExams(state, ctx);
   await loadAttemptsForExam(state.selectedExamId);
 }
