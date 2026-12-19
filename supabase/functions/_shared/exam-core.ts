@@ -132,3 +132,25 @@ export function gradeMcqChoice(
   if (!s || !c) return 0;
   return s === c ? Number(maxPoints) || 0 : 0;
 }
+
+export function classifyAnswerOutcome(
+  earnedScore: unknown,
+  maxPoints: unknown
+): 'correct' | 'partial' | 'wrong' {
+  const earned = Number(earnedScore) || 0;
+  const max = Number(maxPoints) || 0;
+  if (max > 0 && earned >= max) return 'correct';
+  if (earned > 0) return 'partial';
+  return 'wrong';
+}
+
+export function isModelAnswerUnlocked(
+  serverNowIso?: string | null,
+  closeAtIso?: string | null
+): boolean {
+  if (!serverNowIso || !closeAtIso) return false;
+  const nowMs = Date.parse(serverNowIso);
+  const closeMs = Date.parse(closeAtIso);
+  if (!Number.isFinite(nowMs) || !Number.isFinite(closeMs)) return false;
+  return nowMs >= closeMs;
+}

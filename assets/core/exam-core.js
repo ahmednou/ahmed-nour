@@ -341,3 +341,26 @@ export function findNextUnconfirmedAttemptId(attempts = [], currentAttemptId) {
   }
   return null;
 }
+
+export function classifyAnswerOutcome(earnedScore, maxPoints) {
+  const earned = Number(earnedScore) || 0;
+  const max = Number(maxPoints) || 0;
+  if (max > 0 && earned >= max) return 'correct';
+  if (earned > 0) return 'partial';
+  return 'wrong';
+}
+
+export function buildQuickScoreOptions(maxPoints) {
+  const max = Number(maxPoints);
+  if (!Number.isFinite(max) || max <= 0) return { full: 0, half: 0, zero: 0 };
+  const half = Math.round((max / 2) * 2) / 2;
+  return { full: max, half, zero: 0 };
+}
+
+export function isModelAnswerUnlocked(serverNowIso, closeAtIso) {
+  if (!serverNowIso || !closeAtIso) return false;
+  const nowMs = Date.parse(serverNowIso);
+  const closeMs = Date.parse(closeAtIso);
+  if (!Number.isFinite(nowMs) || !Number.isFinite(closeMs)) return false;
+  return nowMs >= closeMs;
+}

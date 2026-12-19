@@ -28,7 +28,10 @@ import {
   filterReviewAnswers,
   buildHalfPointSteps,
   computeAttemptTotalScore,
-  findNextUnconfirmedAttemptId
+  findNextUnconfirmedAttemptId,
+  classifyAnswerOutcome,
+  buildQuickScoreOptions,
+  isModelAnswerUnlocked
 } from '../assets/core/exam-core.js';
 import { EGYPT_GRADES, getGradeLabel } from '../assets/core/grades.js';
 
@@ -310,4 +313,25 @@ test('findNextUnconfirmedAttemptId picks next unconfirmed attempt wrapping aroun
   assert.equal(findNextUnconfirmedAttemptId(attempts, 'a2'), 'a4');
   assert.equal(findNextUnconfirmedAttemptId(attempts, 'a4'), 'a2');
   assert.equal(findNextUnconfirmedAttemptId([{ id: 'a1', status: 'confirmed' }], 'a1'), null);
+});
+
+test('classifyAnswerOutcome distinguishes correct, partial, and wrong cleanly', () => {
+  assert.equal(classifyAnswerOutcome(3, 3), 'correct');
+  assert.equal(classifyAnswerOutcome(1.5, 3), 'partial');
+  assert.equal(classifyAnswerOutcome(0, 3), 'wrong');
+  assert.equal(classifyAnswerOutcome(0, 0), 'wrong');
+});
+
+test('buildQuickScoreOptions returns full, clean 0.5-rounded half, and zero', () => {
+  assert.deepEqual(buildQuickScoreOptions(3), { full: 3, half: 1.5, zero: 0 });
+  assert.deepEqual(buildQuickScoreOptions(2), { full: 2, half: 1, zero: 0 });
+  assert.deepEqual(buildQuickScoreOptions(1), { full: 1, half: 0.5, zero: 0 });
+  assert.deepEqual(buildQuickScoreOptions(0), { full: 0, half: 0, zero: 0 });
+});
+
+test('isModelAnswerUnlocked unlocks strictly when serverNow >= closeAt', () => {
+  assert.equal(isModelAnswerUnlocked('2026-12-20T10:00:00Z', '2026-12-20T12:00:00Z'), false);
+  assert.equal(isModelAnswerUnlocked('2026-12-20T12:00:00Z', '2026-12-20T12:00:00Z'), true);
+  assert.equal(isModelAnswerUnlocked('2026-12-20T12:05:00Z', '2026-12-20T12:00:00Z'), true);
+  assert.equal(isModelAnswerUnlocked('2026-12-20T12:05:00Z', null), false);
 });
