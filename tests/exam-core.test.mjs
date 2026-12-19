@@ -12,6 +12,9 @@ import {
   parseGeminiJson,
   validateStudentPin,
   tokenizeKeepMathChunks,
+  parseVectorRuns,
+  stripVectorMarkup,
+  splitCanvasParagraphs,
   shouldCountTabExit,
   shouldCountLeaveEvent,
   mergeAnswerWithDraft,
@@ -20,6 +23,8 @@ import {
   sanitizeMathInput,
   normalizeMathInput,
   parseFractionChoice,
+  isArabicMathChoice,
+  splitInlineFractions,
   isValidAttemptPhotoPath,
   isolateCanvasMathText,
   isInAppBrowser,
@@ -158,6 +163,17 @@ test('tokenizeKeepMathChunks keeps math equations unbroken and attaches commas t
 
   const tokens3 = tokenizeKeepMathChunks('ب د ∩ جـ هـ = {أ} ، أ د = س');
   assert.ok(tokens3.includes('ب د ∩ جـ هـ = {أ} ،'));
+
+  const tupleTokens = tokenizeKeepMathChunks('على المستوى [v:ر] · ( ١ ، ٢ ، −١ ) = ٢ يساوي');
+  assert.ok(tupleTokens.includes('[v:ر] · ( ١ ، ٢ ، −١ ) = ٢'));
+  assert.deepEqual(stripVectorMarkup('[v:ن] = ( ٢ ، −٣ ، ٤ )'), 'ن = ( ٢ ، −٣ ، ٤ )');
+  assert.deepEqual(parseVectorRuns('المتجه [v:أ ب] يوازي [v:ن]'), [
+    { type: 'text', val: 'المتجه ' },
+    { type: 'vec', val: 'أ ب' },
+    { type: 'text', val: ' يوازي ' },
+    { type: 'vec', val: 'ن' }
+  ]);
+  assert.deepEqual(splitCanvasParagraphs('أول\r\nثاني\nثالث'), ['أول', 'ثاني', 'ثالث']);
 });
 
 test('shouldCountTabExit ignores brief blips under threshold and flags >= 1.5s', () => {
@@ -212,6 +228,21 @@ test('parseFractionChoice detects slash fractions cleanly and ignores non-fracti
   assert.deepEqual(parseFractionChoice('٥π / ١٢'), { num: '٥π', den: '١٢' });
   assert.equal(parseFractionChoice(']-∞ , 3['), null);
   assert.equal(parseFractionChoice('٤٥°'), null);
+});
+
+test('isArabicMathChoice and splitInlineFractions keep Arabic math choices RTL with stacked inline fractions', () => {
+  assert.equal(isArabicMathChoice('(−٣/٥ ، ٠ ، ٤/٥)'), true);
+  assert.equal(isArabicMathChoice('−١٩س + ٦ص + ٤ع'), true);
+  assert.equal(isArabicMathChoice('٧ أو −٢١/٥'), true);
+  assert.equal(isArabicMathChoice(']-∞ , 3['), false);
+  assert.equal(isArabicMathChoice('−√٣٠/٦'), false);
+  assert.deepEqual(splitInlineFractions('(−٣/٥ ، ٠ ، −٤/٥)'), [
+    { type: 'text', val: '(−' },
+    { type: 'frac', num: '٣', den: '٥' },
+    { type: 'text', val: ' ، ٠ ، −' },
+    { type: 'frac', num: '٤', den: '٥' },
+    { type: 'text', val: ')' }
+  ]);
 });
 
 test('EGYPT_GRADES covers all 9 grades from 4p (٤ب) to 3s (٣ث)', () => {

@@ -127,18 +127,49 @@ export function validateStudentPin(pin, confirmPin) {
   return { ok: true, pin: normalized, error: '' };
 }
 
-const MATH_TOKEN_RE = /[=+\-−×÷\/:(){}[\]△∠⊥~∈∩√πθ²³0-9٠-٩]/;
+const MATH_TOKEN_RE = /[=+\-−×÷\/·:(){}[\]△∠⊥~∈∩√πθ²³0-9٠-٩]/;
 const GEOM_VAR_RE = /^[أ-ي]ـ?$/;
 const UNIT_RE = /^سم[²³]?$/;
+const VEC_TAG_RE = /^\[v:[^\]]+\]$/;
+const TOKEN_SPLIT_RE = /\[v:[^\]]+\]|\S+/g;
+
+export function stripVectorMarkup(text) {
+  return String(text ?? '').replace(/\[v:([^\]]+)\]/g, '$1');
+}
+
+export function parseVectorRuns(line) {
+  const s = String(line ?? '');
+  const runs = [];
+  let last = 0;
+  for (const m of s.matchAll(/\[v:([^\]]+)\]/g)) {
+    if (m.index > last) runs.push({ type: 'text', val: s.slice(last, m.index) });
+    runs.push({ type: 'vec', val: m[1] });
+    last = m.index + m[0].length;
+  }
+  if (last < s.length) runs.push({ type: 'text', val: s.slice(last) });
+  return runs;
+}
+
+export function splitCanvasParagraphs(text) {
+  return String(text ?? '').replace(/\r\n?/g, '\n').split('\n');
+}
 
 function isMathAtom(word) {
-  return MATH_TOKEN_RE.test(word) || GEOM_VAR_RE.test(word) || UNIT_RE.test(word);
+  return VEC_TAG_RE.test(word) || MATH_TOKEN_RE.test(word) || GEOM_VAR_RE.test(word) || UNIT_RE.test(word);
+}
+
+function countOpenDelta(word) {
+  if (VEC_TAG_RE.test(word)) return 0;
+  const opens = (word.match(/[(\[{]/g) || []).length;
+  const closes = (word.match(/[)\]}]/g) || []).length;
+  return opens - closes;
 }
 
 export function tokenizeKeepMathChunks(text) {
-  const words = String(text ?? '').trim().split(/\s+/).filter(Boolean);
+  const words = String(text ?? '').trim().match(TOKEN_SPLIT_RE) || [];
   const chunks = [];
   let buf = [];
+  let parenDepth = 0;
 
   const flush = () => {
     if (buf.length) {
@@ -148,7 +179,16 @@ export function tokenizeKeepMathChunks(text) {
   };
 
   for (const w of words) {
-    if (w === '،' || w === '؛' || w === '.' || w === ':') {
+    const insideParens = parenDepth > 0;
+    const isPunct = w === '،' || w === '؛' || w === '.' || w === ':';
+
+    if (insideParens) {
+      buf.push(w);
+      parenDepth = Math.max(0, parenDepth + countOpenDelta(w));
+      continue;
+    }
+
+    if (isPunct) {
       if (buf.length) {
         buf.push(w);
         flush();
@@ -160,12 +200,14 @@ export function tokenizeKeepMathChunks(text) {
       continue;
     }
 
+    const delta = countOpenDelta(w);
     const endsBreak = /[،؛.:]$/.test(w);
     const core = endsBreak ? w.slice(0, -1) : w;
 
-    if (core && isMathAtom(core)) {
+    if ((core && isMathAtom(core)) || delta > 0) {
       buf.push(w);
-      if (endsBreak) flush();
+      parenDepth = Math.max(0, parenDepth + delta);
+      if (endsBreak && parenDepth === 0) flush();
     } else {
       flush();
       chunks.push(w);
@@ -244,6 +286,25 @@ export function parseFractionChoice(text) {
   const m = s.match(/^([^\/\s]+(?:\s+[^\/\s]+)?)\s*\/\s*([^\/\s]+(?:\s+[^\/\s]+)?)$/);
   if (!m) return null;
   return { num: m[1].trim(), den: m[2].trim() };
+}
+
+export function isArabicMathChoice(text) {
+  return /[\u0621-\u064A،]/.test(String(text ?? ''));
+}
+
+const INLINE_FRAC_RE = /([0-9٠-٩√π]+)\s*\/\s*([0-9٠-٩√π]+)/g;
+
+export function splitInlineFractions(text) {
+  const s = String(text ?? '');
+  const parts = [];
+  let last = 0;
+  for (const m of s.matchAll(INLINE_FRAC_RE)) {
+    if (m.index > last) parts.push({ type: 'text', val: s.slice(last, m.index) });
+    parts.push({ type: 'frac', num: m[1], den: m[2] });
+    last = m.index + m[0].length;
+  }
+  if (last < s.length) parts.push({ type: 'text', val: s.slice(last) });
+  return parts;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
