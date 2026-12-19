@@ -3,6 +3,7 @@ import { renderStudents, wireStudentEvents } from './students.js';
 import { renderExams, wireExamEvents } from './exams.js';
 import { renderReviewWorkspace } from './review.js';
 import { renderTimingsForAttempt } from './timings.js';
+import { loadApiKeysPanel, wireApiKeyEvents } from './keys.js';
 
 let supabase = null;
 let authInitialized = false;
@@ -14,9 +15,12 @@ const state = {
   attempts: [],
   selectedExamId: null,
   activeAttemptId: null,
-  reviewFilterMode: 'flagged_or_written',
+  reviewTypeFilter: 'all',
+  reviewFilterMode: 'flagged',
   reviewViewMode: 'card',
-  activeQuestionIndex: 0
+  reviewExpandedIds: new Set(),
+  activeQuestionIndex: 0,
+  apiKeysData: null
 };
 
 const el = (id) => document.getElementById(id);
@@ -149,12 +153,13 @@ async function refreshAll() {
   if (!state.selectedExamId && state.exams[0]) state.selectedExamId = state.exams[0].id;
   renderStudents(state, ctx);
   renderExams(state, ctx);
-  await loadAttemptsForExam(state.selectedExamId);
+  await Promise.all([loadAttemptsForExam(state.selectedExamId), loadApiKeysPanel(state, ctx)]);
 }
 
 async function init() {
   wireStudentEvents(state, ctx);
   wireExamEvents(ctx);
+  wireApiKeyEvents(state, ctx);
   window.addEventListener('hashchange', () => {
     const m = window.location.hash.match(/^#attempt=([0-9a-f-]+)$/i);
     const nextId = m ? m[1] : null;
@@ -169,9 +174,10 @@ async function init() {
     btn.onclick = () => {
       document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
-      ['students', 'exams', 'review', 'timings'].forEach((name) => {
+      ['students', 'exams', 'review', 'timings', 'keys'].forEach((name) => {
         el(`tab-${name}`).classList.toggle('hidden', btn.dataset.tab !== name);
       });
+      if (btn.dataset.tab === 'keys') loadApiKeysPanel(state, ctx);
     };
   });
 

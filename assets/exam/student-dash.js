@@ -1,5 +1,10 @@
 import { EXAM_CONFIG } from '../core/config.js';
-import { escapeHtml, normalizeEgyptPhone, validateStudentPin } from '../core/exam-core.js';
+import {
+  escapeHtml,
+  normalizeEgyptPhone,
+  validateStudentPin,
+  filterQuestionsUnified
+} from '../core/exam-core.js';
 import { renderMathInlineHtml, renderModelAnswerBlocksHtml } from '../core/math-html.js';
 import { EGYPT_GRADES, getGradeLabel } from '../core/grades.js';
 
@@ -9,7 +14,10 @@ const state = {
   phone: '',
   pin: '',
   data: null,
-  selectedAttemptId: null
+  selectedAttemptId: null,
+  detailTypeFilter: 'all',
+  detailStatusFilter: 'all',
+  detailExpandedIds: new Set()
 };
 
 async function callDashboard(payload) {
@@ -214,6 +222,11 @@ function renderAttemptDetail(attempt) {
   const partialCount = items.filter((i) => i.outcome === 'partial').length;
   const wrongCount = items.filter((i) => i.outcome === 'wrong').length;
 
+  const filteredItems = filterQuestionsUnified(items, {
+    typeFilter: state.detailTypeFilter,
+    statusFilter: state.detailStatusFilter
+  });
+
   detailEl.innerHTML = `
     <div class="exam-card">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
@@ -238,46 +251,118 @@ function renderAttemptDetail(attempt) {
           : ''
       }
     </div>
-    <div id="dash-detail-items" class="exam-card"></div>
+    <div id="dash-detail-items" class="exam-card">
+      <div class="filter-panel">
+        <div class="filter-row">
+          <span class="filter-label">نوع السؤال:</span>
+          <button type="button" class="filter-pill${state.detailTypeFilter === 'all' ? ' active' : ''}" data-dtype="all">الكل</button>
+          <button type="button" class="filter-pill${state.detailTypeFilter === 'mcq' ? ' active' : ''}" data-dtype="mcq">اختيار من متعدد</button>
+          <button type="button" class="filter-pill${state.detailTypeFilter === 'written' ? ' active' : ''}" data-dtype="written">مقالي / خطوات</button>
+        </div>
+        <div class="filter-row">
+          <span class="filter-label">النتيجة:</span>
+          <button type="button" class="filter-pill${state.detailStatusFilter === 'all' ? ' active' : ''}" data-dstat="all">الكل</button>
+          <button type="button" class="filter-pill${state.detailStatusFilter === 'correct' ? ' active' : ''}" data-dstat="correct">صحيح ✓</button>
+          <button type="button" class="filter-pill${state.detailStatusFilter === 'partial' ? ' active' : ''}" data-dstat="partial">درجة جزئية</button>
+          <button type="button" class="filter-pill${state.detailStatusFilter === 'wrong' ? ' active' : ''}" data-dstat="wrong">خطأ ✕</button>
+          <button type="button" class="filter-pill${state.detailStatusFilter === 'unanswered' ? ' active' : ''}" data-dstat="unanswered">لم يُحل</button>
+        </div>
+        <div class="filter-row" style="justify-content:space-between;">
+          <span style="font-size:0.82rem;font-weight:800;color:var(--slate-600);">المعروض: ${filteredItems.length} من ${items.length}</span>
+          <div style="display:flex;gap:6px;">
+            <button id="btn-dash-expand-all" type="button" class="btn-secondary" style="padding:4px 10px;font-size:0.8rem;">توسيع الكل</button>
+            <button id="btn-dash-collapse-all" type="button" class="btn-secondary" style="padding:4px 10px;font-size:0.8rem;">طي الكل</button>
+          </div>
+        </div>
+      </div>
+      <div id="dash-items-list"></div>
+    </div>
   `;
 
   el('btn-back-dash').onclick = () => {
     state.selectedAttemptId = null;
+    state.detailTypeFilter = 'all';
+    state.detailStatusFilter = 'all';
+    state.detailExpandedIds.clear();
     renderDashboard();
   };
 
-  const itemsWrap = el('dash-detail-items');
-  for (const item of items) {
+  detailEl.querySelectorAll('[data-dtype]').forEach((b) => {
+    b.onclick = () => {
+      state.detailTypeFilter = b.dataset.dtype;
+      renderAttemptDetail(attempt);
+    };
+  });
+  detailEl.querySelectorAll('[data-dstat]').forEach((b) => {
+    b.onclick = () => {
+      state.detailStatusFilter = b.dataset.dstat;
+      renderAttemptDetail(attempt);
+    };
+  });
+  el('btn-dash-expand-all').onclick = () => {
+    filteredItems.forEach((it) => state.detailExpandedIds.add(it.order_index));
+    renderAttemptDetail(attempt);
+  };
+  el('btn-dash-collapse-all').onclick = () => {
+    state.detailExpandedIds.clear();
+    renderAttemptDetail(attempt);
+  };
+
+  const itemsWrap = el('dash-items-list');
+  if (filteredItems.length === 0) {
+    itemsWrap.innerHTML = '<p style="color:var(--slate-600);font-size:0.9rem;padding:8px 0;">لا توجد أسئلة مطابقة لهذا الفلتر.</p>';
+    return;
+  }
+
+  for (const item of filteredItems) {
     const cls = item.outcome === 'correct' ? 'is-correct' : item.outcome === 'partial' ? 'is-partial' : 'is-wrong';
     const badgeCls = item.outcome === 'correct' ? 'badge-ok' : item.outcome === 'partial' ? 'badge-warn' : 'badge-danger';
     const badgeLabel = item.outcome === 'correct' ? 'إجابة صحيحة ✓' : item.outcome === 'partial' ? 'درجة جزئية' : 'إجابة خاطئة ✕';
+    const isExpanded = state.detailExpandedIds.has(item.order_index);
 
     const box = document.createElement('div');
     box.className = `q-breakdown ${cls}`;
     box.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">
-        <span class="badge ${badgeCls}">سؤال ${escapeHtml(item.order_index)} — ${badgeLabel}</span>
-        <strong class="math-ltr">${escapeHtml(item.earned_score)} / ${escapeHtml(item.max_points)}</strong>
-      </div>
-      <div style="font-weight:800;font-size:1.05rem;line-height:1.7;margin-top:8px;">${renderMultilineHtml(item.prompt_text)}</div>
-      ${item.diagram_url ? `<img src="${escapeHtml(item.diagram_url)}" class="tinder-photo" style="margin-top:8px;" alt="رسمة السؤال" />` : ''}
-      <div class="tinder-compare-grid" style="margin-top:10px;margin-bottom:0;">
-        <div class="tinder-answer-box">
-          <div style="font-size:0.82rem;color:var(--slate-600);font-weight:800;margin-bottom:4px;">إجابتك:</div>
-          <div style="font-weight:900;font-size:1rem;">${formatAnswerText(item)}</div>
-          ${item.photo_preview_url ? `<img src="${escapeHtml(item.photo_preview_url)}" class="tinder-photo student-dash-photo" alt="صورة حلك" title="اضغط للتكبير" />` : ''}
-          ${item.teacher_note ? `<div style="margin-top:6px;font-size:0.84rem;color:#3730a3;font-weight:800;">ملاحظة المعلم: ${renderMultilineHtml(item.teacher_note)}</div>` : ''}
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+          <span class="badge ${badgeCls}">سؤال ${escapeHtml(item.order_index)} — ${badgeLabel}</span>
+          <span class="badge badge-info">${item.question_type === 'mcq' ? 'اختيار من متعدد' : 'مقالي / خطوات'}</span>
+          <strong class="math-ltr">${escapeHtml(item.earned_score)} / ${escapeHtml(item.max_points)}</strong>
         </div>
-        ${
-          attempt.model_answers_unlocked
-            ? `<div>
-                 <div style="font-size:0.82rem;color:#065f46;font-weight:900;margin-bottom:6px;">نموذج الإجابة والخطوات:</div>
-                 ${formatModelAnswerHtml(item)}
-               </div>`
-            : `<div class="box-locked">🔒 نموذج الإجابة يظهر بعد انتهاء موعد الامتحان (حتى لا تتسرب الإجابات قبل الإغلاق).</div>`
-        }
+        <button type="button" class="btn-secondary q-expand-btn" style="padding:5px 12px;font-size:0.82rem;">
+          ${isExpanded ? 'إخفاء التفاصيل ▴' : 'عرض إجابتي والنموذج ▾'}
+        </button>
+      </div>
+      <div style="font-weight:800;font-size:1.05rem;line-height:1.85;margin-top:8px;">${renderMultilineHtml(item.prompt_text)}</div>
+      <div class="q-detail-body${isExpanded ? '' : ' hidden'}">
+        ${item.diagram_url ? `<img src="${escapeHtml(item.diagram_url)}" class="tinder-photo" style="margin-top:8px;" alt="رسمة السؤال" />` : ''}
+        <div class="tinder-compare-grid" style="margin-top:10px;margin-bottom:0;">
+          <div class="tinder-answer-box">
+            <div style="font-size:0.82rem;color:var(--slate-600);font-weight:800;margin-bottom:4px;">إجابتك:</div>
+            <div style="font-weight:900;font-size:1rem;">${formatAnswerText(item)}</div>
+            ${item.photo_preview_url ? `<img src="${escapeHtml(item.photo_preview_url)}" class="tinder-photo student-dash-photo" alt="صورة حلك" title="اضغط للتكبير" />` : ''}
+            ${item.teacher_note ? `<div style="margin-top:6px;font-size:0.84rem;color:#3730a3;font-weight:800;">ملاحظة المعلم: ${renderMultilineHtml(item.teacher_note)}</div>` : ''}
+          </div>
+          ${
+            attempt.model_answers_unlocked
+              ? `<div>
+                   <div style="font-size:0.82rem;color:#065f46;font-weight:900;margin-bottom:6px;">نموذج الإجابة والخطوات:</div>
+                   ${formatModelAnswerHtml(item)}
+                 </div>`
+              : `<div class="box-locked">🔒 نموذج الإجابة يظهر بعد انتهاء موعد الامتحان (حتى لا تتسرب الإجابات قبل الإغلاق).</div>`
+          }
+        </div>
       </div>
     `;
+    const expBtn = box.querySelector('.q-expand-btn');
+    const bodyEl = box.querySelector('.q-detail-body');
+    expBtn.onclick = () => {
+      const next = bodyEl.classList.contains('hidden');
+      bodyEl.classList.toggle('hidden', !next);
+      expBtn.textContent = next ? 'إخفاء التفاصيل ▴' : 'عرض إجابتي والنموذج ▾';
+      if (next) state.detailExpandedIds.add(item.order_index);
+      else state.detailExpandedIds.delete(item.order_index);
+    };
     const photo = box.querySelector('.student-dash-photo');
     if (photo) photo.onclick = () => openPhotoLightbox(item.photo_preview_url);
     itemsWrap.appendChild(box);

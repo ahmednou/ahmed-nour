@@ -1,10 +1,16 @@
-function compressCroppedCanvas(sourceCanvas, crop, maxEdge = 1200, quality = 0.72) {
-  const scale = Math.min(1, maxEdge / Math.max(crop.w, crop.h));
+import { computeOutputImageSize, rotateCropRect90CW } from '../core/exam-core.js';
+
+function compressCroppedCanvas(sourceCanvas, crop, maxEdge = 2200, quality = 0.9) {
+  const { width, height } = computeOutputImageSize(crop.w, crop.h, maxEdge);
   const out = document.createElement('canvas');
-  out.width = Math.max(1, Math.round(crop.w * scale));
-  out.height = Math.max(1, Math.round(crop.h * scale));
+  out.width = width;
+  out.height = height;
   const ctx = out.getContext('2d');
-  ctx.drawImage(sourceCanvas, crop.x, crop.y, crop.w, crop.h, 0, 0, out.width, out.height);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, width, height);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(sourceCanvas, crop.x, crop.y, crop.w, crop.h, 0, 0, width, height);
 
   return new Promise((resolve) => {
     out.toBlob(
@@ -47,6 +53,7 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
     </div>
     <div class="cam-actions hidden" id="cam-crop-bar">
       <button type="button" id="cam-retake" class="btn-secondary" style="flex:1;">إعادة الاختيار</button>
+      <button type="button" id="cam-rotate" class="btn-secondary" style="flex:1;">↻ تدوير ٩٠°</button>
       <button type="button" id="cam-confirm" class="btn-primary" style="flex:2;">اعتماد القص والحفظ ✓</button>
     </div>
   `;
@@ -87,12 +94,14 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
 
   const drawCropOverlay = () => {
     const ctx = cropCanvas.getContext('2d');
+    const unit = Math.max(1, Math.round(Math.max(cropCanvas.width, cropCanvas.height) / 360));
+    const halfHandle = Math.max(10, unit * 7);
     ctx.drawImage(sourceCanvas, 0, 0);
     ctx.fillStyle = 'rgba(0,0,0,0.45)';
     ctx.fillRect(0, 0, cropCanvas.width, cropCanvas.height);
     ctx.drawImage(sourceCanvas, crop.x, crop.y, crop.w, crop.h, crop.x, crop.y, crop.w, crop.h);
     ctx.strokeStyle = '#10b981';
-    ctx.lineWidth = 3;
+    ctx.lineWidth = Math.max(3, unit * 2);
     ctx.strokeRect(crop.x, crop.y, crop.w, crop.h);
     ctx.fillStyle = '#10b981';
     for (const [hx, hy] of [
@@ -101,7 +110,7 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
       [crop.x, crop.y + crop.h],
       [crop.x + crop.w, crop.y + crop.h]
     ]) {
-      ctx.fillRect(hx - 10, hy - 10, 20, 20);
+      ctx.fillRect(hx - halfHandle, hy - halfHandle, halfHandle * 2, halfHandle * 2);
     }
   };
 
@@ -160,7 +169,7 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
     const dx = p.x - dragStart.p.x;
     const dy = p.y - dragStart.p.y;
     const o = dragStart.orig;
-    const minS = 60;
+    const minS = Math.max(60, Math.round(Math.min(cropCanvas.width, cropCanvas.height) * 0.08));
 
     if (dragMode === 'move') {
       crop.x = Math.max(0, Math.min(cropCanvas.width - o.w, o.x + dx));
@@ -197,11 +206,55 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
   window.addEventListener('pointermove', moveDrag);
   window.addEventListener('pointerup', endDrag);
 
-  modal.querySelector('#cam-snap').onclick = () => {
+  modal.querySelector('#cam-snap').onclick = async () => {
     if (!video.videoWidth || !video.videoHeight) return;
-    enterCropMode(video.videoWidth, video.videoHeight, (ctx) => {
-      ctx.drawImage(video, 0, 0);
-    });
+    snapBtn.disabled = true;
+    try {
+      const track = stream?.getVideoTracks?.()?.[0];
+      if (track && typeof ImageCapture !== 'undefined') {
+        try {
+          const photoBlob = await new ImageCapture(track).takePhoto();
+          const objUrl = URL.createObjectURL(photoBlob);
+          const photoImg = await new Promise((resolve, reject) => {
+            const img = new Image();
+            img.onload = () => { URL.revokeObjectURL(objUrl); resolve(img); };
+            img.onerror = (err) => { URL.revokeObjectURL(objUrl); reject(err); };
+            img.src = objUrl;
+          });
+          const w = photoImg.naturalWidth || photoImg.width;
+          const h = photoImg.naturalHeight || photoImg.height;
+          if (w > 0 && h > 0) {
+            enterCropMode(w, h, (ctx) => ctx.drawImage(photoImg, 0, 0, w, h));
+            return;
+          }
+        } catch {
+          // Fall back to high-res video frame if takePhoto is unsupported on this device
+        }
+      }
+      enterCropMode(video.videoWidth, video.videoHeight, (ctx) => {
+        ctx.drawImage(video, 0, 0);
+      });
+    } finally {
+      snapBtn.disabled = false;
+    }
+  };
+
+  modal.querySelector('#cam-rotate').onclick = () => {
+    if (!sourceCanvas) return;
+    const oldW = sourceCanvas.width;
+    const oldH = sourceCanvas.height;
+    const rot = document.createElement('canvas');
+    rot.width = oldH;
+    rot.height = oldW;
+    const rctx = rot.getContext('2d');
+    rctx.translate(rot.width / 2, rot.height / 2);
+    rctx.rotate(Math.PI / 2);
+    rctx.drawImage(sourceCanvas, -oldW / 2, -oldH / 2);
+    crop = rotateCropRect90CW(crop, oldW, oldH);
+    sourceCanvas = rot;
+    cropCanvas.width = sourceCanvas.width;
+    cropCanvas.height = sourceCanvas.height;
+    drawCropOverlay();
   };
 
   modal.querySelector('#cam-retake').onclick = () => {
@@ -247,7 +300,9 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
     const img = new Image();
     img.onload = () => {
       URL.revokeObjectURL(objUrl);
-      enterCropMode(img.width, img.height, (ctx) => ctx.drawImage(img, 0, 0));
+      const w = img.naturalWidth || img.width;
+      const h = img.naturalHeight || img.height;
+      enterCropMode(w, h, (ctx) => ctx.drawImage(img, 0, 0, w, h));
     };
     img.onerror = () => {
       URL.revokeObjectURL(objUrl);
@@ -266,7 +321,14 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
 
   if (navigator.mediaDevices?.getUserMedia) {
     navigator.mediaDevices
-      .getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false })
+      .getUserMedia({
+        video: {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 2560 },
+          height: { ideal: 1920 }
+        },
+        audio: false
+      })
       .then((s) => {
         stream = s;
         video.srcObject = s;

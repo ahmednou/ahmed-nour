@@ -1011,4 +1011,118 @@
   line-height: 1.75;
 }
 
+/* Multi-Teacher API Keys Panel */
+.keys-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.key-card {
+  border: 2px solid var(--slate-200);
+  border-radius: 14px;
+  padding: 14px 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  background: #fff;
+}
+
+.key-card.active-key {
+  border-color: #10b981;
+  background: #f0fdf4;
+}
+
+.key-card.exhausted-key {
+  border-color: #fca5a5;
+  background: #fef2f2;
+}
+
+.usage-wrap {
+  min-width: 190px;
+}
+
+.usage-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.84rem;
+  font-weight: 900;
+  margin-bottom: 5px;
+}
+
+.usage-track {
+  height: 10px;
+  background: var(--slate-200);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.usage-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #10b981;
+  transition: width 0.2s ease;
+}
+
+.usage-fill.warn { background: #f59e0b; }
+.usage-fill.full { background: #ef4444; }
+
+/* Question Filter Bar & Expandable Cards */
+.filter-panel {
+  background: #f8fafc;
+  border: 1.5px solid var(--slate-200);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.filter-label {
+  font-size: 0.84rem;
+  font-weight: 900;
+  color: var(--slate-700);
+  margin-left: 6px;
+}
+
+.filter-pill {
+  border: 1.5px solid var(--slate-300);
+  background: #fff;
+  color: var(--slate-700);
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.filter-pill.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
+.exam-stepper-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 12px 0;
+}
+
+.q-step-btn.dimmed {
+  opacity: 0.25;
+}
+
 .hidden { display: none !important; }

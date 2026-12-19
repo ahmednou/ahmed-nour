@@ -98,6 +98,13 @@
 
     <!-- Screen 2: Active Exam -->
     <section id="screen-exam" class="hidden">
+      <div id="q-stepper-filters" class="exam-stepper-filters">
+        <button type="button" class="filter-pill active" data-sfilter="all">الكل</button>
+        <button type="button" class="filter-pill" data-sfilter="unsolved">لم يُحل بعد</button>
+        <button type="button" class="filter-pill" data-sfilter="solved">تم حله</button>
+        <button type="button" class="filter-pill" data-sfilter="mcq">اختيار من متعدد</button>
+        <button type="button" class="filter-pill" data-sfilter="written">مقالي</button>
+      </div>
       <div id="q-stepper" class="q-stepper"></div>
 
       <div class="exam-card">

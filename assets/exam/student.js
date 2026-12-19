@@ -13,7 +13,8 @@ import {
   isArabicMathChoice,
   splitInlineFractions,
   isInAppBrowser,
-  buildChromeIntentUrl
+  buildChromeIntentUrl,
+  filterQuestionsUnified
 } from '../core/exam-core.js';
 import { renderQuestionCanvas } from './canvas.js';
 import { openCameraCropModal } from './camera.js';
@@ -54,7 +55,8 @@ const state = {
   lastCardWidth: 0,
   activeTemplateInput: null,
   inAppBrowser: false,
-  inAppAcknowledged: false
+  inAppAcknowledged: false,
+  stepperFilter: 'all'
 };
 
 const el = (id) => document.getElementById(id);
@@ -170,6 +172,10 @@ function updateQuestionStatusHint() {
 function renderStepper() {
   const stepper = el('q-stepper');
   stepper.innerHTML = '';
+  const f = state.stepperFilter || 'all';
+  const typeFilter = f === 'mcq' ? 'mcq' : f === 'written' ? 'written' : 'all';
+  const statusFilter = f === 'solved' ? 'solved' : f === 'unsolved' ? 'unsolved' : 'all';
+
   state.questions.forEach((item, idx) => {
     const b = document.createElement('button');
     b.type = 'button';
@@ -179,6 +185,11 @@ function renderStepper() {
     if (idx === state.currentIndex) b.classList.add('active');
     else if (!missingReason) b.classList.add('done');
     else if (hasQuestionStarted(ans)) b.classList.add('partial');
+    const matched = filterQuestionsUnified(
+      [{ ...item, ...ans, question_type: item.question_type }],
+      { typeFilter, statusFilter }
+    ).length > 0;
+    if (!matched) b.classList.add('dimmed');
     b.textContent = String(idx + 1);
     b.title = missingReason || 'مكتمل';
     b.setAttribute(
@@ -189,6 +200,16 @@ function renderStepper() {
     stepper.appendChild(b);
   });
 }
+
+document.querySelectorAll('[data-sfilter]').forEach((btn) => {
+  btn.onclick = () => {
+    state.stepperFilter = btn.dataset.sfilter || 'all';
+    document.querySelectorAll('[data-sfilter]').forEach((b) => {
+      b.classList.toggle('active', b === btn);
+    });
+    renderStepper();
+  };
+});
 
 function createMathFracEl(numText, denText) {
   const wrap = document.createElement('span');

@@ -1,6 +1,7 @@
 import {
   escapeHtml,
-  filterReviewAnswers,
+  filterQuestionsUnified,
+  classifyAnswerOutcome,
   buildHalfPointSteps,
   buildQuickScoreOptions,
   computeAttemptTotalScore,
@@ -225,6 +226,7 @@ function renderFinalConfirmCard(wrap, state, attempt, deckLength, ctx) {
   const showAllBtn = card.querySelector('.show-all-btn');
   if (showAllBtn) {
     showAllBtn.onclick = () => {
+      state.reviewTypeFilter = 'all';
       state.reviewFilterMode = 'all';
       state.activeQuestionIndex = 0;
       renderReviewWorkspace(state, ctx);
@@ -324,39 +326,59 @@ function attachScoreControls(scoreHost, supabase, ans, onScored) {
   }
 }
 
-async function buildQuestionCardElement(supabase, ans, { showNav, isFirst, onPrev, onNext, onScored }) {
+async function buildQuestionCardElement(
+  supabase,
+  ans,
+  { showNav, isFirst, collapsible = false, expanded = true, onToggleExpand, onPrev, onNext, onScored }
+) {
   const photoUrl = await getPhotoSignedUrl(supabase, ans.photo_path);
+  const activeScore = Number(ans.teacher_score ?? ans.ai_score ?? 0);
+  const outcome = classifyAnswerOutcome(activeScore, ans.max_points);
+  const outcomeLabel = outcome === 'correct' ? 'صحيح ✓' : outcome === 'partial' ? 'درجة جزئية' : 'خطأ ✕';
+  const outcomeCls = outcome === 'correct' ? 'badge-ok' : outcome === 'partial' ? 'badge-warn' : 'badge-danger';
+
   const card = document.createElement('div');
   card.className = 'tinder-card';
   card.innerHTML = `
-    <div class="tinder-card-head">
-      <span class="badge">سؤال ${escapeHtml(ans.order_index)}</span>
-      <span class="badge ${ans.ai_uncertain ? 'badge-warn' : 'badge-ok'}">
-        ${ans.ai_uncertain ? 'غير مؤكد AI' : 'واضح'}
-      </span>
-      <span style="font-weight:900;font-size:0.95rem;color:var(--slate-700);">من ${escapeHtml(ans.max_points)} درجة</span>
+    <div class="tinder-card-head" style="justify-content:space-between;">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+        <span class="badge">سؤال ${escapeHtml(ans.order_index)}</span>
+        <span class="badge badge-info">${ans.question_type === 'mcq' ? 'اختيار من متعدد' : 'مقالي / خطوات'}</span>
+        <span class="badge ${ans.ai_uncertain ? 'badge-warn' : 'badge-ok'}">
+          ${ans.ai_uncertain ? 'غير مؤكد AI' : 'واضح'}
+        </span>
+        <span class="badge ${outcomeCls} math-ltr">${escapeHtml(activeScore)} / ${escapeHtml(ans.max_points)} (${outcomeLabel})</span>
+      </div>
+      ${collapsible ? `
+        <button type="button" class="btn-secondary q-expand-btn" style="padding:5px 12px;font-size:0.82rem;">
+          ${expanded ? 'إخفاء التفاصيل ▴' : 'عرض الإجابة والنموذج ▾'}
+        </button>
+      ` : ''}
     </div>
 
     <div class="tinder-prompt">${renderBiDiPromptHtml(ans.prompt)}</div>
-    ${ans.diagram_url ? `<img src="${escapeHtml(ans.diagram_url)}" class="tinder-photo" style="margin-bottom:14px;" alt="رسمة السؤال" />` : ''}
 
-    <div class="tinder-compare-grid">
-      <div class="tinder-answer-box">
-        <div style="font-size:0.86rem;color:var(--slate-600);font-weight:800;margin-bottom:4px;">إجابة الطالب:</div>
-        <div style="font-size:1.1rem;font-weight:800;">${formatStudentAnswerText(ans)}</div>
-        ${photoUrl ? `<img src="${escapeHtml(photoUrl)}" class="tinder-photo student-ans-photo" alt="صورة حل الطالب" title="اضغط للتكبير" />` : ''}
+    <div class="q-collapsible-body${collapsible && !expanded ? ' hidden' : ''}">
+      ${ans.diagram_url ? `<img src="${escapeHtml(ans.diagram_url)}" class="tinder-photo" style="margin-bottom:14px;" alt="رسمة السؤال" />` : ''}
+
+      <div class="tinder-compare-grid">
+        <div class="tinder-answer-box">
+          <div style="font-size:0.86rem;color:var(--slate-600);font-weight:800;margin-bottom:4px;">إجابة الطالب:</div>
+          <div style="font-size:1.1rem;font-weight:800;">${formatStudentAnswerText(ans)}</div>
+          ${photoUrl ? `<img src="${escapeHtml(photoUrl)}" class="tinder-photo student-ans-photo" alt="صورة حل الطالب" title="اضغط للتكبير" />` : ''}
+        </div>
+
+        <div class="tinder-model-wrap">
+          <div style="font-size:0.86rem;color:#065f46;font-weight:900;margin-bottom:6px;">نموذج الإجابة والخطوات:</div>
+          ${formatModelAnswerHtml(ans)}
+        </div>
       </div>
 
-      <div class="tinder-model-wrap">
-        <div style="font-size:0.86rem;color:#065f46;font-weight:900;margin-bottom:6px;">نموذج الإجابة والخطوات:</div>
-        ${formatModelAnswerHtml(ans)}
-      </div>
+      ${ans.ai_question_for_teacher ? `<div class="tinder-ai-question">❓ سؤال AI للمعلم: ${renderBiDiPromptHtml(ans.ai_question_for_teacher)}</div>` : ''}
+      <div class="tinder-ai-feedback"><strong>تعليق AI:</strong> ${renderBiDiPromptHtml(ans.ai_feedback_ar || '-')}</div>
+
+      <div class="tinder-score-section"></div>
     </div>
-
-    ${ans.ai_question_for_teacher ? `<div class="tinder-ai-question">❓ سؤال AI للمعلم: ${renderBiDiPromptHtml(ans.ai_question_for_teacher)}</div>` : ''}
-    <div class="tinder-ai-feedback"><strong>تعليق AI:</strong> ${renderBiDiPromptHtml(ans.ai_feedback_ar || '-')}</div>
-
-    <div class="tinder-score-section"></div>
 
     ${showNav ? `
       <div class="tinder-nav-row">
@@ -365,6 +387,17 @@ async function buildQuestionCardElement(supabase, ans, { showNav, isFirst, onPre
       </div>
     ` : ''}
   `;
+
+  if (collapsible) {
+    const expBtn = card.querySelector('.q-expand-btn');
+    const bodyEl = card.querySelector('.q-collapsible-body');
+    expBtn.onclick = () => {
+      const next = bodyEl.classList.contains('hidden');
+      bodyEl.classList.toggle('hidden', !next);
+      expBtn.textContent = next ? 'إخفاء التفاصيل ▴' : 'عرض الإجابة والنموذج ▾';
+      if (onToggleExpand) onToggleExpand(next);
+    };
+  }
 
   const photoImg = card.querySelector('.student-ans-photo');
   if (photoImg) photoImg.onclick = () => openPhotoLightbox(photoUrl);
@@ -398,8 +431,12 @@ async function buildQuestionCardElement(supabase, ans, { showNav, isFirst, onPre
 
 async function renderStudentGradingView(wrap, state, attempt, ctx, seq) {
   const supabase = ctx.getSupabase();
-  const deck = filterReviewAnswers(attempt.answers, state.reviewFilterMode);
+  const typeFilter = state.reviewTypeFilter || 'all';
+  const statusFilter =
+    state.reviewFilterMode === 'flagged_or_written' ? 'flagged' : (state.reviewFilterMode || 'flagged');
+  const deck = filterQuestionsUnified(attempt.answers, { typeFilter, statusFilter });
   const viewMode = state.reviewViewMode === 'list' ? 'list' : 'card';
+  if (!(state.reviewExpandedIds instanceof Set)) state.reviewExpandedIds = new Set();
   if (state.activeQuestionIndex < 0) state.activeQuestionIndex = 0;
   if (state.activeQuestionIndex > deck.length) state.activeQuestionIndex = deck.length;
 
@@ -428,9 +465,6 @@ async function renderStudentGradingView(wrap, state, attempt, ctx, seq) {
       <button type="button" class="btn-primary view-mode-btn" style="padding:8px 12px;">
         ${viewMode === 'list' ? '🃏 التبديل لسؤال بسؤال' : '📋 التبديل لوضع القائمة'}
       </button>
-      <button type="button" class="btn-secondary filter-toggle-btn" style="padding:8px 12px;">
-        ${state.reviewFilterMode === 'all' ? 'الكل (اضغط للمقالي فقط)' : 'المقالي وغير المؤكد (اضغط للكل)'}
-      </button>
       <button type="button" class="btn-warn retake-top-btn" style="padding:8px 12px;">🔄 إعادة الامتحان</button>
     </div>
   `;
@@ -441,19 +475,74 @@ async function renderStudentGradingView(wrap, state, attempt, ctx, seq) {
     state.activeQuestionIndex = 0;
     renderReviewWorkspace(state, ctx);
   };
-  topbar.querySelector('.filter-toggle-btn').onclick = () => {
-    state.reviewFilterMode = state.reviewFilterMode === 'all' ? 'flagged_or_written' : 'all';
-    state.activeQuestionIndex = 0;
-    renderReviewWorkspace(state, ctx);
-  };
   topbar.querySelector('.retake-top-btn').onclick = () => resetAttemptForRetake(state, attempt, ctx);
   wrap.appendChild(topbar);
 
+  const filterPanel = document.createElement('div');
+  filterPanel.className = 'filter-panel';
+  filterPanel.innerHTML = `
+    <div class="filter-row">
+      <span class="filter-label">نوع السؤال:</span>
+      <button type="button" class="filter-pill${typeFilter === 'all' ? ' active' : ''}" data-rtype="all">الكل</button>
+      <button type="button" class="filter-pill${typeFilter === 'mcq' ? ' active' : ''}" data-rtype="mcq">اختيار من متعدد</button>
+      <button type="button" class="filter-pill${typeFilter === 'written' ? ' active' : ''}" data-rtype="written">مقالي / خطوات</button>
+    </div>
+    <div class="filter-row">
+      <span class="filter-label">الحالة والنتيجة:</span>
+      <button type="button" class="filter-pill${statusFilter === 'all' ? ' active' : ''}" data-rstat="all">الكل</button>
+      <button type="button" class="filter-pill${statusFilter === 'flagged' ? ' active' : ''}" data-rstat="flagged">يحتاج مراجعة / مقالي</button>
+      <button type="button" class="filter-pill${statusFilter === 'correct' ? ' active' : ''}" data-rstat="correct">صحيح ✓</button>
+      <button type="button" class="filter-pill${statusFilter === 'partial' ? ' active' : ''}" data-rstat="partial">درجة جزئية</button>
+      <button type="button" class="filter-pill${statusFilter === 'wrong' ? ' active' : ''}" data-rstat="wrong">خطأ ✕</button>
+      <button type="button" class="filter-pill${statusFilter === 'unanswered' ? ' active' : ''}" data-rstat="unanswered">لم يُحل</button>
+    </div>
+    ${viewMode === 'list' && deck.length > 0 ? `
+      <div class="filter-row" style="justify-content:space-between;">
+        <span style="font-size:0.82rem;font-weight:800;color:var(--slate-600);">المعروض: ${deck.length} سؤال</span>
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="btn-secondary expand-all-btn" style="padding:4px 10px;font-size:0.8rem;">توسيع الكل</button>
+          <button type="button" class="btn-secondary collapse-all-btn" style="padding:4px 10px;font-size:0.8rem;">طي الكل</button>
+        </div>
+      </div>
+    ` : ''}
+  `;
+
+  filterPanel.querySelectorAll('[data-rtype]').forEach((b) => {
+    b.onclick = () => {
+      state.reviewTypeFilter = b.dataset.rtype;
+      state.activeQuestionIndex = 0;
+      renderReviewWorkspace(state, ctx);
+    };
+  });
+  filterPanel.querySelectorAll('[data-rstat]').forEach((b) => {
+    b.onclick = () => {
+      state.reviewFilterMode = b.dataset.rstat;
+      state.activeQuestionIndex = 0;
+      renderReviewWorkspace(state, ctx);
+    };
+  });
+  filterPanel.querySelector('.expand-all-btn')?.addEventListener('click', () => {
+    deck.forEach((a) => state.reviewExpandedIds.add(a.id));
+    renderReviewWorkspace(state, ctx);
+  });
+  filterPanel.querySelector('.collapse-all-btn')?.addEventListener('click', () => {
+    state.reviewExpandedIds.clear();
+    renderReviewWorkspace(state, ctx);
+  });
+  wrap.appendChild(filterPanel);
+
   if (viewMode === 'list') {
     for (const ans of deck) {
+      const isExpanded = state.reviewExpandedIds.has(ans.id);
       const card = await buildQuestionCardElement(supabase, ans, {
         showNav: false,
         isFirst: false,
+        collapsible: true,
+        expanded: isExpanded,
+        onToggleExpand: (next) => {
+          if (next) state.reviewExpandedIds.add(ans.id);
+          else state.reviewExpandedIds.delete(ans.id);
+        },
         onPrev: () => {},
         onNext: () => {},
         onScored: () => renderReviewWorkspace(state, ctx)

@@ -39,6 +39,7 @@
         <button type="button" class="tab-btn" data-tab="exams">📝 الامتحانات</button>
         <button type="button" class="tab-btn" data-tab="review">✅ المراجعة والتصحيح</button>
         <button type="button" class="tab-btn" data-tab="timings">⏱️ التوقيت وسجل الخروج</button>
+        <button type="button" class="tab-btn" data-tab="keys">🔑 مفاتيح الذكاء الاصطناعي</button>
       </nav>
 
       <!-- Tab 1: Students Roster -->
@@ -126,6 +127,36 @@
           </thead>
           <tbody id="timing-ev-tbody"></tbody>
         </table>
+      </section>
+
+      <!-- Tab 5: Multi-Teacher AI API Keys -->
+      <section id="tab-keys" class="exam-card hidden">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;background:#eef2ff;border:1.5px solid #c7d2fe;border-radius:12px;padding:12px 14px;margin-bottom:14px;">
+          <div>
+            <div style="font-weight:900;color:#1e1b4b;">
+              الموديل المستخدم: <span id="keys-model-name" class="math-ltr">gemini-4-hydrogen</span>
+              • تاريخ العداد: <span id="keys-usage-day" class="math-ltr">-</span>
+            </div>
+            <div style="font-size:0.84rem;color:#3730a3;margin-top:2px;">
+              عند نفاد حصة المفتاح النشط أو ظهور <span class="math-ltr">429</span> ينتقل التصحيح تلقائياً للمفتاح التالي المتاح.
+            </div>
+          </div>
+          <span id="keys-active-summary" class="badge badge-info">جاري التحميل...</span>
+        </div>
+
+        <h2 style="font-size:1rem;font-weight:900;">إضافة مفتاح <span class="math-ltr">Gemini API</span> جديد</h2>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-top:8px;">
+          <input id="key-label" class="exam-input" placeholder="اسم المعلم / التسمية (مثال: مفتاح أ/ أحمد)">
+          <input id="key-secret" class="exam-input math-ltr" type="password" placeholder="AIzaSy...">
+          <input id="key-limit" class="exam-input math-ltr" type="number" value="20" min="1" max="10000" title="الحد اليومي للمفتاح">
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap;">
+          <button id="btn-add-key" type="button" class="btn-primary" style="max-width:200px;">+ حفظ المفتاح</button>
+          <button id="btn-refresh-keys" type="button" class="btn-secondary">🔄 تحديث العدادات</button>
+          <span id="keys-msg" style="font-size:0.84rem;font-weight:800;"></span>
+        </div>
+
+        <div id="keys-list" class="keys-list" style="margin-top:14px;"></div>
       </section>
     </main>
   </div>
