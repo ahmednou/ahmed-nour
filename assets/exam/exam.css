@@ -44,6 +44,16 @@
   gap: 8px;
 }
 
+.topbar-logo {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: #fff;
+  padding: 3px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
 .timer-pill {
   background: #1e293b;
   border: 1.5px solid #475569;
