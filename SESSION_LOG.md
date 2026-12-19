@@ -18,11 +18,15 @@
     - `student-sync` (updated 2026-12-16: `exam_version_id` question/photo-path check + atomic `sync_attempt_cheat_count`)
     - `student-submit-grade` (updated 2026-12-16: atomic `in_progress -> grading` claim + deterministic `gradeMcqChoice` + `EdgeRuntime.waitUntil` + `GEMINI_MODEL=gemini-2.5-pro`)
     - `teacher-cleanup-photos` (v2)
-- **Live Published Exam:**
-  - **Title:** `امتحان شامل رياضيات — الصف الأول الثانوي (الترم الأول)`
-  - **Exam ID:** `d6449d1a-97e0-4696-aaac-57898a7a739b`
-  - **URL:** `https://ahmednou.github.io/teacher-website/exam.html?exam=d6449d1a-97e0-4696-aaac-57898a7a739b`
-  - **Scope:** 5 versions × 21 questions (15 MCQ + 6 written/steps), all 5 `exam_versions` marked `verified_by_agent_at`
+- **Live Published Exams:**
+  1. **Title:** `امتحان شامل رياضيات — الصف الأول الثانوي (الترم الأول)`
+     - **Exam ID:** `d6449d1a-97e0-4696-aaac-57898a7a739b`
+     - **URL:** `https://ahmednou.github.io/teacher-website/exam.html?exam=d6449d1a-97e0-4696-aaac-57898a7a739b`
+     - **Scope:** 5 versions × 21 questions (15 MCQ + 6 written/steps), all 5 `exam_versions` marked `verified_by_agent_at`
+  2. **Title:** `امتحان شامل رياضيات — الصف الثالث الثانوي (الهندسة الفراغية)`
+     - **Exam ID:** `9910aeb9-3151-4a8f-bc92-0b46b5760836`
+     - **URL:** `https://ahmednou.github.io/teacher-website/exam.html?exam=9910aeb9-3151-4a8f-bc92-0b46b5760836`
+     - **Scope:** 5 versions × 30 questions (22 MCQ + 8 written/steps, 30 points total, 90 min, window `2026-12-18` to `2027-01-17`), diagrams at `assets/exam-diagrams/g3-solid-geom/{q07,q14,q16}.png` (HTTP 200), all 5 `exam_versions` marked `verified_by_agent_at`. Note: Versions 2–5 shuffle order/choices with identical numbers to V1.
 - **Local Test Suite:** `node --test tests/exam-core.test.mjs` → **21/21 passing**
 - **Live QA Deployment & DB Status (2026-12-16):**
   - Frontend + cleaned diagrams (`q08`–`q19`) live on GitHub Pages (`main`); SQL `003_exam_qa_fixes.sql` and 3 Edge Functions deployed and smoke-tested (`400`/`401`/`401`, `anon` REST `401`).
@@ -77,3 +81,6 @@
 | 2026-12-16 | Applied `003_exam_qa_fixes.sql`, deployed `student-auth-start`, `student-sync`, and `student-submit-grade`, deleted QA dummy accounts (`0` test rows left, `2` real submitted attempts preserved). | Live Edge smoke tests (`400`/`401`/`401`, `anon` REST `401`), RPC `sync_attempt_cheat_count` verified, DB row counts verified. |
 | 2026-12-16 | Fixed AI grading (`GEMINI_MODEL=gemini-2.5-flash`, deterministic `gradeMcqChoice`, error logging) and redeployed `student-submit-grade`. | `node --test` (21/21), `node --check` (all JS), `secrets set`, `functions deploy` succeeded. |
 | 2026-12-16 | Redesigned `#tab-review` on branch `feat/teacher-tinder-grading` into a per-student Tinder-style single-question grading view with half-point score pills, `flagged_or_written` default deck filter, photo lightbox, and `#attempt=` routing. | `node --test` (25/25), `node --check` (all JS in `core`, `exam`, `teacher`). |
+| 2026-12-18 | Published 3rd Secondary Solid Geometry exam (`9910aeb9-3151-4a8f-bc92-0b46b5760836`: 5 versions × 30 questions, 30 pts). Fixed Arabic math choice BiDi reversal (added `isArabicMathChoice`/`splitInlineFractions` + inline SVG favicon on `main` commit `d1f123e`, leaving `feat/teacher-tinder-grading` intact), cropped `g3-solid-geom/{q07,q14,q16}.png`, stripped LRO hacks from 130 DB question rows, verified live on Edge `390×844`, marked all 5 versions verified, and deleted test student `01099998888`. | `node --test` (22/22 on `main`), `node --check` (all JS), HTTP 200 on all 3 PNGs, live Playwright check (`30/30` qs, `0` console/page/HTTP errors, `0` overflows), visual inspection of fixed screenshots. |
+| 2026-12-18 | Fixed canvas vector arrows (`[v:...]` drawn natively with `textAlign='left'` manual RTL advance), prevented tuple/equation splitting inside `(...)` (`parenDepth` + `·` in `tokenizeKeepMathChunks`), enabled explicit `\n` line breaks (`main` commit `aa059e2`), bulk-upserted all 150 exam rows (5 versions × 30) with arrows, separate lines per `( ١ )`/`( ٢ )`, and separate lines per plane/line equation. | `node --test` (22/22 on `main`), `node --check`, local preview (`390px` & `900px`), live Playwright check (`0` console/page/HTTP/overflow errors), visual inspection of live `s_20`, `s_24`, `s_27`, `s_28`; test student `01099998888` deleted (`1` real student attempt untouched). |
+| 2026-12-19 | Merged `main` into `feat/teacher-tinder-grading` and completed student personal dashboard (`student.html`, `student-dash.js`, `student-dashboard` Edge Function with `close_at` answer lock), retake grants (`004_student_dashboard_retake.sql`, `student-auth-start` update, retake button in `review.js`), instant teacher exam preview (`?teacher_preview=1`), students roster alignment fix + view/edit/delete modals (`students.js`), quick-grade bar (`كامل`/`نصف`/`صفر`) + card/list toggle (`review.js`), and whole-branch review fixes (`92a9b7c`). Local branch only (migration & Edge Functions not deployed yet). | `node --test` (29/29), `node --check` (all 10 JS files in `core`, `exam`, `teacher`), whole-branch code review clean of Critical/Important issues. |
