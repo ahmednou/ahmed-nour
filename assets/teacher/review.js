@@ -6,6 +6,7 @@ import {
   computeAttemptTotalScore,
   findNextUnconfirmedAttemptId
 } from '../core/exam-core.js';
+import { renderMathInlineHtml, renderModelAnswerBlocksHtml } from '../core/math-html.js';
 
 const el = (id) => document.getElementById(id);
 let reviewRenderSeq = 0;
@@ -21,11 +22,17 @@ async function getPhotoSignedUrl(supabase, path) {
 }
 
 function renderBiDiPromptHtml(text) {
-  return escapeHtml(String(text ?? '')).replace(/\r?\n/g, '<br>');
+  return renderMathInlineHtml(text);
 }
 
 function formatStudentAnswerText(ans) {
-  if (ans.selected_choice) return `<span class="math-ltr">${escapeHtml(ans.selected_choice)}</span>`;
+  if (ans.selected_choice) {
+    const ch = String(ans.selected_choice);
+    const isLtrInterval = /^[\[\]0-9٠-٩.,٫\s−\-+∞π°/]+$/.test(ch) && /[\[\]∞]/.test(ch);
+    return isLtrInterval
+      ? `<span class="math-ltr">${escapeHtml(ch)}</span>`
+      : renderMathInlineHtml(ch);
+  }
   const tpl = ans.template_values;
   if (tpl && typeof tpl === 'object' && Object.keys(tpl).length > 0) {
     return `<span class="math-ltr">${escapeHtml(Object.values(tpl).join(' | '))}</span>`;
@@ -34,29 +41,7 @@ function formatStudentAnswerText(ans) {
 }
 
 function formatModelAnswerHtml(ans) {
-  const parts = [];
-  const ca = ans.correct_answer;
-  if (ca !== null && ca !== undefined && ca !== '') {
-    let caText = '';
-    if (typeof ca === 'string' || typeof ca === 'number') {
-      caText = String(ca);
-    } else if (Array.isArray(ca)) {
-      caText = ca.join(' | ');
-    } else if (typeof ca === 'object') {
-      caText = Object.values(ca).join(' | ');
-    }
-    if (caText.trim()) {
-      parts.push(`<div style="font-size:1.05rem;font-weight:900;"><span class="math-ltr">${escapeHtml(caText)}</span></div>`);
-    }
-  }
-  const steps = String(ans.reference_steps ?? '').trim();
-  if (steps) {
-    parts.push(`<div style="font-size:0.96rem;line-height:1.7;margin-top:6px;">${renderBiDiPromptHtml(steps)}</div>`);
-  }
-  if (parts.length === 0) {
-    return '<span style="color:var(--slate-500);">لا يوجد نموذج إجابة مسجل لهذا السؤال.</span>';
-  }
-  return parts.join('');
+  return renderModelAnswerBlocksHtml(ans.correct_answer, ans.reference_steps);
 }
 
 function openPhotoLightbox(url) {
@@ -362,8 +347,8 @@ async function buildQuestionCardElement(supabase, ans, { showNav, isFirst, onPre
         ${photoUrl ? `<img src="${escapeHtml(photoUrl)}" class="tinder-photo student-ans-photo" alt="صورة حل الطالب" title="اضغط للتكبير" />` : ''}
       </div>
 
-      <div class="tinder-model-box">
-        <div style="font-size:0.86rem;color:#065f46;font-weight:800;margin-bottom:4px;">نموذج الإجابة (الحل الصحيح):</div>
+      <div class="tinder-model-wrap">
+        <div style="font-size:0.86rem;color:#065f46;font-weight:900;margin-bottom:6px;">نموذج الإجابة والخطوات:</div>
         ${formatModelAnswerHtml(ans)}
       </div>
     </div>

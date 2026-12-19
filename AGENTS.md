@@ -5,12 +5,14 @@ Read `CONTEXT.md` and `SESSION_LOG.md` first before touching any file in this re
 ## Mandatory Rules
 
 1. **Zero-assumption verification:** Read files before editing; never guess file paths, table names, or existing behavior.
-2. **Arabic RTL & BiDi safety:** All UI is Arabic RTL (`dir="rtl"`). Always isolate math symbols, intervals, radicals, phone numbers, and Latin tokens inside `dir="ltr"` / `unicode-bidi: isolate` spans so brackets and minus signs never flip.
+2. **Arabic RTL & BiDi safety (`math-packet` standard):** All UI is Arabic RTL (`dir="rtl"`). Use `assets/core/math-html.js` (`renderMathInlineHtml` / `renderModelAnswerBlocksHtml`) for HTML math rendering (`[v:...]`, `[frac(num; den)]`, `[sqrt(expr)]` true Egyptian RTL SVG roots). Never put `class="math-ltr"` (`display: inline-block`) directly on `<td>` (wrap inner `<span>` only), and never wrap Arabic prose inside `math-ltr` (reserve `math-ltr` strictly for phone numbers, PINs, intervals like `]-∞ , ٣[`, and pure ASCII tokens).
 3. **Never leak or commit secrets:** Never store `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ACCESS_TOKEN`, or `GEMINI_API_KEY` in client JS or git-tracked files. Only `SUPABASE_URL` and the public `anon` key belong in `assets/core/config.js`.
-4. **Never break live URLs:** Keep `index.html`, `exam.html`, `teacher.html` (and any future `student.html`) at the repository root so GitHub Pages links stay stable.
+4. **Never break live URLs:** Keep `index.html`, `exam.html`, `student.html`, and `teacher.html` at the repository root so GitHub Pages links stay stable.
 5. **Test before commit:** Always run `node --test tests/exam-core.test.mjs` and `node --check` on every edited JS file before committing.
 6. **Verify live deploys:** When asked to push live, wait for GitHub Pages to finish building and verify Edge Functions if `supabase/functions/` changed.
 7. **Session log discipline:** Update `SESSION_LOG.md` **every 5–6 messages** and after every deploy or completed milestone with verified facts only (never guessed or unrun claims) so new sessions start with zero context loss or hallucinations.
+8. **Prototype-first for UI changes:** For any UI or visual layout change, build an interactive HTML prototype in `scratch/` and get the teacher's approval before writing production UI code.
+9. **Exam model-answer standard & security:** Every exam's `reference_steps` MUST follow the `/math-packet` self-study cognitive format in `workflows/01-pdf-to-exam/LESSONS_LEARNED.md` (`[law]`, numbered `الخطوة ١:`, `[note]`, RTL shortcodes). Model answers (`correct_answer`, `reference_steps`, `ai_feedback_ar`) must stay withheld by `student-dashboard` until `server_now >= exam.close_at`.
 
 ## Workflows (ICM Stages)
 

@@ -1,4 +1,5 @@
 import { escapeHtml } from '../core/exam-core.js';
+import { renderMathInlineHtml, renderModelAnswerBlocksHtml } from '../core/math-html.js';
 
 const el = (id) => document.getElementById(id);
 
@@ -62,7 +63,7 @@ async function openExamPreview(ex, supabase) {
         ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">${q.choices
             .map((c) => {
               const isRight = c === q.correct_answer;
-              return `<span class="badge ${isRight ? 'badge-ok' : ''}" style="${isRight ? '' : 'background:var(--slate-100);color:var(--slate-800);'}">${escapeHtml(c)}${isRight ? ' ✓' : ''}</span>`;
+              return `<span class="badge ${isRight ? 'badge-ok' : ''}" style="${isRight ? '' : 'background:var(--slate-100);color:var(--slate-800);'}">${renderMathInlineHtml(c)}${isRight ? ' ✓' : ''}</span>`;
             })
             .join('')}</div>`
         : '';
@@ -77,11 +78,11 @@ async function openExamPreview(ex, supabase) {
           <strong>سؤال ${escapeHtml(q.order_index)}</strong>
           <span class="badge badge-warn">${escapeHtml(q.max_points)} درجات</span>
         </div>
-        <div style="font-size:0.9rem;font-weight:700;line-height:1.6;">${escapeHtml(q.prompt_text)}</div>
+        <div style="font-size:0.95rem;font-weight:700;line-height:1.8;">${renderMathInlineHtml(q.prompt_text)}</div>
         ${q.diagram_url ? `<img src="${escapeHtml(q.diagram_url)}" style="max-width:260px;max-height:180px;margin-top:6px;border:1px solid var(--slate-200);border-radius:6px;display:block;">` : ''}
         ${choicesHtml}
         ${tplHtml}
-        ${q.reference_steps ? `<div style="margin-top:6px;font-size:0.8rem;color:#065f46;background:#ecfdf5;padding:6px 8px;border-radius:6px;"><strong>خطوات الحل النموذجية:</strong> ${escapeHtml(q.reference_steps)}</div>` : ''}
+        ${q.reference_steps ? `<div style="margin-top:8px;">${renderModelAnswerBlocksHtml(q.correct_answer, q.reference_steps)}</div>` : ''}
       `;
       list.appendChild(card);
     }

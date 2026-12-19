@@ -18,6 +18,7 @@ import {
 import { renderQuestionCanvas } from './canvas.js';
 import { openCameraCropModal } from './camera.js';
 import { EGYPT_GRADES } from '../core/grades.js';
+import { renderMathInlineHtml } from '../core/math-html.js';
 
 const params = new URLSearchParams(window.location.search);
 const examId = params.get('exam')?.trim() || '';
@@ -203,34 +204,36 @@ function createMathFracEl(numText, denText) {
 }
 
 function buildChoiceContent(btn, text) {
-  const frac = !isArabicMathChoice(text) ? parseFractionChoice(text) : null;
-  if (frac) {
-    btn.appendChild(createMathFracEl(frac.num, frac.den));
-    return;
-  }
-
-  if (isArabicMathChoice(text)) {
-    const sp = document.createElement('span');
-    sp.dir = 'rtl';
-    sp.style.cssText = 'unicode-bidi:isolate;display:inline-block;';
-    for (const part of splitInlineFractions(text)) {
-      if (part.type === 'frac') sp.appendChild(createMathFracEl(part.num, part.den));
-      else sp.appendChild(document.createTextNode(part.val));
-    }
-    btn.appendChild(sp);
-    return;
-  }
-
-  if (/[\[\]∞√−+\d٠-٩π°]/.test(text)) {
+  const raw = String(text ?? '');
+  const isLtrInterval = /^[\[\]0-9٠-٩.,٫\s−\-+∞π°/]+$/.test(raw) && /[\[\]∞]/.test(raw);
+  if (isLtrInterval) {
     const sp = document.createElement('span');
     sp.dir = 'ltr';
     sp.style.cssText = 'unicode-bidi:isolate;display:inline-block;';
-    sp.textContent = text;
+    sp.textContent = raw;
     btn.appendChild(sp);
     return;
   }
 
-  btn.textContent = text;
+  if (isArabicMathChoice(raw) || /\[(?:v:|frac\(|sqrt\()|√/.test(raw) || parseFractionChoice(raw)) {
+    const sp = document.createElement('span');
+    sp.dir = 'rtl';
+    sp.style.cssText = 'unicode-bidi:isolate;display:inline-block;';
+    sp.innerHTML = renderMathInlineHtml(raw);
+    btn.appendChild(sp);
+    return;
+  }
+
+  if (/[\[\]∞√−+\d٠-٩π°]/.test(raw)) {
+    const sp = document.createElement('span');
+    sp.dir = 'ltr';
+    sp.style.cssText = 'unicode-bidi:isolate;display:inline-block;';
+    sp.textContent = raw;
+    btn.appendChild(sp);
+    return;
+  }
+
+  btn.textContent = raw;
 }
 
 function openQuestionAt(index) {

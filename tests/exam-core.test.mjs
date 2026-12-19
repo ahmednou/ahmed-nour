@@ -38,6 +38,10 @@ import {
   buildQuickScoreOptions,
   isModelAnswerUnlocked
 } from '../assets/core/exam-core.js';
+import {
+  renderMathInlineHtml,
+  renderModelAnswerBlocksHtml
+} from '../assets/core/math-html.js';
 import { EGYPT_GRADES, getGradeLabel } from '../assets/core/grades.js';
 
 test('normalizeEgyptPhone handles Arabic digits, spaces, +20, 0020, and rejects invalid', () => {
@@ -365,4 +369,36 @@ test('isModelAnswerUnlocked unlocks strictly when serverNow >= closeAt', () => {
   assert.equal(isModelAnswerUnlocked('2026-12-20T12:00:00Z', '2026-12-20T12:00:00Z'), true);
   assert.equal(isModelAnswerUnlocked('2026-12-20T12:05:00Z', '2026-12-20T12:00:00Z'), true);
   assert.equal(isModelAnswerUnlocked('2026-12-20T12:05:00Z', null), false);
+});
+
+test('renderMathInlineHtml renders RTL SVG roots, stacked fractions, vectors, and escapes HTML', () => {
+  const out = renderMathInlineHtml('[v:ب أ] = [frac(−٧; [sqrt(٢٣٨)])] <script>');
+  assert.ok(out.includes('class="math-vec">ب أ</span>'));
+  assert.ok(out.includes('class="ar-frac"'));
+  assert.ok(out.includes('class="ar-sqrt"'));
+  assert.ok(out.includes('<svg class="sqrt-svg"'));
+  assert.ok(out.includes('&lt;script&gt;'));
+  assert.ok(!out.includes('<script>'));
+});
+
+test('renderMathInlineHtml upgrades bare Arabic sqrt tokens like √١٤ to RTL SVG roots', () => {
+  const out = renderMathInlineHtml('المعيار = √١٤');
+  assert.ok(out.includes('class="ar-sqrt"'));
+  assert.ok(out.includes('class="sqrt-body">١٤</span>'));
+});
+
+test('renderModelAnswerBlocksHtml structures law box, numbered steps, and whisper note', () => {
+  const steps = [
+    '[law] زاوية بين متجهين: جتا هـ = [frac([v:ب أ] · [v:ب جـ]; ‖[v:ب أ]‖ × ‖[v:ب جـ]‖)]',
+    '[law] المركبة الجبرية = [frac([v:أ جـ] · [v:أ ب]; ‖[v:أ ب]‖)]',
+    'الخطوة ١: نجهّز المتجهين',
+    '[v:ب أ] = (−١ ، −٢ ، −٣)',
+    'ملاحظة: نخرج المتجهين من رأس الزاوية.'
+  ].join('\n');
+  const html = renderModelAnswerBlocksHtml('(١) ١١٧°', steps);
+  assert.ok(html.includes('class="model-final"'));
+  assert.ok(html.includes('class="law-box"'));
+  assert.equal((html.match(/class="law-item"/g) || []).length, 2);
+  assert.ok(html.includes('class="step-item"'));
+  assert.ok(html.includes('class="whisper-box"'));
 });

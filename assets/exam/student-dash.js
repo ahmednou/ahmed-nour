@@ -1,5 +1,6 @@
 import { EXAM_CONFIG } from '../core/config.js';
 import { escapeHtml, normalizeEgyptPhone, validateStudentPin } from '../core/exam-core.js';
+import { renderMathInlineHtml, renderModelAnswerBlocksHtml } from '../core/math-html.js';
 import { EGYPT_GRADES, getGradeLabel } from '../core/grades.js';
 
 const el = (id) => document.getElementById(id);
@@ -36,11 +37,17 @@ function formatArDate(iso) {
 }
 
 function renderMultilineHtml(text) {
-  return escapeHtml(String(text ?? '')).replace(/\r?\n/g, '<br>');
+  return renderMathInlineHtml(text);
 }
 
 function formatAnswerText(item) {
-  if (item.selected_choice) return `<span class="math-ltr">${escapeHtml(item.selected_choice)}</span>`;
+  if (item.selected_choice) {
+    const ch = String(item.selected_choice);
+    const isLtrInterval = /^[\[\]0-9٠-٩.,٫\s−\-+∞π°/]+$/.test(ch) && /[\[\]∞]/.test(ch);
+    return isLtrInterval
+      ? `<span class="math-ltr">${escapeHtml(ch)}</span>`
+      : renderMathInlineHtml(ch);
+  }
   const tpl = item.template_values;
   if (tpl && typeof tpl === 'object' && Object.keys(tpl).length > 0) {
     return `<span class="math-ltr">${escapeHtml(Object.values(tpl).join(' | '))}</span>`;
@@ -49,21 +56,11 @@ function formatAnswerText(item) {
 }
 
 function formatModelAnswerHtml(item) {
-  const parts = [];
-  const ca = item.correct_answer;
-  if (ca !== null && ca !== undefined && ca !== '') {
-    const txt = Array.isArray(ca) ? ca.join(' | ') : typeof ca === 'object' ? Object.values(ca).join(' | ') : String(ca);
-    if (txt.trim()) {
-      parts.push(`<div style="font-weight:900;font-size:1.02rem;"><span class="math-ltr">${escapeHtml(txt)}</span></div>`);
-    }
-  }
-  if (String(item.reference_steps ?? '').trim()) {
-    parts.push(`<div style="font-size:0.9rem;line-height:1.65;margin-top:4px;">${renderMultilineHtml(item.reference_steps)}</div>`);
-  }
+  let html = renderModelAnswerBlocksHtml(item.correct_answer, item.reference_steps);
   if (String(item.ai_feedback_ar ?? '').trim()) {
-    parts.push(`<div style="font-size:0.84rem;color:var(--slate-700);margin-top:6px;"><strong>ملاحظة التصحيح:</strong> ${renderMultilineHtml(item.ai_feedback_ar)}</div>`);
+    html += `<div class="whisper-box" style="margin-top:8px;"><strong>ملاحظة التصحيح:</strong> ${renderMathInlineHtml(item.ai_feedback_ar)}</div>`;
   }
-  return parts.length ? parts.join('') : '<span style="color:var(--slate-500);">لا يوجد نموذج إجابة مسجل.</span>';
+  return html;
 }
 
 function openPhotoLightbox(url) {
@@ -273,8 +270,8 @@ function renderAttemptDetail(attempt) {
         </div>
         ${
           attempt.model_answers_unlocked
-            ? `<div class="tinder-model-box">
-                 <div style="font-size:0.82rem;color:#065f46;font-weight:800;margin-bottom:4px;">نموذج الإجابة (الحل الصحيح):</div>
+            ? `<div>
+                 <div style="font-size:0.82rem;color:#065f46;font-weight:900;margin-bottom:6px;">نموذج الإجابة والخطوات:</div>
                  ${formatModelAnswerHtml(item)}
                </div>`
             : `<div class="box-locked">🔒 نموذج الإجابة يظهر بعد انتهاء موعد الامتحان (حتى لا تتسرب الإجابات قبل الإغلاق).</div>`
