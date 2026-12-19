@@ -1,6 +1,7 @@
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
 import { corsHeaders, jsonResponse } from '../_shared/cors.ts';
-import { getAdminClient } from '../_shared/supabase.ts';
+import { getAdminClient, verifyTeacherJwt } from '../_shared/supabase.ts';
+import { verifyStudentCredentials } from '../_shared/student-auth.ts';
 import {
   normalizeEgyptPhone,
   validateStudentPin,
@@ -15,37 +16,71 @@ serve(async (req) => {
 
   try {
     const body = await req.json();
-    const mode = body.mode === 'register' ? 'register' : 'login';
     const exam_id = String(body.exam_id ?? '').trim();
-    const phone = normalizeEgyptPhone(body.student_phone);
-
-    if (!exam_id || !phone) {
-      return jsonResponse({ error: 'اكتب رقم هاتف مصري صحيح.' }, 400);
+    if (!exam_id) {
+      return jsonResponse({ error: 'معرّف الامتحان غير موجود.' }, 400);
     }
 
-    const pinCheck =
-      mode === 'register'
-        ? validateStudentPin(body.pin_code, body.pin_confirm)
-        : validateStudentPin(body.pin_code);
+    const nowIso = new Date().toISOString();
 
-    if (!pinCheck.ok) {
-      return jsonResponse({ error: pinCheck.error }, 400);
+    if (body.teacher_preview === true) {
+      const auth = await verifyTeacherJwt(req);
+      if (!auth.ok) return jsonResponse({ error: auth.error }, 401);
+
+      const { data: exam } = await auth.admin
+        .from('exams')
+        .select('id, title, grade_level, duration_minutes, open_at, close_at, is_published')
+        .eq('id', exam_id)
+        .maybeSingle();
+
+      if (!exam) return jsonResponse({ error: 'الامتحان غير موجود.' }, 404);
+
+      const { data: versions } = await auth.admin
+        .from('exam_versions')
+        .select('id, version_number')
+        .eq('exam_id', exam_id)
+        .order('version_number');
+
+      if (!versions || versions.length === 0) {
+        return jsonResponse({ error: 'لا توجد نسخ متاحة لهذا الامتحان.' }, 404);
+      }
+
+      const reqVer = Number(body.version_number);
+      const picked = versions.find((v: any) => v.version_number === reqVer) ?? versions[0];
+
+      const { data: questions } = await auth.admin
+        .from('questions')
+        .select('id, order_index, question_type, prompt_text, diagram_url, choices, answer_template, require_photo, max_points')
+        .eq('exam_version_id', picked.id)
+        .order('order_index');
+
+      return jsonResponse({
+        preview_mode: true,
+        server_now: nowIso,
+        student: { full_name: `معاينة المعلم (نسخة ${picked.version_number})`, student_phone: auth.email },
+        exam: {
+          id: exam.id,
+          title: exam.title,
+          grade_level: exam.grade_level,
+          duration_minutes: exam.duration_minutes,
+          open_at: exam.open_at,
+          close_at: exam.close_at
+        },
+        attempt: {
+          id: 'teacher-preview',
+          session_token: 'teacher-preview',
+          started_at: nowIso,
+          effective_deadline: computeEffectiveDeadline(nowIso, exam.duration_minutes, null),
+          status: 'in_progress',
+          cheat_exit_count: 0,
+          teacher_total_score: null
+        },
+        questions: questions ?? [],
+        saved_answers: []
+      });
     }
 
-    const cleanName = String(body.full_name ?? '').trim();
-    const guardian = mode === 'register' ? normalizeEgyptPhone(body.guardian_phone) : null;
-    if (mode === 'register') {
-      if (!validateFullNameAr(cleanName)) {
-        return jsonResponse({ error: 'اكتب الاسم ثلاثياً على الأقل (٣ كلمات صحيحة).' }, 400);
-      }
-      if (!guardian) {
-        return jsonResponse({ error: 'اكتب رقم هاتف ولي الأمر المصري بشكل صحيح.' }, 400);
-      }
-      if (guardian === phone) {
-        return jsonResponse({ error: 'رقم ولي الأمر يجب أن يكون مختلفاً عن رقم الطالب.' }, 400);
-      }
-    }
-
+    const mode = body.mode === 'register' ? 'register' : 'login';
     const admin = getAdminClient();
     const { data: exam } = await admin
       .from('exams')
@@ -60,6 +95,30 @@ serve(async (req) => {
     let student = null;
 
     if (mode === 'register') {
+      const phone = normalizeEgyptPhone(body.student_phone);
+      if (!phone) {
+        return jsonResponse({ error: 'اكتب رقم هاتف مصري صحيح.' }, 400);
+      }
+
+      const pinCheck = validateStudentPin(body.pin_code, body.pin_confirm);
+      if (!pinCheck.ok) {
+        return jsonResponse({ error: pinCheck.error }, 400);
+      }
+
+      const cleanName = String(body.full_name ?? '').trim();
+      const guardian = normalizeEgyptPhone(body.guardian_phone);
+      const gradeLevel = String(body.grade_level ?? '').trim() || String(exam.grade_level ?? '');
+
+      if (!validateFullNameAr(cleanName)) {
+        return jsonResponse({ error: 'اكتب الاسم ثلاثياً على الأقل (٣ كلمات صحيحة).' }, 400);
+      }
+      if (!guardian) {
+        return jsonResponse({ error: 'اكتب رقم هاتف ولي الأمر المصري بشكل صحيح.' }, 400);
+      }
+      if (guardian === phone) {
+        return jsonResponse({ error: 'رقم ولي الأمر يجب أن يكون مختلفاً عن رقم الطالب.' }, 400);
+      }
+
       const { data: existing } = await admin
         .from('students')
         .select('id')
@@ -79,51 +138,22 @@ serve(async (req) => {
           full_name: cleanName,
           student_phone: phone,
           guardian_phone: guardian,
+          grade_level: gradeLevel,
           pin_code: pinCheck.pin
         })
-        .select('id, full_name, student_phone, guardian_phone')
+        .select('id, full_name, student_phone, guardian_phone, grade_level')
         .single();
 
       if (stuErr) throw stuErr;
       student = inserted;
     } else {
-      const { data: found } = await admin
-        .from('students')
-        .select('id, full_name, student_phone, guardian_phone, pin_code, pin_failed_attempts, pin_locked_until')
-        .eq('student_phone', phone)
-        .maybeSingle();
-
-      if (!found) {
-        return jsonResponse({ error: 'رقم الهاتف أو الكود السري (PIN) غير صحيح.' }, 401);
+      const authRes = await verifyStudentCredentials(admin, body.student_phone, body.pin_code);
+      if (!authRes.ok) {
+        return jsonResponse({ error: authRes.error }, authRes.status);
       }
-
-      if (found.pin_locked_until && Date.parse(found.pin_locked_until) > Date.now()) {
-        return jsonResponse(
-          { error: 'تم إيقاف المحاولة مؤقتاً لمدة ٥ دقائق بسبب تكرار الكود الخطأ.' },
-          429
-        );
-      }
-
-      if (found.pin_code !== pinCheck.pin) {
-        const nextFails = (found.pin_failed_attempts ?? 0) + 1;
-        const lockUntil = nextFails >= 5 ? new Date(Date.now() + 5 * 60_000).toISOString() : null;
-        await admin
-          .from('students')
-          .update({ pin_failed_attempts: nextFails, pin_locked_until: lockUntil })
-          .eq('id', found.id);
-        return jsonResponse({ error: 'رقم الهاتف أو الكود السري (PIN) غير صحيح.' }, 401);
-      }
-
-      if ((found.pin_failed_attempts ?? 0) > 0 || found.pin_locked_until) {
-        await admin
-          .from('students')
-          .update({ pin_failed_attempts: 0, pin_locked_until: null })
-          .eq('id', found.id);
-      }
-      student = found;
+      student = authRes.student;
     }
 
-    const nowIso = new Date().toISOString();
     let { data: attempt } = await admin
       .from('exam_attempts')
       .select('*')
@@ -132,7 +162,16 @@ serve(async (req) => {
       .maybeSingle();
 
     if (!attempt) {
-      if (!isWithinAvailabilityWindow(nowIso, exam.open_at, exam.close_at)) {
+      const { data: retakeGrant } = await admin
+        .from('exam_retake_grants')
+        .select('id, expires_at')
+        .eq('exam_id', exam_id)
+        .eq('student_id', student.id)
+        .gt('expires_at', nowIso)
+        .maybeSingle();
+
+      const inWindow = isWithinAvailabilityWindow(nowIso, exam.open_at, exam.close_at);
+      if (!inWindow && !retakeGrant) {
         return jsonResponse({ error: 'الامتحان مغلق حالياً خارج الموعد المحدد.' }, 403);
       }
 
@@ -152,7 +191,11 @@ serve(async (req) => {
         .eq('exam_id', exam_id);
 
       const picked = versions[(count ?? 0) % versions.length];
-      const effectiveDeadline = computeEffectiveDeadline(nowIso, exam.duration_minutes, exam.close_at);
+      const effectiveClose =
+        retakeGrant && Date.parse(retakeGrant.expires_at) > Date.parse(exam.close_at)
+          ? retakeGrant.expires_at
+          : exam.close_at;
+      const effectiveDeadline = computeEffectiveDeadline(nowIso, exam.duration_minutes, effectiveClose);
       const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? '';
 
       const { data: created, error: insertErr } = await admin
@@ -170,8 +213,11 @@ serve(async (req) => {
 
       if (insertErr) throw insertErr;
       attempt = created;
+
+      if (retakeGrant) {
+        await admin.from('exam_retake_grants').delete().eq('id', retakeGrant.id);
+      }
     } else if (attempt.status === 'in_progress') {
-      // Rotate session_token on resume so any older open session/device is kicked out without counting a violation
       const newToken = crypto.randomUUID();
       const { data: rotated, error: rotErr } = await admin
         .from('exam_attempts')
@@ -208,7 +254,7 @@ serve(async (req) => {
       .eq('attempt_id', attempt.id);
 
     const enrichedSavedAnswers = await Promise.all(
-      (savedAnswers ?? []).map(async (row) => {
+      (savedAnswers ?? []).map(async (row: any) => {
         let photo_preview_url: string | null = null;
         if (row.photo_path) {
           const { data } = await admin.storage
@@ -221,8 +267,13 @@ serve(async (req) => {
     );
 
     return jsonResponse({
+      preview_mode: false,
       server_now: nowIso,
-      student: { full_name: student.full_name, student_phone: student.student_phone },
+      student: {
+        full_name: student.full_name,
+        student_phone: student.student_phone,
+        grade_level: student.grade_level ?? ''
+      },
       exam: {
         id: exam.id,
         title: exam.title,
