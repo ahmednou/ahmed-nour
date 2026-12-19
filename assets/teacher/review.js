@@ -8,6 +8,7 @@ import {
 } from '../core/exam-core.js';
 
 const el = (id) => document.getElementById(id);
+let reviewRenderSeq = 0;
 
 async function getPhotoSignedUrl(supabase, path) {
   if (!path) return '';
@@ -155,8 +156,8 @@ function renderStudentQueue(wrap, state, ctx) {
     card.innerHTML = `
       <div class="review-queue-info">
         <div style="font-weight:900;font-size:1.05rem;">${escapeHtml(a.student?.full_name || 'طالب')}</div>
-        <div class="math-ltr" style="font-size:0.84rem;color:var(--slate-600);margin-top:2px;">
-          ${escapeHtml(a.student?.student_phone || '')} | ولي الأمر: ${escapeHtml(a.student?.guardian_phone || '')}
+        <div style="font-size:0.84rem;color:var(--slate-600);margin-top:2px;">
+          <span class="math-ltr">${escapeHtml(a.student?.student_phone || '')}</span> | ولي الأمر: <span class="math-ltr">${escapeHtml(a.student?.guardian_phone || '')}</span>
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">
           <span class="badge">نسخة ${escapeHtml(a.version_number)}</span>
@@ -410,7 +411,7 @@ async function buildQuestionCardElement(supabase, ans, { showNav, isFirst, onPre
   return card;
 }
 
-async function renderStudentGradingView(wrap, state, attempt, ctx) {
+async function renderStudentGradingView(wrap, state, attempt, ctx, seq) {
   const supabase = ctx.getSupabase();
   const deck = filterReviewAnswers(attempt.answers, state.reviewFilterMode);
   const viewMode = state.reviewViewMode === 'list' ? 'list' : 'card';
@@ -434,7 +435,7 @@ async function renderStudentGradingView(wrap, state, attempt, ctx) {
       <div class="tinder-student-meta">
         <strong>${escapeHtml(attempt.student?.full_name || 'طالب')}</strong>
         <span class="badge">نسخة ${escapeHtml(attempt.version_number)}</span>
-        <span class="badge badge-ok math-ltr live-total-badge">المجموع: ${escapeHtml(totalScore)} / ${escapeHtml(maxTotal)}</span>
+        <span class="badge badge-ok live-total-badge">المجموع: <span class="math-ltr">${escapeHtml(totalScore)} / ${escapeHtml(maxTotal)}</span></span>
         <span class="badge math-ltr">${escapeHtml(progressText)}</span>
       </div>
     </div>
@@ -472,9 +473,11 @@ async function renderStudentGradingView(wrap, state, attempt, ctx) {
         onNext: () => {},
         onScored: () => renderReviewWorkspace(state, ctx)
       });
+      if (seq !== reviewRenderSeq) return;
       card.style.marginBottom = '14px';
       wrap.appendChild(card);
     }
+    if (seq !== reviewRenderSeq) return;
     renderFinalConfirmCard(wrap, state, attempt, deck.length, ctx);
     return;
   }
@@ -503,10 +506,12 @@ async function renderStudentGradingView(wrap, state, attempt, ctx) {
       renderReviewWorkspace(state, ctx);
     }
   });
+  if (seq !== reviewRenderSeq) return;
   wrap.appendChild(card);
 }
 
 export async function renderReviewWorkspace(state, ctx) {
+  const seq = ++reviewRenderSeq;
   const wrap = el('review-workspace');
   const toolbar = el('review-toolbar');
   if (!wrap) return;
@@ -523,5 +528,5 @@ export async function renderReviewWorkspace(state, ctx) {
   }
 
   if (toolbar) toolbar.classList.add('hidden');
-  await renderStudentGradingView(wrap, state, activeAttempt, ctx);
+  await renderStudentGradingView(wrap, state, activeAttempt, ctx, seq);
 }

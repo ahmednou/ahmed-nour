@@ -36,7 +36,7 @@ async function openStudentProfileModal(student, getSupabase) {
       <h3 style="font-size:1.1rem;font-weight:900;">ملف الطالب: ${escapeHtml(student.full_name)}</h3>
       <button type="button" class="btn-secondary close-modal-btn" style="padding:6px 12px;">✕ إغلاق</button>
     </div>
-    <p style="font-weight:800;color:var(--slate-600);">جاري تحميل سجل الامتحانات...</p>
+    <p class="modal-status-msg" style="font-weight:800;color:var(--slate-600);">جاري تحميل سجل الامتحانات...</p>
   `);
   modal.querySelector('.close-modal-btn').onclick = () => modal.remove();
 
@@ -48,7 +48,11 @@ async function openStudentProfileModal(student, getSupabase) {
 
   const box = modal.querySelector('.modal-box');
   if (error) {
-    box.innerHTML += `<p style="color:var(--rose);font-weight:800;">تعذر التحميل: ${escapeHtml(error.message)}</p>`;
+    const statusEl = modal.querySelector('.modal-status-msg');
+    if (statusEl) {
+      statusEl.style.color = 'var(--rose)';
+      statusEl.textContent = `تعذر التحميل: ${error.message}`;
+    }
     return;
   }
 
