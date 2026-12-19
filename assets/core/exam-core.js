@@ -425,3 +425,82 @@ export function isModelAnswerUnlocked(serverNowIso, closeAtIso) {
   if (!Number.isFinite(nowMs) || !Number.isFinite(closeMs)) return false;
   return nowMs >= closeMs;
 }
+
+export function computeOutputImageSize(cropW, cropH, maxEdge = 2200) {
+  const w = Math.max(1, Number(cropW) || 0);
+  const h = Math.max(1, Number(cropH) || 0);
+  const cap = Math.max(1, Number(maxEdge) || 2200);
+  const scale = Math.min(1, cap / Math.max(w, h));
+  return {
+    width: Math.max(1, Math.round(w * scale)),
+    height: Math.max(1, Math.round(h * scale)),
+    scale
+  };
+}
+
+export function rotateCropRect90CW(crop, srcWidth, srcHeight) {
+  const sw = Math.max(1, Number(srcWidth) || 1);
+  const sh = Math.max(1, Number(srcHeight) || 1);
+  const x = Math.max(0, Number(crop?.x) || 0);
+  const y = Math.max(0, Number(crop?.y) || 0);
+  const w = Math.max(1, Math.min(sw - x, Number(crop?.w) || 1));
+  const h = Math.max(1, Math.min(sh - y, Number(crop?.h) || 1));
+  return {
+    x: Math.max(0, Math.round(sh - (y + h))),
+    y: Math.max(0, Math.round(x)),
+    w: Math.max(1, Math.round(h)),
+    h: Math.max(1, Math.round(w))
+  };
+}
+
+export function isAnswerSolved(item) {
+  if (!item) return false;
+  if (String(item.selected_choice ?? '').trim() !== '') return true;
+  if (item.template_values && typeof item.template_values === 'object') {
+    if (Object.values(item.template_values).some((v) => String(v ?? '').trim() !== '')) return true;
+  }
+  return Boolean(item.photo_path || item.photo_preview_url || item.has_local_photo);
+}
+
+export function filterQuestionsUnified(items = [], { typeFilter = 'all', statusFilter = 'all' } = {}) {
+  const list = Array.isArray(items) ? items : [];
+  return list.filter((item) => {
+    if (!item) return false;
+    const qType = item.question_type || 'mcq';
+    if (typeFilter === 'mcq' && qType !== 'mcq') return false;
+    if (typeFilter === 'written' && qType === 'mcq') return false;
+
+    if (statusFilter === 'all') return true;
+    if (statusFilter === 'flagged') {
+      return Boolean(item.ai_uncertain) || Boolean(item.photo_path) || qType !== 'mcq';
+    }
+    if (statusFilter === 'solved') return isAnswerSolved(item);
+    if (statusFilter === 'unanswered' || statusFilter === 'unsolved') return !isAnswerSolved(item);
+
+    const outcome = item.outcome || classifyAnswerOutcome(item.earned_score ?? item.teacher_score ?? item.ai_score ?? 0, item.max_points ?? 1);
+    if (statusFilter === 'correct') return outcome === 'correct';
+    if (statusFilter === 'partial') return outcome === 'partial';
+    if (statusFilter === 'wrong') return outcome === 'wrong';
+    return true;
+  });
+}
+
+export function maskApiKey(rawKey) {
+  const k = String(rawKey ?? '').trim();
+  if (k.length < 12) return '••••';
+  return `${k.slice(0, 6)}•••${k.slice(-4)}`;
+}
+
+export function getPacificDayKey(now = new Date()) {
+  const dt = now instanceof Date ? now : new Date(now);
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Los_Angeles',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(dt);
+  } catch {
+    return new Date(dt.getTime() - 8 * 3600_000).toISOString().slice(0, 10);
+  }
+}

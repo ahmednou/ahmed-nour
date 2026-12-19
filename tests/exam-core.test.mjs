@@ -36,7 +36,13 @@ import {
   findNextUnconfirmedAttemptId,
   classifyAnswerOutcome,
   buildQuickScoreOptions,
-  isModelAnswerUnlocked
+  isModelAnswerUnlocked,
+  computeOutputImageSize,
+  rotateCropRect90CW,
+  isAnswerSolved,
+  filterQuestionsUnified,
+  maskApiKey,
+  getPacificDayKey
 } from '../assets/core/exam-core.js';
 import {
   renderMathInlineHtml,
@@ -401,4 +407,50 @@ test('renderModelAnswerBlocksHtml structures law box, numbered steps, and whispe
   assert.equal((html.match(/class="law-item"/g) || []).length, 2);
   assert.ok(html.includes('class="step-item"'));
   assert.ok(html.includes('class="whisper-box"'));
+});
+
+test('isAnswerSolved detects choices, template values, or photos', () => {
+  assert.equal(isAnswerSolved({ selected_choice: '٢' }), true);
+  assert.equal(isAnswerSolved({ template_values: { a: '5' } }), true);
+  assert.equal(isAnswerSolved({ photo_path: 'e/a/q.jpg' }), true);
+  assert.equal(isAnswerSolved({ photo_preview_url: 'https://...' }), true);
+  assert.equal(isAnswerSolved({ selected_choice: null, template_values: {}, photo_path: null }), false);
+});
+
+test('filterQuestionsUnified filters by question_type and solved/outcome status', () => {
+  const items = [
+    { id: '1', question_type: 'mcq', selected_choice: '٢', teacher_score: 1, max_points: 1, ai_uncertain: false },
+    { id: '2', question_type: 'mcq', selected_choice: '٣', teacher_score: 0, max_points: 1, ai_uncertain: false },
+    { id: '3', question_type: 'written_steps', selected_choice: null, photo_path: 'p/3.jpg', teacher_score: 1.5, max_points: 3, ai_uncertain: true },
+    { id: '4', question_type: 'written_steps', selected_choice: null, template_values: {}, teacher_score: 0, max_points: 2, ai_uncertain: true }
+  ];
+  assert.deepEqual(filterQuestionsUnified(items, { typeFilter: 'mcq', statusFilter: 'all' }).map((x) => x.id), ['1', '2']);
+  assert.deepEqual(filterQuestionsUnified(items, { typeFilter: 'written', statusFilter: 'all' }).map((x) => x.id), ['3', '4']);
+  assert.deepEqual(filterQuestionsUnified(items, { typeFilter: 'all', statusFilter: 'correct' }).map((x) => x.id), ['1']);
+  assert.deepEqual(filterQuestionsUnified(items, { typeFilter: 'all', statusFilter: 'partial' }).map((x) => x.id), ['3']);
+  assert.deepEqual(filterQuestionsUnified(items, { typeFilter: 'all', statusFilter: 'wrong' }).map((x) => x.id), ['2', '4']);
+  assert.deepEqual(filterQuestionsUnified(items, { typeFilter: 'all', statusFilter: 'unanswered' }).map((x) => x.id), ['4']);
+  assert.deepEqual(filterQuestionsUnified(items, { typeFilter: 'all', statusFilter: 'solved' }).map((x) => x.id), ['1', '2', '3']);
+  assert.deepEqual(filterQuestionsUnified(items, { typeFilter: 'all', statusFilter: 'flagged' }).map((x) => x.id), ['3', '4']);
+});
+
+test('maskApiKey and getPacificDayKey format safely', () => {
+  assert.equal(maskApiKey('AIzaSyC66KuBnlykOHPVx2rRHR2LvWhoHw6KuKg'), 'AIzaSy•••KuKg');
+  assert.equal(maskApiKey('short'), '••••');
+  assert.match(getPacificDayKey(new Date('2026-12-19T20:00:00Z')), /^\d{4}-\d{2}-\d{2}$/);
+});
+
+test('computeOutputImageSize preserves aspect ratio, never upscales, and defaults maxEdge to 2200', () => {
+  assert.deepEqual(computeOutputImageSize(4000, 3000), { width: 2200, height: 1650, scale: 0.55 });
+  assert.deepEqual(computeOutputImageSize(1600, 1200), { width: 1600, height: 1200, scale: 1 });
+  assert.deepEqual(computeOutputImageSize(1000, 2000, 1500), { width: 750, height: 1500, scale: 0.75 });
+  assert.deepEqual(computeOutputImageSize(0, 0), { width: 1, height: 1, scale: 1 });
+});
+
+test('rotateCropRect90CW transforms crop coordinates accurately into rotated canvas bounds', () => {
+  const rotated = rotateCropRect90CW({ x: 10, y: 20, w: 30, h: 40 }, 100, 200);
+  assert.deepEqual(rotated, { x: 140, y: 10, w: 40, h: 30 });
+
+  const full = rotateCropRect90CW({ x: 0, y: 0, w: 100, h: 200 }, 100, 200);
+  assert.deepEqual(full, { x: 0, y: 0, w: 200, h: 100 });
 });
