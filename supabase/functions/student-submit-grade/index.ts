@@ -3,6 +3,12 @@ import { encodeBase64 } from 'https://deno.land/std@0.224.0/encoding/base64.ts';
 import { corsHeaders, jsonResponse } from '../_shared/cors.ts';
 import { getAdminClient } from '../_shared/supabase.ts';
 import {
+  getPacificDayKey,
+  pickAvailableGeminiKeys,
+  recordGeminiKeyUsage,
+  markGeminiKeyExhaustedAndRollover
+} from '../_shared/api-keys.ts';
+import {
   partitionGradingBatches,
   buildGeminiGradingPrompt,
   parseGeminiJson,
@@ -90,50 +96,77 @@ async function gradeAttemptInBackground(attempt: Record<string, unknown>) {
       });
     }
 
-    const geminiKey = Deno.env.get('GEMINI_API_KEY');
-    const geminiModel = Deno.env.get('GEMINI_MODEL') || 'gemini-2.5-pro';
+    const envGeminiKey = Deno.env.get('GEMINI_API_KEY');
+    const geminiModel = Deno.env.get('GEMINI_MODEL') || 'gemini-4-hydrogen';
     const batches = partitionGradingBatches(itemsForAi, 3);
     const gradedById = new Map<string, Record<string, unknown>>();
-    let geminiErrorNote = !geminiKey ? 'GEMINI_API_KEY missing' : '';
+    let geminiErrorNote = '';
 
-    if (geminiKey && batches.length > 0) {
-      for (const batch of batches) {
-        const textOnly = batch.map(({ photoBase64: _p, ...rest }) => rest);
-        const parts: Array<Record<string, unknown>> = [{ text: buildGeminiGradingPrompt(textOnly) }];
+    if (batches.length > 0) {
+      const today = getPacificDayKey();
+      const candidates = await pickAvailableGeminiKeys(admin, envGeminiKey);
+      if (candidates.length === 0) {
+        geminiErrorNote = 'انتهت الحصة اليومية لجميع مفاتيح الذكاء الاصطناعي المحفوظة.';
+      } else {
+        let keyIdx = 0;
+        for (const batch of batches) {
+          const textOnly = batch.map(({ photoBase64: _p, ...rest }) => rest);
+          const parts: Array<Record<string, unknown>> = [{ text: buildGeminiGradingPrompt(textOnly) }];
 
-        for (const item of batch) {
-          if (item.photoBase64) {
-            parts.push({ text: `صورة خطوات الطالب للسؤال ${item.question_id}:` });
-            parts.push({ inlineData: { mimeType: 'image/jpeg', data: item.photoBase64 } });
+          for (const item of batch) {
+            if (item.photoBase64) {
+              parts.push({ text: `صورة خطوات الطالب للسؤال ${item.question_id}:` });
+              parts.push({ inlineData: { mimeType: 'image/jpeg', data: item.photoBase64 } });
+            }
           }
-        }
 
-        const resp = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${geminiKey}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [{ role: 'user', parts }],
-              generationConfig: { responseMimeType: 'application/json', temperature: 0.1 }
-            })
+          let batchDone = false;
+          while (keyIdx < candidates.length && !batchDone) {
+            const cur = candidates[keyIdx];
+            const resp = await fetch(
+              `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${cur.apiKey}`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  contents: [{ role: 'user', parts }],
+                  generationConfig: { responseMimeType: 'application/json', temperature: 0.1 }
+                })
+              }
+            );
+
+            const payload = await resp.json();
+            if (!resp.ok) {
+              const msg = String(payload?.error?.message ?? 'API error').slice(0, 120);
+              const isQuota = resp.status === 429 || /RESOURCE_EXHAUSTED|quota/i.test(msg);
+              geminiErrorNote = `HTTP ${resp.status} (${geminiModel}): ${msg}`;
+              console.error('Gemini API error:', geminiErrorNote);
+              if (isQuota) {
+                const next = candidates[keyIdx + 1];
+                await markGeminiKeyExhaustedAndRollover(admin, cur, next, today, geminiErrorNote);
+                keyIdx += 1;
+                continue;
+              }
+              break;
+            }
+
+            await recordGeminiKeyUsage(admin, cur, today);
+            if (cur.id && cur.usedToday >= cur.dailyLimit && candidates[keyIdx + 1]) {
+              const next = candidates[keyIdx + 1];
+              await markGeminiKeyExhaustedAndRollover(admin, cur, next, today, 'Reached daily limit');
+              keyIdx += 1;
+            }
+
+            const rawText = payload?.candidates?.[0]?.content?.parts?.[0]?.text ?? '{"results":[]}';
+            const parsed = parseGeminiJson(rawText);
+            if (parsed.results.length === 0) {
+              geminiErrorNote = `Empty/unparsed JSON (${geminiModel})`;
+            }
+            for (const r of parsed.results) {
+              if (r.question_id) gradedById.set(String(r.question_id), r);
+            }
+            batchDone = true;
           }
-        );
-
-        const payload = await resp.json();
-        if (!resp.ok) {
-          const msg = String(payload?.error?.message ?? 'API error').slice(0, 120);
-          geminiErrorNote = `HTTP ${resp.status} (${geminiModel}): ${msg}`;
-          console.error('Gemini API error:', geminiErrorNote);
-          continue;
-        }
-        const rawText = payload?.candidates?.[0]?.content?.parts?.[0]?.text ?? '{"results":[]}';
-        const parsed = parseGeminiJson(rawText);
-        if (parsed.results.length === 0) {
-          geminiErrorNote = `Empty/unparsed JSON (${geminiModel})`;
-        }
-        for (const r of parsed.results) {
-          if (r.question_id) gradedById.set(String(r.question_id), r);
         }
       }
     }
