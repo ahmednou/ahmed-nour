@@ -42,7 +42,8 @@ import {
   isAnswerSolved,
   filterQuestionsUnified,
   maskApiKey,
-  getPacificDayKey
+  getPacificDayKey,
+  validateApiKeyFormInput
 } from '../assets/core/exam-core.js';
 import {
   renderMathInlineHtml,
@@ -453,4 +454,27 @@ test('rotateCropRect90CW transforms crop coordinates accurately into rotated can
 
   const full = rotateCropRect90CW({ x: 0, y: 0, w: 100, h: 200 }, 100, 200);
   assert.deepEqual(full, { x: 0, y: 0, w: 200, h: 100 });
+});
+
+test('validateApiKeyFormInput returns specific Arabic errors for missing label, missing key, short key, and normalizes valid input', () => {
+  const noLabel = validateApiKeyFormInput('   ', 'AIzaSyC66KuBnlykOHPVx2rRHR2LvWhoHw6KuKg', 20);
+  assert.equal(noLabel.ok, false);
+  assert.match(noLabel.error, /اسم المعلم/);
+
+  const noKey = validateApiKeyFormInput('أ/ أحمد', '  ', 20);
+  assert.equal(noKey.ok, false);
+  assert.match(noKey.error, /الصق مفتاح/);
+
+  const shortKey = validateApiKeyFormInput('أ/ أحمد', 'myLoginPass123', 20);
+  assert.equal(shortKey.ok, false);
+  assert.match(shortKey.error, /غير صحيح/);
+
+  const valid = validateApiKeyFormInput('  أ/ أحمد  ', '  AIzaSyC66KuBnlykOHPVx2rRHR2LvWhoHw6KuKg  ', '٢٥');
+  assert.deepEqual(valid, {
+    ok: true,
+    label: 'أ/ أحمد',
+    apiKey: 'AIzaSyC66KuBnlykOHPVx2rRHR2LvWhoHw6KuKg',
+    dailyLimit: 25,
+    error: ''
+  });
 });

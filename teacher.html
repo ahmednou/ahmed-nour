@@ -150,10 +150,22 @@
         </div>
 
         <h2 style="font-size:1rem;font-weight:900;">إضافة مفتاح <span class="math-ltr">Gemini API</span> جديد</h2>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin-top:8px;">
-          <input id="key-label" class="exam-input" placeholder="اسم المعلم / التسمية (مثال: مفتاح أ/ أحمد)">
-          <input id="key-secret" class="exam-input math-ltr" type="password" placeholder="AIzaSy...">
-          <input id="key-limit" class="exam-input math-ltr" type="number" value="20" min="1" max="10000" title="الحد اليومي للمفتاح">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:8px;">
+          <div>
+            <label class="field-label" for="key-label" style="margin-top:0;">اسم المعلم / التسمية</label>
+            <input id="key-label" name="teacher_alias_display" class="exam-input" type="text" autocomplete="off" data-lpignore="true" data-1p-ignore="true" placeholder="مثال: مفتاح أ/ أحمد">
+          </div>
+          <div>
+            <label class="field-label" for="key-secret" style="margin-top:0;">مفتاح <span class="math-ltr">Gemini API</span></label>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <input id="key-secret" name="gemini_token_entry" class="exam-input math-ltr key-secret-masked" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" placeholder="AIzaSy...">
+              <button id="btn-toggle-key-vis" type="button" class="btn-secondary" style="padding:10px 12px;flex-shrink:0;" title="إظهار أو إخفاء المفتاح" aria-label="إظهار أو إخفاء المفتاح">👁️</button>
+            </div>
+          </div>
+          <div>
+            <label class="field-label" for="key-limit" style="margin-top:0;">الحد اليومي للطلبات</label>
+            <input id="key-limit" name="gemini_daily_cap" class="exam-input math-ltr" type="number" autocomplete="off" value="20" min="1" max="10000">
+          </div>
         </div>
         <div style="display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap;">
           <button id="btn-add-key" type="button" class="btn-primary" style="max-width:200px;">+ حفظ المفتاح</button>

@@ -504,3 +504,20 @@ export function getPacificDayKey(now = new Date()) {
     return new Date(dt.getTime() - 8 * 3600_000).toISOString().slice(0, 10);
   }
 }
+
+export function validateApiKeyFormInput(label, apiKey, dailyLimit = 20) {
+  const cleanLabel = String(label ?? '').trim();
+  if (!cleanLabel) {
+    return { ok: false, label: '', apiKey: '', dailyLimit: 20, error: 'اكتب اسم المعلم أو التسمية أولاً.' };
+  }
+  const cleanKey = String(apiKey ?? '').trim();
+  if (!cleanKey) {
+    return { ok: false, label: cleanLabel, apiKey: '', dailyLimit: 20, error: 'الصق مفتاح \u2066Gemini API\u2069 أولاً.' };
+  }
+  if (cleanKey.length < 20 || /\s/.test(cleanKey)) {
+    return { ok: false, label: cleanLabel, apiKey: '', dailyLimit: 20, error: 'مفتاح \u2066Gemini API\u2069 غير صحيح (تأكد من نسخه كاملاً).' };
+  }
+  const parsedLimit = Math.round(Number(toAsciiDigits(dailyLimit)));
+  const cleanLimit = Number.isFinite(parsedLimit) && parsedLimit >= 1 ? Math.min(10000, parsedLimit) : 20;
+  return { ok: true, label: cleanLabel, apiKey: cleanKey, dailyLimit: cleanLimit, error: '' };
+}

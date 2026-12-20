@@ -1022,6 +1022,10 @@
 }
 
 /* Multi-Teacher API Keys Panel */
+.key-secret-masked {
+  -webkit-text-security: disc;
+}
+
 .keys-list {
   display: flex;
   flex-direction: column;

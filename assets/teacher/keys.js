@@ -1,4 +1,4 @@
-import { escapeHtml } from '../core/exam-core.js';
+import { escapeHtml, validateApiKeyFormInput } from '../core/exam-core.js';
 
 const el = (id) => document.getElementById(id);
 
@@ -142,6 +142,15 @@ export async function loadApiKeysPanel(state, ctx) {
 export function wireApiKeyEvents(state, ctx) {
   const addBtn = el('btn-add-key');
   const refreshBtn = el('btn-refresh-keys');
+  const visBtn = el('btn-toggle-key-vis');
+  if (visBtn) {
+    visBtn.onclick = () => {
+      const inp = el('key-secret');
+      if (!inp) return;
+      const masked = inp.classList.toggle('key-secret-masked');
+      visBtn.textContent = masked ? '👁️' : '🙈';
+    };
+  }
   if (refreshBtn) {
     refreshBtn.onclick = () => loadApiKeysPanel(state, ctx);
   }
@@ -149,21 +158,23 @@ export function wireApiKeyEvents(state, ctx) {
     addBtn.onclick = async () => {
       const msgEl = el('keys-msg');
       msgEl.textContent = '';
-      const label = el('key-label').value.trim();
-      const apiKey = el('key-secret').value.trim();
-      const dailyLimit = Number(el('key-limit').value) || 20;
-      if (!label || apiKey.length < 20) {
+      const check = validateApiKeyFormInput(
+        el('key-label').value,
+        el('key-secret').value,
+        el('key-limit').value
+      );
+      if (!check.ok) {
         msgEl.style.color = 'var(--rose)';
-        msgEl.textContent = 'اكتب اسم المعلم ومفتاح Gemini API صحيح.';
+        msgEl.textContent = check.error;
         return;
       }
       addBtn.disabled = true;
       try {
         state.apiKeysData = await callKeysFn(ctx.getSupabase(), {
           action: 'add',
-          label,
-          api_key: apiKey,
-          daily_limit: dailyLimit
+          label: check.label,
+          api_key: check.apiKey,
+          daily_limit: check.dailyLimit
         });
         el('key-label').value = '';
         el('key-secret').value = '';
