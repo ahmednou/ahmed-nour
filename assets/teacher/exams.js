@@ -1,4 +1,4 @@
-import { escapeHtml } from '../core/exam-core.js';
+import { escapeHtml, normalizeExamShortCode } from '../core/exam-core.js';
 import { renderMathInlineHtml, renderModelAnswerBlocksHtml } from '../core/math-html.js';
 
 const el = (id) => document.getElementById(id);
@@ -96,16 +96,21 @@ export function renderExams(state, { getSupabase, refreshAll }) {
   const wrap = el('exams-list');
   wrap.innerHTML = '';
 
+  const baseDir = window.location.pathname.replace(/\/(?:t\/?|teacher\.html)$/, '/');
   for (const ex of state.exams) {
     const card = document.createElement('div');
     card.style.cssText = 'border:1.5px solid var(--slate-200);border-radius:10px;padding:12px;margin-bottom:12px;background:#fff;';
-    const examUrl = `${window.location.origin}${window.location.pathname.replace(/teacher\.html$/, 'exam.html')}?exam=${encodeURIComponent(ex.id)}`;
+    const shortCode = normalizeExamShortCode(ex.short_code);
+    const legacyExamUrl = `${window.location.origin}${baseDir}exam.html?exam=${encodeURIComponent(ex.id)}`;
+    const shortExamUrl = shortCode ? `${window.location.origin}${baseDir}e/?c=${encodeURIComponent(shortCode)}` : '';
+    const examUrl = shortExamUrl || legacyExamUrl;
     card.innerHTML = `
       <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:flex-start;">
         <div>
           <strong style="font-size:0.96rem;">${escapeHtml(ex.title)}</strong>
           <div style="font-size:0.8rem;color:var(--slate-600);margin-top:2px;">
             ${escapeHtml(ex.grade_level || '')} • المدة: <strong>${escapeHtml(ex.duration_minutes)} دقيقة</strong>
+            ${shortCode ? ` • كود: <span class="badge badge-info math-ltr">e/?c=${escapeHtml(shortCode)}</span>` : ''}
           </div>
           <div style="font-size:0.78rem;color:var(--slate-700);margin-top:4px;">
             يفتح: ${escapeHtml(new Date(ex.open_at).toLocaleString('ar-EG'))}<br>
@@ -116,10 +121,10 @@ export function renderExams(state, { getSupabase, refreshAll }) {
       </div>
 
       <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;">
-        <button type="button" class="btn-secondary edit-time" style="padding:6px 10px;">⏰ تعديل الوقت والمدة</button>
+        <button type="button" class="btn-secondary edit-time" style="padding:6px 10px;">⏰ تعديل الوقت والكود</button>
         <button type="button" class="btn-secondary preview-exam" style="padding:6px 10px;">👁️ معاينة الأسئلة (٥ نسخ)</button>
         <a href="${escapeHtml(examUrl)}&teacher_preview=1" target="_blank" rel="noopener" class="btn-secondary" style="padding:6px 10px;text-decoration:none;display:inline-block;">🔗 فتح كطالب</a>
-        <button type="button" class="btn-secondary copy-link" style="padding:6px 10px;">نسخ الرابط</button>
+        <button type="button" class="btn-secondary copy-link" style="padding:6px 10px;">${shortCode ? 'نسخ الرابط المختصر' : 'نسخ الرابط'}</button>
         <button type="button" class="btn-secondary toggle-pub" style="padding:6px 10px;">${ex.is_published ? 'إيقاف' : 'نشر'}</button>
         <button type="button" class="btn-danger del-photos" style="padding:6px 10px;">🗑️ حذف صور الامتحان</button>
       </div>
@@ -131,6 +136,10 @@ export function renderExams(state, { getSupabase, refreshAll }) {
             <input type="number" min="5" max="300" class="exam-input math-ltr inp-dur" value="${escapeHtml(ex.duration_minutes)}">
           </div>
           <div>
+            <label class="field-label" style="margin-top:0;">كود مختصر للرابط (اختياري)</label>
+            <input type="text" class="exam-input math-ltr inp-short-code" placeholder="مثال: 3s" value="${escapeHtml(ex.short_code || '')}">
+          </div>
+          <div>
             <label class="field-label" style="margin-top:0;">موعد الفتح</label>
             <input type="datetime-local" class="exam-input math-ltr inp-open" value="${escapeHtml(toLocalInputValue(ex.open_at))}">
           </div>
@@ -140,7 +149,7 @@ export function renderExams(state, { getSupabase, refreshAll }) {
           </div>
         </div>
         <div style="display:flex;gap:8px;margin-top:10px;align-items:center;">
-          <button type="button" class="btn-primary save-time" style="max-width:160px;padding:8px 12px;">حفظ الموعد ✓</button>
+          <button type="button" class="btn-primary save-time" style="max-width:160px;padding:8px 12px;">حفظ التعديلات ✓</button>
           <span class="time-msg" style="font-size:0.82rem;font-weight:800;"></span>
         </div>
       </div>
@@ -152,8 +161,15 @@ export function renderExams(state, { getSupabase, refreshAll }) {
     card.querySelector('.save-time').onclick = async () => {
       const msg = card.querySelector('.time-msg');
       const dur = Number(card.querySelector('.inp-dur').value);
+      const rawCode = card.querySelector('.inp-short-code').value.trim();
+      const shortCodeVal = rawCode ? normalizeExamShortCode(rawCode) : null;
       const openVal = card.querySelector('.inp-open').value;
       const closeVal = card.querySelector('.inp-close').value;
+      if (rawCode && !shortCodeVal) {
+        msg.style.color = 'var(--rose)';
+        msg.textContent = 'الكود المختصر يجب أن يكون حروفاً وأرقاماً إنجليزية فقط (2 إلى 16 حرفاً، مثل 3s).';
+        return;
+      }
       if (!dur || dur < 1 || !openVal || !closeVal || Date.parse(closeVal) <= Date.parse(openVal)) {
         msg.style.color = 'var(--rose)';
         msg.textContent = 'تأكد أن وقت الإغلاق بعد وقت الفتح وأن المدة صحيحة.';
@@ -163,20 +179,29 @@ export function renderExams(state, { getSupabase, refreshAll }) {
         .from('exams')
         .update({
           duration_minutes: dur,
+          short_code: shortCodeVal,
           open_at: new Date(openVal).toISOString(),
           close_at: new Date(closeVal).toISOString()
         })
         .eq('id', ex.id);
       if (error) {
         msg.style.color = 'var(--rose)';
-        msg.textContent = error.message;
+        msg.textContent = error.code === '23505'
+          ? 'هذا الكود المختصر مستخدم في امتحان آخر.'
+          : error.message;
         return;
       }
       await refreshAll();
     };
 
     card.querySelector('.preview-exam').onclick = () => openExamPreview(ex, supabase);
-    card.querySelector('.copy-link').onclick = () => navigator.clipboard?.writeText(examUrl);
+    const copyBtn = card.querySelector('.copy-link');
+    copyBtn.onclick = async () => {
+      await navigator.clipboard?.writeText(examUrl);
+      const orig = copyBtn.textContent;
+      copyBtn.textContent = 'تم النسخ ✓';
+      setTimeout(() => { copyBtn.textContent = orig; }, 1500);
+    };
     card.querySelector('.toggle-pub').onclick = async () => {
       const { error } = await supabase
         .from('exams')

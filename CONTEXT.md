@@ -6,11 +6,12 @@ Arabic RTL mathematics learning center platform for **أ/ أحمد نورالد�
 
 ## Hosting & Backend
 
-- **Frontend:** Zero-build static HTML + CSS + ES Modules hosted on GitHub Pages (`https://ahmednou.github.io/teacher-website/`).
-- **Root Pages (keep at root for stable URLs):**
+- **Frontend:** Zero-build static HTML + CSS + ES Modules hosted on GitHub Pages (`https://ahmednou.github.io/ahmed-nour/`).
+- **Root Pages & Short Aliases (keep at root for stable URLs):**
   - `index.html` — Interactive lessons path (`lessons/`)
-  - `exam.html?exam=<uuid>` — Mobile-first student exam runner
-  - `teacher.html` — Authenticated teacher dashboard (`teacher_allowlist` + Supabase Auth)
+  - `exam.html?exam=<uuid>` (and `e/?c=<code>`) — Mobile-first student exam runner
+  - `student.html` (and `my/`) — Student personal dashboard
+  - `teacher.html` (and `t/`) — Authenticated teacher dashboard (`teacher_allowlist` + Supabase Auth)
 - **Supabase Project:** `Exams` (`vwllrylmwvazedvyakfz`, URL: `https://vwllrylmwvazedvyakfz.supabase.co`).
 - **AI Grading Secret:** Google AI Studio via `GEMINI_API_KEY` and `GEMINI_MODEL=gemini-4-hydrogen` inside Supabase Edge Function secrets (never in client code).
 

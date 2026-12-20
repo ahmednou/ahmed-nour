@@ -4,6 +4,23 @@ import { getAdminClient } from '../_shared/supabase.ts';
 import { verifyStudentCredentials } from '../_shared/student-auth.ts';
 import { classifyAnswerOutcome, isModelAnswerUnlocked } from '../_shared/exam-core.ts';
 
+const GRADE_CANONICAL: Record<string, string> = {
+  '4p': '4p', '٤ب': '4p', 'الصف الرابع الابتدائي': '4p',
+  '5p': '5p', '٥ب': '5p', 'الصف الخامس الابتدائي': '5p',
+  '6p': '6p', '٦ب': '6p', 'الصف السادس الابتدائي': '6p',
+  '1m': '1m', '١ع': '1m', 'الصف الأول الإعدادي': '1m',
+  '2m': '2m', '٢ع': '2m', 'الصف الثاني الإعدادي': '2m',
+  '3m': '3m', '٣ع': '3m', 'الصف الثالث الإعدادي': '3m',
+  '1s': '1s', '١ث': '1s', 'الصف الأول الثانوي': '1s',
+  '2s': '2s', '٢ث': '2s', 'الصف الثاني الثانوي': '2s',
+  '3s': '3s', '٣ث': '3s', 'الصف الثالث الثانوي': '3s'
+};
+
+function normGrade(val: unknown): string {
+  const s = String(val ?? '').trim();
+  return GRADE_CANONICAL[s] ?? s;
+}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') return jsonResponse({ error: 'Method not allowed' }, 405);
@@ -29,26 +46,55 @@ serve(async (req) => {
 
     const nowIso = new Date().toISOString();
 
-    const [{ data: grants }, { data: attempts }] = await Promise.all([
+    const [{ data: grants }, { data: attempts }, { data: openExams }] = await Promise.all([
       admin
         .from('exam_retake_grants')
-        .select('exam_id, expires_at, exam:exams(id, title, grade_level, is_published)')
+        .select('exam_id, expires_at, exam:exams(id, short_code, title, grade_level, is_published)')
         .eq('student_id', student.id)
         .gt('expires_at', nowIso),
       admin
         .from('exam_attempts')
-        .select('id, exam_id, exam_version_id, status, started_at, submitted_at, confirmed_at, teacher_total_score, exam:exams(id, title, grade_level, open_at, close_at)')
+        .select('id, exam_id, exam_version_id, status, started_at, submitted_at, confirmed_at, teacher_total_score, exam:exams(id, short_code, title, grade_level, open_at, close_at)')
         .eq('student_id', student.id)
-        .order('started_at', { ascending: false })
+        .order('started_at', { ascending: false }),
+      admin
+        .from('exams')
+        .select('id, short_code, title, grade_level, duration_minutes, open_at, close_at')
+        .eq('is_published', true)
+        .lte('open_at', nowIso)
+        .gt('close_at', nowIso)
+        .order('open_at', { ascending: false })
     ]);
 
     const retakeGrants = (grants ?? [])
       .filter((g: any) => g.exam && g.exam.is_published !== false)
       .map((g: any) => ({
         exam_id: g.exam_id,
+        short_code: g.exam.short_code ?? '',
         title: g.exam.title,
         grade_level: g.exam.grade_level ?? '',
         expires_at: g.expires_at
+      }));
+
+    const takenOrRetakeIds = new Set<string>([
+      ...(attempts ?? []).map((a: any) => a.exam_id),
+      ...retakeGrants.map((g: any) => g.exam_id)
+    ]);
+    const stuGrade = normGrade(student.grade_level);
+    const availableExams = (openExams ?? [])
+      .filter((ex: any) => {
+        if (takenOrRetakeIds.has(ex.id)) return false;
+        if (!stuGrade) return true;
+        const exGrade = normGrade(ex.grade_level);
+        return !exGrade || exGrade === stuGrade;
+      })
+      .map((ex: any) => ({
+        id: ex.id,
+        short_code: ex.short_code ?? '',
+        title: ex.title,
+        grade_level: ex.grade_level ?? '',
+        duration_minutes: ex.duration_minutes,
+        close_at: ex.close_at
       }));
 
     const attemptList = attempts ?? [];
@@ -155,6 +201,7 @@ serve(async (req) => {
         grade_level: student.grade_level ?? ''
       },
       retake_grants: retakeGrants,
+      available_exams: availableExams,
       attempts: formattedAttempts
     });
   } catch (err) {

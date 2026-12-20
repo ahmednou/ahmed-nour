@@ -136,6 +136,11 @@ function renderProfileHeader() {
   };
 }
 
+function buildExamHref(examId, shortCode) {
+  if (shortCode) return `e/?c=${encodeURIComponent(shortCode)}`;
+  return `exam.html?exam=${encodeURIComponent(examId)}`;
+}
+
 function renderRetakeGrants() {
   const wrap = el('dash-retakes-wrap');
   const grants = state.data?.retake_grants ?? [];
@@ -150,12 +155,56 @@ function renderRetakeGrants() {
           <strong>${escapeHtml(g.title)}</strong> — متاح حتى <span class="math-ltr">${escapeHtml(formatArDate(g.expires_at))}</span>
         </div>
       </div>
-      <a href="exam.html?exam=${encodeURIComponent(g.exam_id)}" class="btn-primary" style="width:auto;background:#d97706;text-decoration:none;">
+      <a href="${escapeHtml(buildExamHref(g.exam_id, g.short_code))}" class="btn-primary" style="width:auto;background:#d97706;text-decoration:none;">
         بدء الإعادة الآن ←
       </a>
     `;
     wrap.appendChild(card);
   }
+}
+
+function renderAvailableExams() {
+  const wrap = el('dash-available-wrap');
+  if (!wrap) return;
+  const available = state.data?.available_exams ?? [];
+  if (available.length === 0) {
+    wrap.innerHTML = '';
+    return;
+  }
+
+  const card = document.createElement('div');
+  card.className = 'exam-card';
+  card.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+      <h2 style="font-size:1.05rem;font-weight:900;">📝 امتحانات متاحة الآن لصفك</h2>
+      <span class="badge badge-ok">${available.length} متاح</span>
+    </div>
+    <div class="avail-list" style="margin-top:10px;display:flex;flex-direction:column;gap:10px;"></div>
+  `;
+  const list = card.querySelector('.avail-list');
+  for (const ex of available) {
+    const item = document.createElement('div');
+    item.className = 'review-queue-card';
+    item.innerHTML = `
+      <div>
+        <div style="font-weight:900;font-size:1rem;">${escapeHtml(ex.title || 'امتحان')}</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+          ${ex.grade_level ? `<span class="badge">${escapeHtml(getGradeLabel(ex.grade_level))}</span>` : ''}
+          <span class="badge badge-info">المدة: ${escapeHtml(ex.duration_minutes)} دقيقة</span>
+          ${ex.short_code ? `<span class="badge math-ltr">c=${escapeHtml(ex.short_code)}</span>` : ''}
+        </div>
+        <div style="font-size:0.78rem;color:var(--slate-600);margin-top:4px;">
+          يُغلق: ${escapeHtml(formatArDate(ex.close_at))}
+        </div>
+      </div>
+      <a href="${escapeHtml(buildExamHref(ex.id, ex.short_code))}" class="btn-primary" style="width:auto;text-decoration:none;padding:9px 16px;">
+        ابدأ الامتحان الآن ←
+      </a>
+    `;
+    list.appendChild(item);
+  }
+  wrap.innerHTML = '';
+  wrap.appendChild(card);
 }
 
 function renderExamsList() {
@@ -198,7 +247,7 @@ function renderExamsList() {
             ? `<div class="math-ltr" style="font-size:1.2rem;font-weight:900;color:var(--primary);">${escapeHtml(a.total_score ?? 0)} / ${escapeHtml(a.max_total_score)}</div>
                <button type="button" class="btn-secondary view-detail-btn" style="padding:8px 14px;">التفاصيل ←</button>`
             : isInProgress
-              ? `<a href="exam.html?exam=${encodeURIComponent(a.exam?.id || '')}" class="btn-primary" style="text-decoration:none;padding:8px 14px;">متابعة الامتحان ←</a>`
+              ? `<a href="${escapeHtml(buildExamHref(a.exam?.id || '', a.exam?.short_code))}" class="btn-primary" style="text-decoration:none;padding:8px 14px;">متابعة الامتحان ←</a>`
               : '<span style="font-size:0.86rem;font-weight:800;color:var(--slate-500);">الدرجة قيد المراجعة</span>'
         }
       </div>
@@ -389,6 +438,7 @@ function renderDashboard() {
   el('dash-home').classList.remove('hidden');
   renderProfileHeader();
   renderRetakeGrants();
+  renderAvailableExams();
   renderExamsList();
 }
 

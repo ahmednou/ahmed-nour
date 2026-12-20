@@ -6,11 +6,12 @@
 
 ## Last Verified Live State (2026-12-16)
 
-- **GitHub Repository:** `https://github.com/ahmednou/teacher-website` (branch `main`, GitHub Pages `built`)
+- **GitHub Repository:** `https://github.com/ahmednou/ahmed-nour` (branch `main`, GitHub Pages `built`)
 - **Live Pages:**
-  - `https://ahmednou.github.io/teacher-website/index.html` (Lessons home)
-  - `https://ahmednou.github.io/teacher-website/exam.html` (Student exam runner)
-  - `https://ahmednou.github.io/teacher-website/teacher.html` (Teacher dashboard; login `anour7234@gmail.com`)
+  - `https://ahmednou.github.io/ahmed-nour/index.html` (Lessons home)
+  - `https://ahmednou.github.io/ahmed-nour/exam.html` (and `/e/?c=<code>`) (Student exam runner)
+  - `https://ahmednou.github.io/ahmed-nour/student.html` (and `/my/`) (Student personal dashboard)
+  - `https://ahmednou.github.io/ahmed-nour/teacher.html` (and `/t/`) (Teacher dashboard; login `anour7234@gmail.com`)
 - **Supabase Project:** `Exams` (`vwllrylmwvazedvyakfz`, URL `https://vwllrylmwvazedvyakfz.supabase.co`)
   - **Migrations applied:** `001_exam_system.sql`, `002_security_hardening.sql`, `003_exam_qa_fixes.sql` (explicit `anon` revoke, `session_resume` event type, atomic `sync_attempt_cheat_count` RPC)
   - **Edge Functions (`ACTIVE`):**
@@ -21,11 +22,11 @@
 - **Live Published Exams:**
   1. **Title:** `امتحان شامل رياضيات — الصف الأول الثانوي (الترم الأول)`
      - **Exam ID:** `d6449d1a-97e0-4696-aaac-57898a7a739b`
-     - **URL:** `https://ahmednou.github.io/teacher-website/exam.html?exam=d6449d1a-97e0-4696-aaac-57898a7a739b`
+     - **URL:** `https://ahmednou.github.io/ahmed-nour/exam.html?exam=d6449d1a-97e0-4696-aaac-57898a7a739b` (`e/?c=1s`)
      - **Scope:** 5 versions × 21 questions (15 MCQ + 6 written/steps), all 5 `exam_versions` marked `verified_by_agent_at`
   2. **Title:** `امتحان شامل رياضيات — الصف الثالث الثانوي (الهندسة الفراغية)`
      - **Exam ID:** `9910aeb9-3151-4a8f-bc92-0b46b5760836`
-     - **URL:** `https://ahmednou.github.io/teacher-website/exam.html?exam=9910aeb9-3151-4a8f-bc92-0b46b5760836`
+     - **URL:** `https://ahmednou.github.io/ahmed-nour/exam.html?exam=9910aeb9-3151-4a8f-bc92-0b46b5760836` (`e/?c=3s`)
      - **Scope:** 5 versions × 30 questions (22 MCQ + 8 written/steps, 30 points total, 90 min, window `2026-12-18` to `2027-01-17`), diagrams at `assets/exam-diagrams/g3-solid-geom/{q07,q14,q16}.png` (HTTP 200), all 5 `exam_versions` marked `verified_by_agent_at`. Note: Versions 2–5 shuffle order/choices with identical numbers to V1.
 - **Local Test Suite:** `node --test tests/exam-core.test.mjs` → **21/21 passing**
 - **Live QA Deployment & DB Status (2026-12-16):**

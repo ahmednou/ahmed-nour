@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>جاري التحويل إلى الامتحان...</title>
+  <script>
+    window.location.replace('../exam.html' + window.location.search + window.location.hash);
+  </script>
+</head>
+<body>
+  <p style="font-family:sans-serif;text-align:center;margin-top:40px;">
+    جاري التحويل إلى صفحة الامتحان... <a id="fallback" href="../exam.html">اضغط هنا</a>
+  </p>
+  <script>
+    document.getElementById('fallback').href = '../exam.html' + window.location.search + window.location.hash;
+  </script>
+</body>
+</html>

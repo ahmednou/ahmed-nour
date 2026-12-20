@@ -521,3 +521,23 @@ export function validateApiKeyFormInput(label, apiKey, dailyLimit = 20) {
   const cleanLimit = Number.isFinite(parsedLimit) && parsedLimit >= 1 ? Math.min(10000, parsedLimit) : 20;
   return { ok: true, label: cleanLabel, apiKey: cleanKey, dailyLimit: cleanLimit, error: '' };
 }
+
+const SHORT_CODE_RE = /^[a-z0-9][a-z0-9-]{1,23}$/;
+
+export function normalizeExamShortCode(raw) {
+  const s = toAsciiDigits(raw).trim().toLowerCase();
+  return SHORT_CODE_RE.test(s) ? s : null;
+}
+
+export function parseExamLinkParams(search) {
+  const params = search instanceof URLSearchParams ? search : new URLSearchParams(String(search ?? ''));
+  const rawExam = String(params.get('exam') ?? '').trim();
+  const rawCode = String(params.get('c') ?? '').trim();
+  const isTeacherPreview = params.get('teacher_preview') === '1';
+
+  if (UUID_RE.test(rawExam)) {
+    return { examId: rawExam, examCode: normalizeExamShortCode(rawCode) ?? '', isTeacherPreview };
+  }
+  const code = normalizeExamShortCode(rawCode || rawExam) ?? '';
+  return { examId: '', examCode: code, isTeacherPreview };
+}

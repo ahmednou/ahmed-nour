@@ -7,8 +7,23 @@ import {
   validateStudentPin,
   validateFullNameAr,
   computeEffectiveDeadline,
-  isWithinAvailabilityWindow
+  isWithinAvailabilityWindow,
+  normalizeExamShortCode
 } from '../_shared/exam-core.ts';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function resolveExamRow(client: any, rawId: string, rawCode: string) {
+  const cols = 'id, short_code, title, grade_level, duration_minutes, open_at, close_at, is_published';
+  if (rawId && UUID_RE.test(rawId)) {
+    const { data } = await client.from('exams').select(cols).eq('id', rawId).maybeSingle();
+    return data;
+  }
+  const code = normalizeExamShortCode(rawCode || rawId);
+  if (!code) return null;
+  const { data } = await client.from('exams').select(cols).ilike('short_code', code).maybeSingle();
+  return data;
+}
 
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
@@ -16,9 +31,10 @@ serve(async (req) => {
 
   try {
     const body = await req.json();
-    const exam_id = String(body.exam_id ?? '').trim();
-    if (!exam_id) {
-      return jsonResponse({ error: 'معرّف الامتحان غير موجود.' }, 400);
+    const rawExamId = String(body.exam_id ?? '').trim();
+    const rawExamCode = String(body.exam_code ?? '').trim();
+    if (!rawExamId && !rawExamCode) {
+      return jsonResponse({ error: 'معرّف أو كود الامتحان غير موجود.' }, 400);
     }
 
     const nowIso = new Date().toISOString();
@@ -27,18 +43,13 @@ serve(async (req) => {
       const auth = await verifyTeacherJwt(req);
       if (!auth.ok) return jsonResponse({ error: auth.error }, 401);
 
-      const { data: exam } = await auth.admin
-        .from('exams')
-        .select('id, title, grade_level, duration_minutes, open_at, close_at, is_published')
-        .eq('id', exam_id)
-        .maybeSingle();
-
+      const exam = await resolveExamRow(auth.admin, rawExamId, rawExamCode);
       if (!exam) return jsonResponse({ error: 'الامتحان غير موجود.' }, 404);
 
       const { data: versions } = await auth.admin
         .from('exam_versions')
         .select('id, version_number')
-        .eq('exam_id', exam_id)
+        .eq('exam_id', exam.id)
         .order('version_number');
 
       if (!versions || versions.length === 0) {
@@ -82,15 +93,12 @@ serve(async (req) => {
 
     const mode = body.mode === 'register' ? 'register' : 'login';
     const admin = getAdminClient();
-    const { data: exam } = await admin
-      .from('exams')
-      .select('id, title, grade_level, duration_minutes, open_at, close_at, is_published')
-      .eq('id', exam_id)
-      .maybeSingle();
+    const exam = await resolveExamRow(admin, rawExamId, rawExamCode);
 
     if (!exam || !exam.is_published) {
       return jsonResponse({ error: 'هذا الامتحان غير متاح حالياً.' }, 404);
     }
+    const exam_id = exam.id;
 
     let student = null;
 

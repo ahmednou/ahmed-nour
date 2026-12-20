@@ -70,12 +70,12 @@ URL: https://vwllrylmwvazedvyakfz.supabase.co
 npx --yes supabase projects api-keys --project-ref vwllrylmwvazedvyakfz -o json
 ```
 
-- **النشر الحي:** منصة الصفحات تنشر من فرع `main` فقط (`https://ahmednou.github.io/teacher-website/`). انتظر نحو ٣٠–٦٠ ثانية بعد الدفع وتأكد من عودة حالة `200` لكل صورة مضافة قبل ربطها في قاعدة البيانات.
+- **النشر الحي:** منصة الصفحات تنشر من فرع `main` فقط (`https://ahmednou.github.io/ahmed-nour/`). انتظر نحو ٣٠–٦٠ ثانية بعد الدفع وتأكد من عودة حالة `200` لكل صورة مضافة قبل ربطها في قاعدة البيانات.
 - **مسار صور الأشكال الهندسية:**
 
 ```text
 assets/exam-diagrams/<exam-slug>/qXX.png
-https://ahmednou.github.io/teacher-website/assets/exam-diagrams/<exam-slug>/qXX.png
+https://ahmednou.github.io/ahmed-nour/assets/exam-diagrams/<exam-slug>/qXX.png
 ```
 
 - **مكان الملفات المؤقتة:** دائماً داخل مجلد المسودة `scratch` الخاص بالمحادثة — **لا تضع أي ملف اختبار أو مسودة في جذر المستودع**.

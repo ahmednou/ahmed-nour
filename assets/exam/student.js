@@ -14,16 +14,15 @@ import {
   splitInlineFractions,
   isInAppBrowser,
   buildChromeIntentUrl,
-  filterQuestionsUnified
+  filterQuestionsUnified,
+  parseExamLinkParams
 } from '../core/exam-core.js';
 import { renderQuestionCanvas } from './canvas.js';
 import { openCameraCropModal } from './camera.js';
 import { EGYPT_GRADES } from '../core/grades.js';
 import { renderMathInlineHtml } from '../core/math-html.js';
 
-const params = new URLSearchParams(window.location.search);
-const examId = params.get('exam')?.trim() || '';
-const isTeacherPreview = params.get('teacher_preview') === '1';
+const { examId, examCode, isTeacherPreview } = parseExamLinkParams(window.location.search);
 
 const state = {
   authMode: 'register',
@@ -770,7 +769,7 @@ el('btn-continue-inapp')?.addEventListener('click', () => {
 
 async function startExamFlow() {
   el('login-error').textContent = '';
-  if (!examId) {
+  if (!examId && !examCode) {
     el('login-error').textContent = 'رابط الامتحان غير مكتمل. افتح الرابط المرسل من المعلم.';
     return;
   }
@@ -805,6 +804,7 @@ async function startExamFlow() {
     payload = {
       mode: 'register',
       exam_id: examId,
+      exam_code: examCode,
       full_name: fullName,
       grade_level: el('inp-grade')?.value || '',
       student_phone: phone,
@@ -822,6 +822,7 @@ async function startExamFlow() {
     payload = {
       mode: 'login',
       exam_id: examId,
+      exam_code: examCode,
       student_phone: phone,
       pin_code: pinCheck.pin
     };
@@ -928,7 +929,7 @@ if (typeof ResizeObserver !== 'undefined') {
 window.addEventListener('orientationchange', () => setTimeout(scheduleCanvasResize, 120));
 
 async function initTeacherPreview() {
-  if (!isTeacherPreview || !examId) return;
+  if (!isTeacherPreview || (!examId && !examCode)) return;
   try {
     const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2');
     const sb = createClient(EXAM_CONFIG.SUPABASE_URL, EXAM_CONFIG.SUPABASE_ANON_KEY);
@@ -945,7 +946,7 @@ async function initTeacherPreview() {
         apikey: EXAM_CONFIG.SUPABASE_ANON_KEY,
         Authorization: `Bearer ${session.access_token}`
       },
-      body: JSON.stringify({ teacher_preview: true, exam_id: examId })
+      body: JSON.stringify({ teacher_preview: true, exam_id: examId, exam_code: examCode })
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'تعذر فتح معاينة المعلم.');

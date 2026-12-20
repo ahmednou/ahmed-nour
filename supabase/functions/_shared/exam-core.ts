@@ -154,3 +154,8 @@ export function isModelAnswerUnlocked(
   if (!Number.isFinite(nowMs) || !Number.isFinite(closeMs)) return false;
   return nowMs >= closeMs;
 }
+
+export function normalizeExamShortCode(raw: unknown): string | null {
+  const s = toAsciiDigits(raw).trim().toLowerCase();
+  return /^[a-z0-9][a-z0-9-]{1,23}$/.test(s) ? s : null;
+}

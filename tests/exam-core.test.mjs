@@ -43,7 +43,9 @@ import {
   filterQuestionsUnified,
   maskApiKey,
   getPacificDayKey,
-  validateApiKeyFormInput
+  validateApiKeyFormInput,
+  normalizeExamShortCode,
+  parseExamLinkParams
 } from '../assets/core/exam-core.js';
 import {
   renderMathInlineHtml,
@@ -302,8 +304,8 @@ test('isInAppBrowser detects WebViews and android-app referrers while allowing s
     false
   );
   assert.equal(
-    buildChromeIntentUrl('https://ahmednou.github.io/teacher-website/exam.html?exam=123'),
-    'intent://ahmednou.github.io/teacher-website/exam.html?exam=123#Intent;scheme=https;package=com.android.chrome;end'
+    buildChromeIntentUrl('https://ahmednou.github.io/ahmed-nour/exam.html?exam=123'),
+    'intent://ahmednou.github.io/ahmed-nour/exam.html?exam=123#Intent;scheme=https;package=com.android.chrome;end'
   );
   assert.equal(buildChromeIntentUrl('javascript:alert(1)'), '');
 });
@@ -439,6 +441,29 @@ test('maskApiKey and getPacificDayKey format safely', () => {
   assert.equal(maskApiKey('AIzaSyC66KuBnlykOHPVx2rRHR2LvWhoHw6KuKg'), 'AIzaSy•••KuKg');
   assert.equal(maskApiKey('short'), '••••');
   assert.match(getPacificDayKey(new Date('2026-12-19T20:00:00Z')), /^\d{4}-\d{2}-\d{2}$/);
+});
+
+test('normalizeExamShortCode validates and normalizes short exam codes', () => {
+  assert.equal(normalizeExamShortCode(' 3S-Geo '), '3s-geo');
+  assert.equal(normalizeExamShortCode('1s'), '1s');
+  assert.equal(normalizeExamShortCode('a'), null);
+  assert.equal(normalizeExamShortCode('-bad'), null);
+  assert.equal(normalizeExamShortCode('bad code!'), null);
+});
+
+test('parseExamLinkParams resolves UUID exam, ?c= code, non-UUID ?exam= code, and preview flag', () => {
+  assert.deepEqual(
+    parseExamLinkParams('?exam=9910aeb9-3151-4a8f-bc92-0b46b5760836'),
+    { examId: '9910aeb9-3151-4a8f-bc92-0b46b5760836', examCode: '', isTeacherPreview: false }
+  );
+  assert.deepEqual(
+    parseExamLinkParams('?c=3S&teacher_preview=1'),
+    { examId: '', examCode: '3s', isTeacherPreview: true }
+  );
+  assert.deepEqual(
+    parseExamLinkParams('?exam=1S'),
+    { examId: '', examCode: '1s', isTeacherPreview: false }
+  );
 });
 
 test('computeOutputImageSize preserves aspect ratio, never upscales, and defaults maxEdge to 2200', () => {

@@ -5,7 +5,7 @@ Never publish an exam link to real students until a fresh context passes this ch
 ## Rules
 
 - Dispatch a **fresh subagent** (with zero access to the source PDF, answer keys, or upload script).
-- Give it **only** the live URL: `https://ahmednou.github.io/teacher-website/exam.html?exam=<exam_id>`.
+- Give it **only** the live URL: `https://ahmednou.github.io/ahmed-nour/exam.html?exam=<exam_id>` (or `https://ahmednou.github.io/ahmed-nour/e/?c=<code>`).
 
 ## Verification Checklist (Python Playwright + Edge `msedge` at `390x844`)
 
