@@ -1,4 +1,4 @@
-import { formatDurationAr, escapeHtml } from '../core/exam-core.js';
+import { formatDurationAr, formatAttemptEventAr, escapeHtml } from '../core/exam-core.js';
 
 const el = (id) => document.getElementById(id);
 
@@ -23,11 +23,15 @@ export function renderTimingsForAttempt(state, attemptId) {
   }
 
   for (const ev of att.events) {
+    const qLabel =
+      ev.question_order === '-' || ev.question_order === null || ev.question_order === undefined || ev.question_order === ''
+        ? '-'
+        : `س${ev.question_order}`;
     const tr = document.createElement('tr');
     tr.innerHTML = `
       <td>${escapeHtml(new Date(ev.occurred_at).toLocaleTimeString('ar-EG'))}</td>
-      <td>${escapeHtml(ev.event_type)}</td>
-      <td>س${escapeHtml(ev.question_order)}</td>
+      <td>${escapeHtml(formatAttemptEventAr(ev.event_type))}</td>
+      <td>${escapeHtml(qLabel)}</td>
       <td>${escapeHtml(ev.duration_away_seconds ? formatDurationAr(ev.duration_away_seconds) : '-')}</td>
     `;
     evTbody.appendChild(tr);

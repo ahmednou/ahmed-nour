@@ -53,7 +53,8 @@ import {
   parseMathTokens,
   parseCanvasLineSegments,
   hasCanvasRichMath,
-  findFirstUngradedIndex
+  findFirstUngradedIndex,
+  formatAttemptEventAr
 } from '../assets/core/exam-core.js';
 import {
   renderMathInlineHtml,
@@ -693,4 +694,15 @@ test('findFirstUngradedIndex prioritizes null teacher_score, ai_uncertain, then 
     ),
     0
   );
+});
+
+test('formatAttemptEventAr translates known events to clear Arabic and keeps unknown fallback', () => {
+  assert.match(formatAttemptEventAr('warning_shown'), /تحذير أول/);
+  assert.match(formatAttemptEventAr('tab_hidden'), /خرج من شاشة الامتحان/);
+  assert.match(formatAttemptEventAr('tab_visible'), /رجع لشاشة الامتحان/);
+  assert.match(formatAttemptEventAr('rapid_exits'), /تبديل سريع/);
+  assert.match(formatAttemptEventAr('session_resume'), /أعاد فتح الامتحان/);
+  assert.match(formatAttemptEventAr('camera_fallback_open'), /الكاميرا/);
+  assert.equal(formatAttemptEventAr('custom_event'), 'custom_event');
+  assert.equal(formatAttemptEventAr(''), '-');
 });

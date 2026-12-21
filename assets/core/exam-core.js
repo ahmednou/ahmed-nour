@@ -912,3 +912,19 @@ export function findFirstUngradedIndex(deck, gradedIds = new Set()) {
   }
   return 0;
 }
+
+const ATTEMPT_EVENT_LABELS_AR = {
+  warning_shown: '⚠️ ظهر تحذير أول للطالب (أول خروج من الامتحان)',
+  tab_hidden: '🚪 خرج من شاشة الامتحان (بدّل تطبيق أو الشاشة قفلت)',
+  tab_visible: '↩️ رجع لشاشة الامتحان',
+  rapid_exits: '⚡ تبديل سريع متكرر (خرج ورجع ٣ مرات بسرعة)',
+  session_resume: '🔄 أعاد فتح الامتحان (تحديث صفحة أو دخول من جهاز آخر)',
+  camera_fallback_open: '📷 فتح الكاميرا أو معرض الصور لرفع خطوات الحل',
+  window_blur: '🚪 خرج من نافذة الامتحان',
+  window_focus: '↩️ رجع لنافذة الامتحان'
+};
+
+export function formatAttemptEventAr(eventType) {
+  const key = String(eventType ?? '').trim();
+  return ATTEMPT_EVENT_LABELS_AR[key] ?? (key || '-');
+}

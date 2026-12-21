@@ -97,9 +97,34 @@ function clearLocalDraft(attemptId) {
   localStorage.removeItem(`exam_peeks_${attemptId}`);
 }
 
+let wakeLockSentinel = null;
+
+async function acquireWakeLock() {
+  if (!('wakeLock' in navigator) || !navigator.wakeLock?.request) return;
+  try {
+    if (wakeLockSentinel && !wakeLockSentinel.released) return;
+    wakeLockSentinel = await navigator.wakeLock.request('screen');
+    wakeLockSentinel.addEventListener?.('release', () => {
+      wakeLockSentinel = null;
+    });
+  } catch {
+    // ignore unsupported/battery-saver wake lock errors
+  }
+}
+
+function releaseWakeLock() {
+  try {
+    wakeLockSentinel?.release?.();
+  } catch {
+    // ignore release errors
+  }
+  wakeLockSentinel = null;
+}
+
 function lockOutReplacedSession(message) {
   if (state.sessionReplaced) return;
   state.sessionReplaced = true;
+  releaseWakeLock();
   clearInterval(state.timerHandle);
   clearInterval(state.syncHandle);
   clearTimeout(state.syncDebounceHandle);
@@ -702,8 +727,14 @@ function setupAntiCheatListeners() {
   };
 
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) onLeave();
-    else onReturn();
+    if (document.hidden) {
+      onLeave();
+    } else {
+      onReturn();
+      if (state.attempt && !state.submitting && !state.sessionReplaced) {
+        acquireWakeLock();
+      }
+    }
   });
   window.addEventListener('blur', onLeave);
   window.addEventListener('focus', onReturn);
@@ -748,6 +779,7 @@ async function submitExam(isCutoff = false) {
   }
 
   state.submitting = true;
+  releaseWakeLock();
   clearInterval(state.timerHandle);
   clearInterval(state.syncHandle);
   clearTimeout(state.syncDebounceHandle);
@@ -987,6 +1019,7 @@ async function startExamFlow() {
     showViolationBanner();
 
     setupAntiCheatListeners();
+    acquireWakeLock();
     startCountdownTimer();
     prefetchExamDiagrams(state.questions.map((q) => q.diagram_url));
     openQuestionAt(0);
