@@ -1,0 +1,290 @@
+import { EXAM_CONFIG } from './config.js';
+import {
+  detectLoginIdentifierKind,
+  normalizeEgyptPhone,
+  validateFullNameAr,
+  validateStudentPin
+} from './exam-core.js';
+import { EGYPT_GRADES } from './grades.js';
+
+const STUDENT_SESSION_KEY = 'exam_portal_student_session';
+const el = (id) => document.getElementById(id);
+
+let supabasePromise = null;
+async function getSupabase() {
+  if (!supabasePromise) {
+    supabasePromise = import('https://esm.sh/@supabase/supabase-js@2').then(({ createClient }) =>
+      createClient(EXAM_CONFIG.SUPABASE_URL, EXAM_CONFIG.SUPABASE_ANON_KEY)
+    );
+  }
+  return supabasePromise;
+}
+
+const NETWORK_ERR_AR =
+  'تعذر الاتصال بالخادم — تأكد من الإنترنت أو بدّل بين الواي فاي وباقة الموبايل، وافتح الرابط في Google Chrome.';
+
+async function callStudentDashboard(payload, { retries = 1, timeoutMs = 15000 } = {}) {
+  const url = `${EXAM_CONFIG.SUPABASE_URL}/functions/v1/student-dashboard`;
+  const headers = {
+    'Content-Type': 'application/json',
+    apikey: EXAM_CONFIG.SUPABASE_ANON_KEY,
+    Authorization: `Bearer ${EXAM_CONFIG.SUPABASE_ANON_KEY}`
+  };
+  const body = JSON.stringify(payload);
+
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let res;
+    try {
+      res = await fetch(url, { method: 'POST', headers, body, signal: controller.signal });
+    } catch {
+      clearTimeout(timer);
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, 600));
+        continue;
+      }
+      throw new Error(NETWORK_ERR_AR);
+    }
+    clearTimeout(timer);
+
+    if (res.status >= 500 && attempt < retries) {
+      await new Promise((r) => setTimeout(r, 600));
+      continue;
+    }
+
+    let data = {};
+    try {
+      data = await res.json();
+    } catch {
+      if (res.status >= 500) throw new Error(NETWORK_ERR_AR);
+    }
+    if (!res.ok) throw new Error(data.error || 'تعذر تسجيل الدخول.');
+    return data;
+  }
+  throw new Error(NETWORK_ERR_AR);
+}
+
+function saveStudentSession(phone, pin) {
+  sessionStorage.setItem(STUDENT_SESSION_KEY, JSON.stringify({ phone, pin }));
+  localStorage.setItem('exam_student_phone', phone);
+}
+
+function populateGradeSelect() {
+  const sel = el('reg-grade');
+  if (!sel) return;
+  sel.innerHTML = '<option value="">اختر صفك الدراسي...</option>';
+  for (const g of EGYPT_GRADES) {
+    const opt = document.createElement('option');
+    opt.value = g.id;
+    opt.textContent = `${g.label} (${g.short})`;
+    sel.appendChild(opt);
+  }
+}
+
+async function checkExistingSession() {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('logout') === '1') {
+    sessionStorage.removeItem(STUDENT_SESSION_KEY);
+    return;
+  }
+
+  const rawStu = sessionStorage.getItem(STUDENT_SESSION_KEY);
+  if (rawStu) {
+    try {
+      const parsed = JSON.parse(rawStu);
+      if (parsed?.phone && parsed?.pin) {
+        window.location.replace('student.html');
+        return;
+      }
+    } catch {
+      sessionStorage.removeItem(STUDENT_SESSION_KEY);
+    }
+  }
+
+  try {
+    const supabase = await getSupabase();
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session?.user?.email) {
+      const { data: allowed } = await supabase
+        .from('teacher_allowlist')
+        .select('email')
+        .ilike('email', session.user.email)
+        .maybeSingle();
+      if (allowed) {
+        window.location.replace('teacher.html');
+      }
+    }
+  } catch {
+    // Stay on login page if auth check fails offline
+  }
+}
+
+function syncSecretPrompt() {
+  const kind = detectLoginIdentifierKind(el('portal-identifier').value);
+  const label = el('secret-label');
+  const secret = el('portal-secret');
+  if (kind === 'student') {
+    label.innerHTML = 'الكود السري (<span class="math-ltr">PIN</span>)';
+    secret.placeholder = '••••';
+    secret.inputMode = 'numeric';
+    secret.autocomplete = 'current-password';
+  } else if (kind === 'teacher') {
+    label.textContent = 'كلمة المرور';
+    secret.placeholder = '••••••••';
+    secret.inputMode = 'text';
+    secret.autocomplete = 'current-password';
+  } else {
+    label.innerHTML = 'الكود السري (<span class="math-ltr">PIN</span>) أو كلمة المرور';
+    secret.placeholder = '••••';
+    secret.inputMode = 'text';
+    secret.autocomplete = 'current-password';
+  }
+}
+
+function init() {
+  populateGradeSelect();
+
+  const savedPhone = localStorage.getItem('exam_student_phone');
+  if (savedPhone) {
+    el('portal-identifier').value = savedPhone;
+    syncSecretPrompt();
+  }
+
+  el('portal-identifier').addEventListener('input', () => {
+    el('portal-login-error').textContent = '';
+    syncSecretPrompt();
+  });
+
+  el('toggle-secret-btn').addEventListener('click', () => {
+    const inp = el('portal-secret');
+    const isPwd = inp.type === 'password';
+    inp.type = isPwd ? 'text' : 'password';
+    el('toggle-secret-btn').textContent = isPwd ? '🙈' : '👁️';
+  });
+
+  el('open-register-btn').addEventListener('click', () => {
+    el('portal-login-error').textContent = '';
+    el('login-mode-box').classList.add('hidden');
+    el('register-mode-box').classList.remove('hidden');
+  });
+
+  el('back-to-login-btn').addEventListener('click', () => {
+    el('portal-reg-error').textContent = '';
+    el('register-mode-box').classList.add('hidden');
+    el('login-mode-box').classList.remove('hidden');
+  });
+
+  el('portal-login-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = el('portal-login-error');
+    errEl.textContent = '';
+    const rawId = el('portal-identifier').value.trim();
+    const secret = el('portal-secret').value;
+    const kind = detectLoginIdentifierKind(rawId);
+
+    if (kind === 'unknown') {
+      errEl.textContent = 'اكتب رقم هاتفك المصري أو بريد المعلم الإلكتروني.';
+      return;
+    }
+
+    const btn = el('btn-portal-login');
+    btn.disabled = true;
+    btn.textContent = 'جاري الدخول...';
+
+    try {
+      if (kind === 'teacher') {
+        if (!secret) throw new Error('اكتب كلمة مرور المعلم.');
+        const supabase = await getSupabase();
+        const email = rawId.toLowerCase();
+        const { data, error } = await supabase.auth.signInWithPassword({ email, password: secret });
+        if (error) throw new Error(error.message);
+
+        const { data: allowed, error: allowErr } = await supabase
+          .from('teacher_allowlist')
+          .select('email')
+          .ilike('email', data.user.email)
+          .maybeSingle();
+        if (allowErr) throw new Error(`خطأ في التحقق من الصلاحية: ${allowErr.message}`);
+        if (!allowed) {
+          await supabase.auth.signOut();
+          throw new Error('هذا الحساب غير مصرح له بالدخول للوحة المعلم.');
+        }
+        window.location.href = 'teacher.html';
+        return;
+      }
+
+      const phone = normalizeEgyptPhone(rawId);
+      const pinCheck = validateStudentPin(secret);
+      if (!phone || !pinCheck.ok) {
+        throw new Error('اكتب رقم هاتفك المصري والكود السري (٤ إلى ٦ أرقام).');
+      }
+      await callStudentDashboard({ student_phone: phone, pin_code: pinCheck.pin });
+      saveStudentSession(phone, pinCheck.pin);
+      window.location.href = 'student.html';
+    } catch (err) {
+      errEl.textContent = err.message || 'تعذر تسجيل الدخول.';
+      btn.disabled = false;
+      btn.textContent = 'دخول ←';
+    }
+  });
+
+  el('portal-register-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = el('portal-reg-error');
+    errEl.textContent = '';
+
+    const fullName = el('reg-name').value.trim().replace(/\s+/g, ' ');
+    const gradeLevel = el('reg-grade').value;
+    const phone = normalizeEgyptPhone(el('reg-phone').value);
+    const guardian = normalizeEgyptPhone(el('reg-guardian').value);
+    const pinCheck = validateStudentPin(el('reg-pin').value, el('reg-pin2').value);
+
+    if (!validateFullNameAr(fullName)) {
+      errEl.textContent = 'اكتب الاسم ثلاثياً على الأقل (٣ كلمات صحيحة).';
+      return;
+    }
+    if (!gradeLevel) {
+      errEl.textContent = 'اختر الصف الدراسي.';
+      return;
+    }
+    if (!phone || !guardian) {
+      errEl.textContent = 'تأكد من صحة رقم هاتف الطالب ورقم ولي الأمر المصري.';
+      return;
+    }
+    if (phone === guardian) {
+      errEl.textContent = 'رقم ولي الأمر يجب أن يكون مختلفاً عن رقم الطالب.';
+      return;
+    }
+    if (!pinCheck.ok) {
+      errEl.textContent = pinCheck.error;
+      return;
+    }
+
+    const btn = el('btn-portal-register');
+    btn.disabled = true;
+    btn.textContent = 'جاري إنشاء الحساب...';
+
+    try {
+      await callStudentDashboard({
+        action: 'register',
+        full_name: fullName,
+        grade_level: gradeLevel,
+        student_phone: phone,
+        guardian_phone: guardian,
+        pin_code: pinCheck.pin,
+        pin_confirm: el('reg-pin2').value
+      });
+      saveStudentSession(phone, pinCheck.pin);
+      window.location.href = 'student.html';
+    } catch (err) {
+      errEl.textContent = err.message || 'تعذر إنشاء الحساب.';
+      btn.disabled = false;
+      btn.textContent = 'إنشاء الحساب والدخول لبروفايلي ←';
+    }
+  });
+
+  checkExistingSession();
+}
+
+init();

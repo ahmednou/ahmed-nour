@@ -143,7 +143,7 @@ serve(async (req) => {
       const { data: inserted, error: stuErr } = await admin
         .from('students')
         .insert({
-          full_name: cleanName,
+          full_name: cleanName.replace(/\s+/g, ' '),
           student_phone: phone,
           guardian_phone: guardian,
           grade_level: gradeLevel,
@@ -152,7 +152,15 @@ serve(async (req) => {
         .select('id, full_name, student_phone, guardian_phone, grade_level')
         .single();
 
-      if (stuErr) throw stuErr;
+      if (stuErr) {
+        if (stuErr.code === '23505') {
+          return jsonResponse(
+            { error: 'هذا الاسم أو الرقم مسجّل بالفعل لطالب آخر — اختر (طالب مسجّل من قبل) وادخل برقم هاتفك والكود السري.' },
+            409
+          );
+        }
+        throw stuErr;
+      }
       student = inserted;
     } else {
       const authRes = await verifyStudentCredentials(admin, body.student_phone, body.pin_code);
@@ -183,20 +191,21 @@ serve(async (req) => {
         return jsonResponse({ error: 'الامتحان مغلق حالياً خارج الموعد المحدد.' }, 403);
       }
 
-      const { data: versions } = await admin
-        .from('exam_versions')
-        .select('id, version_number')
-        .eq('exam_id', exam_id)
-        .order('version_number');
+      const [{ data: versions }, { count }] = await Promise.all([
+        admin
+          .from('exam_versions')
+          .select('id, version_number')
+          .eq('exam_id', exam_id)
+          .order('version_number'),
+        admin
+          .from('exam_attempts')
+          .select('id', { count: 'exact', head: true })
+          .eq('exam_id', exam_id)
+      ]);
 
       if (!versions || versions.length === 0) {
         return jsonResponse({ error: 'لا توجد نسخ متاحة لهذا الامتحان.' }, 500);
       }
-
-      const { count } = await admin
-        .from('exam_attempts')
-        .select('id', { count: 'exact', head: true })
-        .eq('exam_id', exam_id);
 
       const picked = versions[(count ?? 0) % versions.length];
       const effectiveClose =
@@ -250,29 +259,38 @@ serve(async (req) => {
       }
     }
 
-    const { data: questions } = await admin
-      .from('questions')
-      .select('id, order_index, question_type, prompt_text, diagram_url, choices, answer_template, require_photo, max_points')
-      .eq('exam_version_id', attempt.exam_version_id)
-      .order('order_index');
+    const [{ data: questions }, { data: savedAnswers }] = await Promise.all([
+      admin
+        .from('questions')
+        .select('id, order_index, question_type, prompt_text, diagram_url, choices, answer_template, require_photo, max_points')
+        .eq('exam_version_id', attempt.exam_version_id)
+        .order('order_index'),
+      admin
+        .from('attempt_answers')
+        .select('question_id, selected_choice, template_values, photo_path, total_seconds, reopen_count, teacher_score, teacher_note')
+        .eq('attempt_id', attempt.id)
+    ]);
 
-    const { data: savedAnswers } = await admin
-      .from('attempt_answers')
-      .select('question_id, selected_choice, template_values, photo_path, total_seconds, reopen_count, teacher_score, teacher_note')
-      .eq('attempt_id', attempt.id);
+    const photoPaths = (savedAnswers ?? [])
+      .map((row: any) => row.photo_path)
+      .filter((p: any): p is string => Boolean(p && String(p).trim()));
 
-    const enrichedSavedAnswers = await Promise.all(
-      (savedAnswers ?? []).map(async (row: any) => {
-        let photo_preview_url: string | null = null;
-        if (row.photo_path) {
-          const { data } = await admin.storage
-            .from('exam-uploads')
-            .createSignedUrl(row.photo_path, 7200);
-          photo_preview_url = data?.signedUrl ?? null;
+    const signedUrlMap = new Map<string, string>();
+    if (photoPaths.length > 0) {
+      const { data: signedList } = await admin.storage
+        .from('exam-uploads')
+        .createSignedUrls(photoPaths, 7200);
+      for (const item of signedList ?? []) {
+        if (item?.path && item?.signedUrl) {
+          signedUrlMap.set(item.path, item.signedUrl);
         }
-        return { ...row, photo_preview_url };
-      })
-    );
+      }
+    }
+
+    const enrichedSavedAnswers = (savedAnswers ?? []).map((row: any) => ({
+      ...row,
+      photo_preview_url: row.photo_path ? (signedUrlMap.get(row.photo_path) ?? null) : null
+    }));
 
     return jsonResponse({
       preview_mode: false,

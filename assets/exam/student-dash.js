@@ -3,11 +3,13 @@ import {
   escapeHtml,
   normalizeEgyptPhone,
   validateStudentPin,
-  filterQuestionsUnified
+  filterQuestionsUnified,
+  classifyAttemptLifecycle
 } from '../core/exam-core.js';
 import { renderMathInlineHtml, renderModelAnswerBlocksHtml } from '../core/math-html.js';
 import { EGYPT_GRADES, getGradeLabel } from '../core/grades.js';
 
+const STUDENT_SESSION_KEY = 'exam_portal_student_session';
 const el = (id) => document.getElementById(id);
 
 const state = {
@@ -20,19 +22,49 @@ const state = {
   detailExpandedIds: new Set()
 };
 
-async function callDashboard(payload) {
-  const res = await fetch(`${EXAM_CONFIG.SUPABASE_URL}/functions/v1/student-dashboard`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      apikey: EXAM_CONFIG.SUPABASE_ANON_KEY,
-      Authorization: `Bearer ${EXAM_CONFIG.SUPABASE_ANON_KEY}`
-    },
-    body: JSON.stringify(payload)
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'تعذر تحميل بيانات الطالب.');
-  return data;
+const NETWORK_ERR_AR =
+  'تعذر الاتصال بالخادم — تأكد من الإنترنت أو بدّل بين الواي فاي وباقة الموبايل، وافتح الرابط في Google Chrome.';
+
+async function callDashboard(payload, { retries = 1, timeoutMs = 15000 } = {}) {
+  const url = `${EXAM_CONFIG.SUPABASE_URL}/functions/v1/student-dashboard`;
+  const headers = {
+    'Content-Type': 'application/json',
+    apikey: EXAM_CONFIG.SUPABASE_ANON_KEY,
+    Authorization: `Bearer ${EXAM_CONFIG.SUPABASE_ANON_KEY}`
+  };
+  const body = JSON.stringify(payload);
+
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let res;
+    try {
+      res = await fetch(url, { method: 'POST', headers, body, signal: controller.signal });
+    } catch {
+      clearTimeout(timer);
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, 600));
+        continue;
+      }
+      throw new Error(NETWORK_ERR_AR);
+    }
+    clearTimeout(timer);
+
+    if (res.status >= 500 && attempt < retries) {
+      await new Promise((r) => setTimeout(r, 600));
+      continue;
+    }
+
+    let data = {};
+    try {
+      data = await res.json();
+    } catch {
+      if (res.status >= 500) throw new Error(NETWORK_ERR_AR);
+    }
+    if (!res.ok) throw new Error(data.error || 'تعذر تحميل بيانات الطالب.');
+    return data;
+  }
+  throw new Error(NETWORK_ERR_AR);
 }
 
 function formatArDate(iso) {
@@ -86,8 +118,18 @@ function openPhotoLightbox(url) {
 }
 
 function renderProfileHeader() {
-  const { student, attempts } = state.data;
-  const confirmedCount = (attempts ?? []).filter((a) => a.status === 'confirmed').length;
+  const { student, attempts, available_exams } = state.data;
+  const confirmedAttempts = (attempts ?? []).filter((a) => a.status === 'confirmed');
+  const confirmedCount = confirmedAttempts.length;
+  const availableCount = (available_exams ?? []).length;
+  const avgPct = confirmedAttempts.length
+    ? Math.round(
+        confirmedAttempts.reduce((sum, a) => {
+          const max = Number(a.max_total_score) || 0;
+          return sum + (max > 0 ? ((Number(a.total_score) || 0) / max) * 100 : 0);
+        }, 0) / confirmedAttempts.length
+      )
+    : null;
   const gradeOptions = EGYPT_GRADES.map(
     (g) => `<option value="${g.id}" ${student.grade_level === g.id ? 'selected' : ''}>${escapeHtml(g.label)} (${escapeHtml(g.short)})</option>`
   ).join('');
@@ -110,9 +152,19 @@ function renderProfileHeader() {
           <button id="btn-save-grade" type="button" class="btn-secondary" style="padding:6px 10px;font-size:0.82rem;">حفظ الصف</button>
         </div>
       </div>
-      <div style="text-align:center;background:#eef2ff;padding:10px 18px;border-radius:12px;">
-        <div style="font-size:0.78rem;color:#3730a3;font-weight:800;">الامتحانات المعتمدة</div>
-        <div class="math-ltr" style="font-size:1.45rem;font-weight:900;color:var(--primary);">${confirmedCount}</div>
+      <div class="stats-grid-3">
+        <div class="stat-box indigo">
+          <div class="stat-label">امتحانات محلولة</div>
+          <div class="stat-val math-ltr">${confirmedCount}</div>
+        </div>
+        <div class="stat-box emerald">
+          <div class="stat-label">متاحة الآن</div>
+          <div class="stat-val math-ltr">${availableCount}</div>
+        </div>
+        <div class="stat-box amber">
+          <div class="stat-label">المتوسط العام</div>
+          <div class="stat-val math-ltr">${avgPct === null ? '—' : `${avgPct}%`}</div>
+        </div>
       </div>
     </div>
   `;
@@ -167,41 +219,41 @@ function renderAvailableExams() {
   const wrap = el('dash-available-wrap');
   if (!wrap) return;
   const available = state.data?.available_exams ?? [];
-  if (available.length === 0) {
-    wrap.innerHTML = '';
-    return;
-  }
 
   const card = document.createElement('div');
   card.className = 'exam-card';
   card.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
       <h2 style="font-size:1.05rem;font-weight:900;">📝 امتحانات متاحة الآن لصفك</h2>
-      <span class="badge badge-ok">${available.length} متاح</span>
+      <span class="badge ${available.length > 0 ? 'badge-ok' : ''}">${available.length} متاح</span>
     </div>
     <div class="avail-list" style="margin-top:10px;display:flex;flex-direction:column;gap:10px;"></div>
   `;
   const list = card.querySelector('.avail-list');
-  for (const ex of available) {
-    const item = document.createElement('div');
-    item.className = 'review-queue-card';
-    item.innerHTML = `
-      <div>
-        <div style="font-weight:900;font-size:1rem;">${escapeHtml(ex.title || 'امتحان')}</div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
-          ${ex.grade_level ? `<span class="badge">${escapeHtml(getGradeLabel(ex.grade_level))}</span>` : ''}
-          <span class="badge badge-info">المدة: ${escapeHtml(ex.duration_minutes)} دقيقة</span>
-          ${ex.short_code ? `<span class="badge math-ltr">c=${escapeHtml(ex.short_code)}</span>` : ''}
+  if (available.length === 0) {
+    list.innerHTML = '<div class="empty-state-box">لا توجد امتحانات متاحة حالياً لصفك — عند نشر امتحان جديد سيظهر هنا تلقائياً ✅</div>';
+  } else {
+    for (const ex of available) {
+      const item = document.createElement('div');
+      item.className = 'review-queue-card';
+      item.innerHTML = `
+        <div>
+          <div style="font-weight:900;font-size:1rem;">${escapeHtml(ex.title || 'امتحان')}</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+            ${ex.grade_level ? `<span class="badge">${escapeHtml(getGradeLabel(ex.grade_level))}</span>` : ''}
+            <span class="badge badge-info">المدة: ${escapeHtml(ex.duration_minutes)} دقيقة</span>
+            ${ex.short_code ? `<span class="badge math-ltr">c=${escapeHtml(ex.short_code)}</span>` : ''}
+          </div>
+          <div style="font-size:0.78rem;color:var(--slate-600);margin-top:4px;">
+            يُغلق: ${escapeHtml(formatArDate(ex.close_at))}
+          </div>
         </div>
-        <div style="font-size:0.78rem;color:var(--slate-600);margin-top:4px;">
-          يُغلق: ${escapeHtml(formatArDate(ex.close_at))}
-        </div>
-      </div>
-      <a href="${escapeHtml(buildExamHref(ex.id, ex.short_code))}" class="btn-primary" style="width:auto;text-decoration:none;padding:9px 16px;">
-        ابدأ الامتحان الآن ←
-      </a>
-    `;
-    list.appendChild(item);
+        <a href="${escapeHtml(buildExamHref(ex.id, ex.short_code))}" class="btn-primary" style="width:auto;text-decoration:none;padding:9px 16px;">
+          ابدأ الامتحان الآن ←
+        </a>
+      `;
+      list.appendChild(item);
+    }
   }
   wrap.innerHTML = '';
   wrap.appendChild(card);
@@ -210,6 +262,7 @@ function renderAvailableExams() {
 function renderExamsList() {
   const listEl = el('dash-exams-list');
   const attempts = state.data?.attempts ?? [];
+  const serverNowMs = state.data?.server_now ? Date.parse(state.data.server_now) : Date.now();
   listEl.innerHTML = '';
 
   if (attempts.length === 0) {
@@ -221,8 +274,17 @@ function renderExamsList() {
     const row = document.createElement('div');
     row.className = 'review-queue-card';
     row.style.marginBottom = '10px';
-    const isConfirmed = a.status === 'confirmed';
-    const isInProgress = a.status === 'in_progress';
+    const lifecycle = classifyAttemptLifecycle(a, serverNowMs);
+    const isConfirmed = lifecycle === 'confirmed';
+    const isLive = lifecycle === 'live_solving';
+    const isExpired = lifecycle === 'expired_unsubmitted';
+    const statusBadge = isConfirmed
+      ? '<span class="badge badge-ok">تم الاعتماد ✓</span>'
+      : isLive
+        ? '<span class="badge badge-warn">قيد الحل</span>'
+        : isExpired
+          ? '<span class="badge badge-danger">انتهى الوقت دون تسليم</span>'
+          : '<span class="badge badge-warn">في انتظار تصحيح ومراجعة المعلم</span>';
     const unlockBadge = isConfirmed
       ? a.model_answers_unlocked
         ? '<span class="badge badge-info">نموذج الإجابة متاح</span>'
@@ -234,9 +296,7 @@ function renderExamsList() {
         <div style="font-weight:900;font-size:1rem;">${escapeHtml(a.exam?.title || 'امتحان')}</div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
           ${a.exam?.grade_level ? `<span class="badge">${escapeHtml(getGradeLabel(a.exam.grade_level))}</span>` : ''}
-          <span class="badge ${isConfirmed ? 'badge-ok' : 'badge-warn'}">
-            ${isConfirmed ? 'تم الاعتماد ✓' : isInProgress ? 'قيد الحل' : 'في انتظار تصحيح ومراجعة المعلم'}
-          </span>
+          ${statusBadge}
           ${unlockBadge}
         </div>
         <div style="font-size:0.78rem;color:var(--slate-600);margin-top:4px;">${escapeHtml(formatArDate(a.started_at))}</div>
@@ -246,9 +306,11 @@ function renderExamsList() {
           isConfirmed
             ? `<div class="math-ltr" style="font-size:1.2rem;font-weight:900;color:var(--primary);">${escapeHtml(a.total_score ?? 0)} / ${escapeHtml(a.max_total_score)}</div>
                <button type="button" class="btn-secondary view-detail-btn" style="padding:8px 14px;">التفاصيل ←</button>`
-            : isInProgress
+            : isLive
               ? `<a href="${escapeHtml(buildExamHref(a.exam?.id || '', a.exam?.short_code))}" class="btn-primary" style="text-decoration:none;padding:8px 14px;">متابعة الامتحان ←</a>`
-              : '<span style="font-size:0.86rem;font-weight:800;color:var(--slate-500);">الدرجة قيد المراجعة</span>'
+              : isExpired
+                ? '<span style="font-size:0.86rem;font-weight:800;color:var(--rose-dark);">لم يتم التسليم في الوقت المحدد</span>'
+                : '<span style="font-size:0.86rem;font-weight:800;color:var(--slate-500);">الدرجة قيد المراجعة</span>'
         }
       </div>
     `;
@@ -469,6 +531,7 @@ el('dash-login-form').onsubmit = async (e) => {
     state.pin = pinCheck.pin;
     state.data = await callDashboard({ student_phone: phone, pin_code: pinCheck.pin });
     localStorage.setItem('exam_student_phone', phone);
+    sessionStorage.setItem(STUDENT_SESSION_KEY, JSON.stringify({ phone, pin: pinCheck.pin }));
     renderDashboard();
   } catch (err) {
     el('dash-login-error').textContent = err.message;
@@ -484,9 +547,26 @@ el('btn-dash-logout').onclick = () => {
   state.pin = '';
   state.data = null;
   state.selectedAttemptId = null;
-  el('dash-pin').value = '';
-  el('dash-home').classList.add('hidden');
-  el('dash-detail').classList.add('hidden');
-  el('btn-dash-logout').classList.add('hidden');
-  el('dash-login').classList.remove('hidden');
+  sessionStorage.removeItem(STUDENT_SESSION_KEY);
+  window.location.href = 'index.html?logout=1';
 };
+
+(async function autoLoginFromPortal() {
+  const raw = sessionStorage.getItem(STUDENT_SESSION_KEY);
+  if (!raw) return;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed?.phone || !parsed?.pin) {
+      sessionStorage.removeItem(STUDENT_SESSION_KEY);
+      return;
+    }
+    state.phone = parsed.phone;
+    state.pin = parsed.pin;
+    state.data = await callDashboard({ student_phone: parsed.phone, pin_code: parsed.pin });
+    renderDashboard();
+  } catch {
+    state.phone = '';
+    state.pin = '';
+    sessionStorage.removeItem(STUDENT_SESSION_KEY);
+  }
+})();

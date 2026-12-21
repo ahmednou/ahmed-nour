@@ -24,7 +24,11 @@ const state = {
 };
 
 const el = (id) => document.getElementById(id);
-const ctx = { getSupabase: () => supabase, refreshAll };
+const ctx = {
+  getSupabase: () => supabase,
+  refreshAll,
+  refreshAttemptsOnly: () => loadAttemptsForExam(state.selectedExamId, { preserveActive: true })
+};
 
 async function handleSignedInUser(user) {
   if (!user || authInitialized || authInFlight) return;
@@ -88,10 +92,13 @@ function populateReviewSelectors() {
   renderTimingsForAttempt(state, state.attempts[0]?.id);
 }
 
-async function loadAttemptsForExam(examId) {
+async function loadAttemptsForExam(examId, { preserveActive = false } = {}) {
   state.selectedExamId = examId;
-  state.activeAttemptId = null;
-  state.activeQuestionIndex = 0;
+  const prevActiveId = preserveActive ? state.activeAttemptId : null;
+  if (!preserveActive) {
+    state.activeAttemptId = null;
+    state.activeQuestionIndex = 0;
+  }
   if (!examId) return populateReviewSelectors();
 
   const { data: attempts, error } = await supabase
@@ -138,7 +145,12 @@ async function loadAttemptsForExam(examId) {
       state.activeAttemptId = hashId;
     } else {
       history.replaceState(null, '', window.location.pathname + window.location.search);
+      state.activeAttemptId = null;
     }
+  } else if (prevActiveId && state.attempts.some((a) => a.id === prevActiveId)) {
+    state.activeAttemptId = prevActiveId;
+  } else if (preserveActive) {
+    state.activeAttemptId = null;
   }
   populateReviewSelectors();
 }
@@ -158,7 +170,7 @@ async function refreshAll() {
 
 async function init() {
   wireStudentEvents(state, ctx);
-  wireExamEvents(ctx);
+  wireExamEvents(state, ctx);
   wireApiKeyEvents(state, ctx);
   window.addEventListener('hashchange', () => {
     const m = window.location.hash.match(/^#attempt=([0-9a-f-]+)$/i);
@@ -209,7 +221,7 @@ el('login-form').onsubmit = async (e) => {
 
 el('btn-logout').onclick = async () => {
   if (supabase) await supabase.auth.signOut();
-  window.location.reload();
+  window.location.href = 'index.html?logout=1';
 };
 
 init();

@@ -16,6 +16,37 @@ const FRAC_PAD_X = 8;
 const FRAC_MARGIN_X = 4;
 const FRAC_BAR_OFFSET = 7;
 
+const diagramCache = new Map();
+
+function loadCachedDiagram(url) {
+  const key = String(url ?? '').trim();
+  if (!key) return Promise.resolve(null);
+  if (diagramCache.has(key)) return diagramCache.get(key);
+  const p = new Promise((resolve) => {
+    const im = new Image();
+    im.crossOrigin = 'anonymous';
+    im.onload = () => resolve(im);
+    im.onerror = () => {
+      diagramCache.delete(key);
+      resolve(null);
+    };
+    im.src = key;
+  });
+  diagramCache.set(key, p);
+  return p;
+}
+
+export function prefetchExamDiagrams(urls) {
+  if (!Array.isArray(urls)) return;
+  const seen = new Set();
+  for (const raw of urls) {
+    const url = String(raw ?? '').trim();
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    loadCachedDiagram(url);
+  }
+}
+
 function measureTextWithSup(ctx, text, baseFont, supFont) {
   const runs = parseSupRuns(text);
   let w = 0;
@@ -301,13 +332,7 @@ export async function renderQuestionCanvas(
   let drawH = 0;
   let imgHeight = 0;
   if (diagramUrl) {
-    img = await new Promise((resolve) => {
-      const im = new Image();
-      im.crossOrigin = 'anonymous';
-      im.onload = () => resolve(im);
-      im.onerror = () => resolve(null);
-      im.src = diagramUrl;
-    });
+    img = await loadCachedDiagram(diagramUrl);
     if (img && img.width > 0) {
       const scale = Math.min(1.35, (cssWidth - 24) / img.width);
       drawW = Math.round(img.width * scale);

@@ -1,11 +1,25 @@
-import { normalizeEgyptPhone, escapeHtml, validateFullNameAr, validateStudentPin } from '../core/exam-core.js';
+import {
+  normalizeEgyptPhone,
+  escapeHtml,
+  validateFullNameAr,
+  validateStudentPin,
+  normalizeArabicName,
+  classifyAttemptLifecycle
+} from '../core/exam-core.js';
 import { EGYPT_GRADES, getGradeLabel } from '../core/grades.js';
 
 const el = (id) => document.getElementById(id);
 
-function populateGradeOptions(selectEl, selectedVal = '') {
+function canonicalGradeId(val) {
+  const s = String(val ?? '').trim();
+  if (!s) return '';
+  const match = EGYPT_GRADES.find((g) => g.id === s || g.short === s || g.label === s);
+  return match ? match.id : s;
+}
+
+function populateGradeOptions(selectEl, selectedVal = '', emptyLabel = 'اختر الصف الدراسي...') {
   if (!selectEl) return;
-  selectEl.innerHTML = '<option value="">اختر الصف الدراسي...</option>';
+  selectEl.innerHTML = `<option value="">${escapeHtml(emptyLabel)}</option>`;
   for (const g of EGYPT_GRADES) {
     const opt = document.createElement('option');
     opt.value = g.id;
@@ -42,7 +56,7 @@ async function openStudentProfileModal(student, getSupabase) {
 
   const { data: attempts, error } = await supabase
     .from('exam_attempts')
-    .select('id, exam_id, status, started_at, confirmed_at, teacher_total_score, exam:exams(title, grade_level), answers:attempt_answers(teacher_score, ai_score, question:questions(max_points))')
+    .select('id, exam_id, status, started_at, effective_deadline, confirmed_at, teacher_total_score, exam:exams(title, grade_level), answers:attempt_answers(teacher_score, ai_score, question:questions(max_points))')
     .eq('student_id', student.id)
     .order('started_at', { ascending: false });
 
@@ -63,12 +77,15 @@ async function openStudentProfileModal(student, getSupabase) {
           const curScore = a.status === 'confirmed'
             ? a.teacher_total_score
             : (a.answers ?? []).reduce((sum, x) => sum + Number(x.teacher_score ?? x.ai_score ?? 0), 0);
+          const lifecycle = classifyAttemptLifecycle(a);
           const statusLabel =
-            a.status === 'confirmed'
+            lifecycle === 'confirmed'
               ? '<span class="badge badge-ok">معتمد ✓</span>'
-              : a.status === 'in_progress'
-                ? '<span class="badge badge-warn">قيد الحل</span>'
-                : '<span class="badge badge-warn">بانتظار الاعتماد</span>';
+              : lifecycle === 'live_solving'
+                ? '<span class="badge live-pulse-badge">🟢 يحل الآن</span>'
+                : lifecycle === 'expired_unsubmitted'
+                  ? '<span class="badge badge-danger">انتهى الوقت دون تسليم</span>'
+                  : '<span class="badge badge-warn">بانتظار الاعتماد</span>';
           return `
             <div style="border:1.5px solid var(--slate-200);border-radius:12px;padding:12px;margin-top:8px;">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -102,7 +119,7 @@ async function openStudentProfileModal(student, getSupabase) {
   box.querySelector('.close-modal-btn').onclick = () => modal.remove();
 }
 
-function openEditStudentModal(student, { getSupabase, refreshAll }) {
+function openEditStudentModal(student, state, { getSupabase, refreshAll }) {
   const modal = showModal(`
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
       <h3 style="font-size:1.1rem;font-weight:900;">تعديل بيانات الطالب</h3>
@@ -141,6 +158,14 @@ function openEditStudentModal(student, { getSupabase, refreshAll }) {
       errEl.textContent = 'اكتب اسم الطالب ثلاثياً على الأقل.';
       return;
     }
+    const normName = normalizeArabicName(fullName);
+    const dupName = (state.students ?? []).some(
+      (s) => s.id !== student.id && normalizeArabicName(s.full_name) === normName
+    );
+    if (dupName) {
+      errEl.textContent = 'هذا الاسم مسجّل بالفعل لطالب آخر.';
+      return;
+    }
     if (!studentPhone || !guardianPhone || studentPhone === guardianPhone) {
       errEl.textContent = 'تأكد من صحة أرقام الهواتف المصرية وأنها مختلفة.';
       return;
@@ -153,7 +178,7 @@ function openEditStudentModal(student, { getSupabase, refreshAll }) {
     const { error } = await getSupabase()
       .from('students')
       .update({
-        full_name: fullName,
+        full_name: fullName.replace(/\s+/g, ' '),
         grade_level: gradeLevel,
         student_phone: studentPhone,
         guardian_phone: guardianPhone,
@@ -162,7 +187,7 @@ function openEditStudentModal(student, { getSupabase, refreshAll }) {
       .eq('id', student.id);
 
     if (error) {
-      errEl.textContent = error.message;
+      errEl.textContent = error.code === '23505' ? 'هذا الاسم أو الرقم مسجّل بالفعل لطالب آخر.' : error.message;
       return;
     }
     modal.remove();
@@ -192,13 +217,30 @@ async function deleteStudentRecord(student, { getSupabase, refreshAll }) {
 }
 
 export function renderStudents(state, ctx = {}) {
-  const q = el('stu-search').value.trim();
+  const q = (el('stu-search')?.value || '').trim().toLowerCase();
+  const gradeFilter = el('stu-grade-filter')?.value || '';
   const tbody = el('stu-tbody');
   tbody.innerHTML = '';
 
-  const filtered = state.students.filter(
-    (s) => !q || s.full_name.includes(q) || s.student_phone.includes(q) || s.guardian_phone.includes(q)
-  );
+  const filtered = (state.students ?? []).filter((s) => {
+    const matchText =
+      !q ||
+      String(s.full_name || '').toLowerCase().includes(q) ||
+      String(s.student_phone || '').includes(q) ||
+      String(s.guardian_phone || '').includes(q);
+    const matchGrade = !gradeFilter || canonicalGradeId(s.grade_level) === gradeFilter;
+    return matchText && matchGrade;
+  });
+
+  const countEl = el('stu-count');
+  if (countEl) {
+    countEl.textContent = `المعروض: ${filtered.length} من ${(state.students ?? []).length}`;
+  }
+
+  if (filtered.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--slate-600);font-weight:800;padding:18px;">لا يوجد طلاب مطابقون للبحث أو الصف المختار.</td></tr>';
+    return;
+  }
 
   for (const s of filtered) {
     const tr = document.createElement('tr');
@@ -218,7 +260,7 @@ export function renderStudents(state, ctx = {}) {
       </td>
     `;
     tr.querySelector('.view-stu-btn').onclick = () => openStudentProfileModal(s, ctx.getSupabase);
-    tr.querySelector('.edit-stu-btn').onclick = () => openEditStudentModal(s, ctx);
+    tr.querySelector('.edit-stu-btn').onclick = () => openEditStudentModal(s, state, ctx);
     tr.querySelector('.del-stu-btn').onclick = () => deleteStudentRecord(s, ctx);
     tbody.appendChild(tr);
   }
@@ -226,11 +268,13 @@ export function renderStudents(state, ctx = {}) {
 
 export function wireStudentEvents(state, ctx) {
   populateGradeOptions(el('stu-grade'));
+  populateGradeOptions(el('stu-grade-filter'), '', 'جميع الصفوف');
   el('stu-search').oninput = () => renderStudents(state, ctx);
+  if (el('stu-grade-filter')) el('stu-grade-filter').onchange = () => renderStudents(state, ctx);
 
   el('btn-add-stu').onclick = async () => {
     el('stu-msg').textContent = '';
-    const fullName = el('stu-name').value.trim();
+    const fullName = el('stu-name').value.trim().replace(/\s+/g, ' ');
     const gradeLevel = el('stu-grade')?.value ?? '';
     const studentPhone = normalizeEgyptPhone(el('stu-phone').value);
     const guardianPhone = normalizeEgyptPhone(el('stu-guardian').value);
@@ -238,6 +282,14 @@ export function wireStudentEvents(state, ctx) {
     if (!validateFullNameAr(fullName) || !studentPhone || !guardianPhone || studentPhone === guardianPhone) {
       el('stu-msg').style.color = 'var(--rose)';
       el('stu-msg').textContent = 'تأكد من الاسم ثلاثياً وأرقام الهواتف المصرية الصحيحة والمختلفة.';
+      return;
+    }
+
+    const normName = normalizeArabicName(fullName);
+    const dupName = (state.students ?? []).some((s) => normalizeArabicName(s.full_name) === normName);
+    if (dupName) {
+      el('stu-msg').style.color = 'var(--rose)';
+      el('stu-msg').textContent = 'هذا الاسم مسجّل بالفعل لطالب آخر.';
       return;
     }
 
@@ -250,7 +302,7 @@ export function wireStudentEvents(state, ctx) {
     });
     if (error) {
       el('stu-msg').style.color = 'var(--rose)';
-      el('stu-msg').textContent = error.message;
+      el('stu-msg').textContent = error.code === '23505' ? 'هذا الاسم أو الرقم مسجّل بالفعل لطالب آخر.' : error.message;
       return;
     }
 

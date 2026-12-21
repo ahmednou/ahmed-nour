@@ -59,22 +59,26 @@ serve(async (req) => {
 
     if (body.action === 'sync') {
       const answers = Array.isArray(body.answers) ? body.answers : [];
-      const { data: versionQuestions } = await admin
-        .from('questions')
-        .select('id')
-        .eq('exam_version_id', attempt.exam_version_id);
-      const validQuestionIds = new Set((versionQuestions ?? []).map((q: { id: string }) => q.id));
+      const events = Array.isArray(body.events) ? body.events : [];
+      const CHEAT_EVENTS = new Set(['tab_hidden', 'tab_visible', 'rapid_exits', 'warning_shown', 'session_resume']);
 
-      for (const ans of answers) {
-        const qid = String(ans.question_id ?? '').trim();
-        if (!validQuestionIds.has(qid)) continue;
-        if (ans.photo_path != null && String(ans.photo_path).trim() !== '') {
-          if (!isValidAttemptPhotoPath(ans.photo_path, attempt.exam_id, attempt.id)) {
-            return jsonResponse({ error: 'مسار صورة غير مصرح به لهذه المحاولة.' }, 403);
+      const validRows = [];
+      if (answers.length > 0) {
+        const { data: versionQuestions } = await admin
+          .from('questions')
+          .select('id')
+          .eq('exam_version_id', attempt.exam_version_id);
+        const validQuestionIds = new Set((versionQuestions ?? []).map((q: { id: string }) => q.id));
+
+        for (const ans of answers) {
+          const qid = String(ans.question_id ?? '').trim();
+          if (!validQuestionIds.has(qid)) continue;
+          if (ans.photo_path != null && String(ans.photo_path).trim() !== '') {
+            if (!isValidAttemptPhotoPath(ans.photo_path, attempt.exam_id, attempt.id)) {
+              return jsonResponse({ error: 'مسار صورة غير مصرح به لهذه المحاولة.' }, 403);
+            }
           }
-        }
-        await admin.from('attempt_answers').upsert(
-          {
+          validRows.push({
             attempt_id: attempt.id,
             question_id: qid,
             selected_choice: ans.selected_choice ?? null,
@@ -84,24 +88,35 @@ serve(async (req) => {
             last_closed_at: ans.last_closed_at ?? null,
             total_seconds: Math.max(0, Math.round(Number(ans.total_seconds) || 0)),
             reopen_count: Math.max(0, Math.round(Number(ans.reopen_count) || 0))
-          },
-          { onConflict: 'attempt_id,question_id' }
-        );
+          });
+        }
       }
 
-      const events = Array.isArray(body.events) ? body.events : [];
-      let cheatExitCount = attempt.cheat_exit_count ?? 0;
-      if (events.length > 0) {
-        const rows = events.map((ev: Record<string, unknown>) => ({
-          attempt_id: attempt.id,
-          question_id: ev.question_id ?? null,
-          event_type: ev.event_type,
-          occurred_at: ev.occurred_at ?? new Date().toISOString(),
-          duration_away_seconds: ev.duration_away_seconds ?? null
-        }));
-        const { error: evErr } = await admin.from('attempt_events').insert(rows);
-        if (evErr) throw evErr;
+      const eventRows = events.map((ev: Record<string, unknown>) => ({
+        attempt_id: attempt.id,
+        question_id: ev.question_id ?? null,
+        event_type: ev.event_type,
+        occurred_at: ev.occurred_at ?? new Date().toISOString(),
+        duration_away_seconds: ev.duration_away_seconds ?? null
+      }));
 
+      const dbTasks: Array<PromiseLike<any>> = [];
+      if (validRows.length > 0) {
+        dbTasks.push(
+          admin.from('attempt_answers').upsert(validRows, { onConflict: 'attempt_id,question_id' })
+        );
+      }
+      if (eventRows.length > 0) {
+        dbTasks.push(admin.from('attempt_events').insert(eventRows));
+      }
+      const results = await Promise.all(dbTasks);
+      for (const r of results) {
+        if (r?.error) throw r.error;
+      }
+
+      let cheatExitCount = attempt.cheat_exit_count ?? 0;
+      const hasCheatEvent = eventRows.some((ev) => CHEAT_EVENTS.has(String(ev.event_type ?? '')));
+      if (hasCheatEvent) {
         const { data: syncedCount, error: syncErr } = await admin.rpc('sync_attempt_cheat_count', {
           p_attempt_id: attempt.id
         });

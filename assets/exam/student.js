@@ -17,7 +17,7 @@ import {
   filterQuestionsUnified,
   parseExamLinkParams
 } from '../core/exam-core.js';
-import { renderQuestionCanvas } from './canvas.js';
+import { renderQuestionCanvas, prefetchExamDiagrams } from './canvas.js';
 import { openCameraCropModal } from './camera.js';
 import { EGYPT_GRADES } from '../core/grades.js';
 import { renderMathInlineHtml } from '../core/math-html.js';
@@ -46,6 +46,9 @@ const state = {
   timerHandle: null,
   syncHandle: null,
   syncDebounceHandle: null,
+  syncInFlight: false,
+  syncQueued: false,
+  syncPromise: null,
   activeTickStartMs: null,
   submitting: false,
   submitIdempotencyKey: null,
@@ -109,23 +112,53 @@ function lockOutReplacedSession(message) {
   el('done-msg').textContent = message || 'تم فتح الامتحان من جهاز آخر — تم إيقاف هذه الجلسة.';
 }
 
-async function callEdge(fnName, payload) {
-  const res = await fetch(`${EXAM_CONFIG.SUPABASE_URL}/functions/v1/${fnName}`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      apikey: EXAM_CONFIG.SUPABASE_ANON_KEY,
-      Authorization: `Bearer ${EXAM_CONFIG.SUPABASE_ANON_KEY}`,
-      ...(state.attempt?.session_token ? { 'x-session-token': state.attempt.session_token } : {})
-    },
-    body: JSON.stringify(payload)
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    if (data?.code === 'SESSION_REPLACED') lockOutReplacedSession(data.error);
-    throw new Error(data.error || 'حدث خطأ في الاتصال بالخادم.');
+const NETWORK_ERR_AR =
+  'تعذر الاتصال بالخادم — تأكد من الإنترنت أو بدّل بين الواي فاي وباقة الموبايل، وافتح الرابط في Google Chrome.';
+
+async function callEdge(fnName, payload, { retries = 2, timeoutMs = 15000 } = {}) {
+  const url = `${EXAM_CONFIG.SUPABASE_URL}/functions/v1/${fnName}`;
+  const headers = {
+    'Content-Type': 'application/json',
+    apikey: EXAM_CONFIG.SUPABASE_ANON_KEY,
+    Authorization: `Bearer ${EXAM_CONFIG.SUPABASE_ANON_KEY}`,
+    ...(state.attempt?.session_token ? { 'x-session-token': state.attempt.session_token } : {})
+  };
+  const body = JSON.stringify(payload);
+
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let res;
+    try {
+      res = await fetch(url, { method: 'POST', headers, body, signal: controller.signal });
+    } catch {
+      clearTimeout(timer);
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+        continue;
+      }
+      throw new Error(NETWORK_ERR_AR);
+    }
+    clearTimeout(timer);
+
+    if (res.status >= 500 && attempt < retries) {
+      await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+      continue;
+    }
+
+    let data = {};
+    try {
+      data = await res.json();
+    } catch {
+      if (res.status >= 500) throw new Error(NETWORK_ERR_AR);
+    }
+    if (!res.ok) {
+      if (data?.code === 'SESSION_REPLACED') lockOutReplacedSession(data.error);
+      throw new Error(data.error || 'حدث خطأ في الاتصال بالخادم.');
+    }
+    return data;
   }
-  return data;
+  throw new Error(NETWORK_ERR_AR);
 }
 
 function flushActiveQuestionTime() {
@@ -136,6 +169,7 @@ function flushActiveQuestionTime() {
   const ans = state.answers[q.id];
   ans.total_seconds = (ans.total_seconds || 0) + deltaSec;
   ans.last_closed_at = new Date(nowMs).toISOString();
+  if (deltaSec > 0) ans.timeDirty = true;
   state.activeTickStartMs = nowMs;
 }
 
@@ -270,7 +304,7 @@ function openQuestionAt(index) {
   state.activeTickStartMs = Date.now();
 
   renderCurrentQuestion();
-  syncProgress();
+  scheduleDebouncedSync();
 }
 
 async function renderActiveQuestionCanvas() {
@@ -315,8 +349,12 @@ async function renderCurrentQuestion() {
         ans.selected_choice = c;
         ans.dirty = true;
         ans.editRev = (ans.editRev || 0) + 1;
+        choicesWrap.querySelectorAll('.choice-btn').forEach((b) => {
+          b.classList.toggle('selected', b === btn);
+        });
         saveLocalDraft();
-        renderCurrentQuestion();
+        renderStepper();
+        updateQuestionStatusHint();
         scheduleDebouncedSync();
       };
       choicesWrap.appendChild(btn);
@@ -436,11 +474,26 @@ async function renderCurrentQuestion() {
   await renderActiveQuestionCanvas();
 }
 
-async function syncProgress() {
-  if (!state.attempt || state.previewMode || state.submitting || state.sessionReplaced) return;
+async function syncProgress({ force = false, all = false } = {}) {
+  if (!state.attempt || state.previewMode || state.sessionReplaced) return;
+  if (state.submitting && !force) return;
+
+  if (state.syncInFlight) {
+    if (!force) {
+      state.syncQueued = true;
+      return;
+    }
+    try {
+      await state.syncPromise;
+    } catch {
+      // continue with forced final sync
+    }
+  }
+
   flushActiveQuestionTime();
   const events = state.pendingEvents.splice(0, state.pendingEvents.length);
-  const answersPayload = Object.entries(state.answers).map(([qid, a]) => ({
+  const selectedEntries = Object.entries(state.answers).filter(([, a]) => all || a.dirty || a.timeDirty);
+  const answersPayload = selectedEntries.map(([qid, a]) => ({
     question_id: qid,
     selected_choice: a.selected_choice,
     template_values: a.template_values,
@@ -451,23 +504,52 @@ async function syncProgress() {
     reopen_count: a.reopen_count
   }));
 
-  const sentRevs = new Map(Object.entries(state.answers).map(([qid, a]) => [qid, a.editRev || 0]));
+  if (answersPayload.length === 0 && events.length === 0) return;
 
-  try {
-    const res = await callEdge('student-sync', { action: 'sync', answers: answersPayload, events });
-    for (const [qid, sentRev] of sentRevs.entries()) {
-      const a = state.answers[qid];
-      if (a && a.dirty && (a.editRev || 0) === sentRev) a.dirty = false;
+  const sentMeta = new Map(
+    selectedEntries.map(([qid, a]) => [qid, { rev: a.editRev || 0, sec: a.total_seconds || 0 }])
+  );
+
+  state.syncInFlight = true;
+  const run = (async () => {
+    try {
+      const res = await callEdge(
+        'student-sync',
+        { action: 'sync', answers: answersPayload, events },
+        { retries: force ? 2 : 1 }
+      );
+      let clearedAny = false;
+      for (const [qid, meta] of sentMeta.entries()) {
+        const a = state.answers[qid];
+        if (!a) continue;
+        if (a.dirty && (a.editRev || 0) === meta.rev) {
+          a.dirty = false;
+          clearedAny = true;
+        }
+        if (a.timeDirty && (a.total_seconds || 0) === meta.sec) {
+          a.timeDirty = false;
+        }
+      }
+      if (clearedAny) saveLocalDraft();
+      if (typeof res?.cheat_exit_count === 'number') {
+        state.cheatExitCount = res.cheat_exit_count;
+        state.warningShown = state.cheatExitCount > 0;
+        showViolationBanner();
+      }
+    } catch {
+      if (events.length && !state.sessionReplaced) state.pendingEvents.unshift(...events);
+    } finally {
+      state.syncInFlight = false;
+      state.syncPromise = null;
+      if (state.syncQueued && !state.submitting && !state.sessionReplaced) {
+        state.syncQueued = false;
+        syncProgress();
+      }
     }
-    saveLocalDraft();
-    if (typeof res?.cheat_exit_count === 'number') {
-      state.cheatExitCount = res.cheat_exit_count;
-      state.warningShown = state.cheatExitCount > 0;
-      showViolationBanner();
-    }
-  } catch {
-    if (events.length && !state.sessionReplaced) state.pendingEvents.unshift(...events);
-  }
+  })();
+
+  state.syncPromise = run;
+  return run;
 }
 
 function handleCameraCapture() {
@@ -507,16 +589,27 @@ function handleCameraCapture() {
       camBtn.textContent = '⏳ جاري رفع صورة الحل...';
       try {
         const up = await callEdge('student-sync', { action: 'upload_url', question_id: q.id });
-        const putRes = await fetch(up.signedUrl, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'image/jpeg' },
-          body: blob
-        });
-        if (!putRes.ok) throw new Error('فشل رفع صورة الحل، حاول مرة أخرى.');
+        let putRes = null;
+        for (let attempt = 0; attempt <= 1; attempt++) {
+          try {
+            putRes = await fetch(up.signedUrl, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'image/jpeg' },
+              body: blob
+            });
+            if (putRes.ok || putRes.status < 500) break;
+          } catch {
+            if (attempt === 1) throw new Error('فشل رفع صورة الحل بسبب ضعف الاتصال — حاول مرة أخرى.');
+          }
+          if (attempt === 0) await new Promise((r) => setTimeout(r, 700));
+        }
+        if (!putRes?.ok) throw new Error('فشل رفع صورة الحل، حاول مرة أخرى.');
         ans.local_preview_url = dataUrl;
         ans.has_local_photo = true;
         ans.photo_size_kb = sizeKB;
         ans.photo_path = up.path;
+        ans.dirty = true;
+        ans.editRev = (ans.editRev || 0) + 1;
         await syncProgress();
       } catch (err) {
         photoErr.textContent = err.message || 'تعذر رفع صورة الحل، حاول مرة أخرى.';
@@ -672,7 +765,7 @@ async function submitExam(isCutoff = false) {
   el('btn-submit').textContent = 'جاري تسليم الإجابات...';
 
   try {
-    await syncProgress();
+    await syncProgress({ force: true, all: true });
     await callEdge('student-submit-grade', { idempotency_key: state.submitIdempotencyKey });
   } catch (err) {
     if (state.sessionReplaced) return;
@@ -877,6 +970,7 @@ async function startExamFlow() {
         selected_choice: merged.selected_choice,
         template_values: merged.template_values,
         dirty: Boolean(draft?.dirty),
+        timeDirty: false,
         editRev: 0,
         photo_path: prev?.photo_path ?? null,
         local_preview_url: prev?.photo_preview_url ?? null,
@@ -894,9 +988,10 @@ async function startExamFlow() {
 
     setupAntiCheatListeners();
     startCountdownTimer();
+    prefetchExamDiagrams(state.questions.map((q) => q.diagram_url));
     openQuestionAt(0);
     if (needsDraftSync) syncProgress();
-    state.syncHandle = setInterval(syncProgress, 30_000);
+    state.syncHandle = setInterval(() => syncProgress(), 30_000);
   } catch (err) {
     el('login-error').textContent = err.message;
     startBtn.disabled = false;
@@ -979,6 +1074,7 @@ async function initTeacherPreview() {
     el('screen-login').classList.add('hidden');
     el('screen-exam').classList.remove('hidden');
     startCountdownTimer();
+    prefetchExamDiagrams(state.questions.map((q) => q.diagram_url));
     openQuestionAt(0);
   } catch (err) {
     el('login-error').textContent = err.message;

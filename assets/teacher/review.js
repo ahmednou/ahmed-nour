@@ -5,12 +5,64 @@ import {
   buildHalfPointSteps,
   buildQuickScoreOptions,
   computeAttemptTotalScore,
-  findNextUnconfirmedAttemptId
+  findNextUnconfirmedAttemptId,
+  classifyAttemptLifecycle
 } from '../core/exam-core.js';
 import { renderMathInlineHtml, renderModelAnswerBlocksHtml } from '../core/math-html.js';
 
 const el = (id) => document.getElementById(id);
 let reviewRenderSeq = 0;
+let liveAutoTimer = null;
+let liveControlsWired = false;
+
+function countAnswered(answers) {
+  return (answers ?? []).filter((x) => {
+    if (String(x.selected_choice ?? '').trim()) return true;
+    if (x.photo_path) return true;
+    const tpl = x.template_values;
+    if (tpl && typeof tpl === 'object' && Object.values(tpl).some((v) => String(v ?? '').trim())) return true;
+    return false;
+  }).length;
+}
+
+function wireLiveMonitorControls(ctx) {
+  if (liveControlsWired) return;
+  const refreshBtn = el('btn-review-live-refresh');
+  const autoChk = el('chk-review-auto-refresh');
+  if (!refreshBtn && !autoChk) return;
+  liveControlsWired = true;
+
+  if (refreshBtn) {
+    refreshBtn.onclick = async () => {
+      if (!ctx.refreshAttemptsOnly) return;
+      refreshBtn.disabled = true;
+      const orig = refreshBtn.textContent;
+      refreshBtn.textContent = 'جاري التحديث...';
+      try {
+        await ctx.refreshAttemptsOnly();
+      } finally {
+        refreshBtn.disabled = false;
+        refreshBtn.textContent = orig;
+      }
+    };
+  }
+
+  if (autoChk) {
+    autoChk.onchange = () => {
+      if (liveAutoTimer) {
+        clearInterval(liveAutoTimer);
+        liveAutoTimer = null;
+      }
+      if (autoChk.checked) {
+        liveAutoTimer = setInterval(() => {
+          if (document.hidden) return;
+          if (!el('tab-review') || el('tab-review').classList.contains('hidden')) return;
+          if (ctx.refreshAttemptsOnly) ctx.refreshAttemptsOnly();
+        }, 20_000);
+      }
+    };
+  }
+}
 
 async function getPhotoSignedUrl(supabase, path) {
   if (!path) return '';
@@ -116,13 +168,52 @@ async function resetAttemptForRetake(state, attempt, ctx) {
   }
 }
 
+async function deleteAttemptOnly(state, attempt, ctx) {
+  const name = attempt.student?.full_name || 'الطالب';
+  if (!confirm(`هل تريد حذف محاولة "${name}" نهائياً؟ (ستُحذف إجاباته وصوره نهائياً بدون منح إذن إعادة للامتحان)`)) {
+    return;
+  }
+
+  const supabase = ctx.getSupabase();
+  const photoPaths = (attempt.answers ?? []).map((x) => x.photo_path).filter(Boolean);
+  if (photoPaths.length > 0) {
+    await supabase.storage.from('exam-uploads').remove(photoPaths);
+  }
+
+  const { error: delErr } = await supabase.from('exam_attempts').delete().eq('id', attempt.id);
+  if (delErr) {
+    alert(`تعذر حذف المحاولة: ${delErr.message}`);
+    return;
+  }
+
+  state.attempts = (state.attempts ?? []).filter((a) => a.id !== attempt.id);
+  if (state.activeAttemptId === attempt.id) {
+    closeStudentAttempt(state, ctx);
+  } else {
+    renderReviewWorkspace(state, ctx);
+  }
+}
+
 function renderStudentQueue(wrap, state, ctx) {
   const attempts = state.attempts ?? [];
-  const confirmedCount = attempts.filter((a) => a.status === 'confirmed').length;
+  const nowMs = Date.now();
+  let liveCount = 0;
+  let waitingCount = 0;
+  let confirmedCount = 0;
+  let expiredCount = 0;
+
+  for (const a of attempts) {
+    const lc = classifyAttemptLifecycle(a, nowMs);
+    if (lc === 'live_solving') liveCount++;
+    else if (lc === 'confirmed') confirmedCount++;
+    else if (lc === 'expired_unsubmitted') expiredCount++;
+    else waitingCount++;
+  }
+
   const summaryEl = el('review-summary');
   if (summaryEl) {
     summaryEl.textContent = attempts.length
-      ? `${attempts.length} طالب — معتمد: ${confirmedCount} | بانتظار الاعتماد: ${attempts.length - confirmedCount}`
+      ? `🟢 يحل الآن: ${liveCount} | ⏳ بانتظار المراجعة: ${waitingCount} | ✅ معتمد: ${confirmedCount} | ⌛ انتهى دون تسليم: ${expiredCount}`
       : 'لا توجد محاولات';
   }
 
@@ -132,10 +223,27 @@ function renderStudentQueue(wrap, state, ctx) {
   }
 
   for (const a of attempts) {
+    const lifecycle = classifyAttemptLifecycle(a, nowMs);
+    const isLive = lifecycle === 'live_solving';
+    const isExpired = lifecycle === 'expired_unsubmitted';
+    const isConfirmed = lifecycle === 'confirmed';
     const flaggedCount = (a.answers ?? []).filter((x) => x.ai_uncertain).length;
     const totalScore = computeAttemptTotalScore(a.answers);
+    const totalQs = (a.answers ?? []).length;
+    const answeredCount = countAnswered(a.answers);
     const maxTotal = (a.answers ?? []).reduce((s, x) => s + Number(x.max_points ?? 1), 0);
-    const isConfirmed = a.status === 'confirmed';
+    const minsLeft =
+      isLive && a.effective_deadline
+        ? Math.max(0, Math.ceil((Date.parse(a.effective_deadline) - nowMs) / 60_000))
+        : 0;
+
+    const statusBadge = isLive
+      ? `<span class="badge live-pulse-badge">🟢 يحل الآن (متبقي ${escapeHtml(minsLeft)} د)</span>`
+      : isConfirmed
+        ? '<span class="badge badge-ok">معتمد ✓</span>'
+        : isExpired
+          ? '<span class="badge badge-danger">⌛ انتهى الوقت دون تسليم</span>'
+          : '<span class="badge badge-warn">بانتظار الاعتماد</span>';
 
     const card = document.createElement('div');
     card.className = 'review-queue-card';
@@ -147,8 +255,9 @@ function renderStudentQueue(wrap, state, ctx) {
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">
           <span class="badge">نسخة ${escapeHtml(a.version_number)}</span>
-          <span class="badge ${isConfirmed ? 'badge-ok' : 'badge-warn'}">${isConfirmed ? 'معتمد ✓' : 'بانتظار الاعتماد'}</span>
-          ${flaggedCount > 0 ? `<span class="badge badge-warn">غير مؤكد: ${flaggedCount}</span>` : '<span class="badge badge-ok">واضح بالكامل</span>'}
+          ${statusBadge}
+          ${isLive ? `<span class="badge badge-info">أجاب ${escapeHtml(answeredCount)} / ${escapeHtml(totalQs)}</span>` : ''}
+          ${!isLive ? (flaggedCount > 0 ? `<span class="badge badge-warn">غير مؤكد: ${flaggedCount}</span>` : '<span class="badge badge-ok">واضح بالكامل</span>') : ''}
           ${a.cheat_exit_count > 0 ? `<span class="badge badge-danger">خروج: ${escapeHtml(a.cheat_exit_count)}</span>` : ''}
         </div>
       </div>
@@ -157,18 +266,20 @@ function renderStudentQueue(wrap, state, ctx) {
           <span class="math-ltr">${escapeHtml(totalScore)} / ${escapeHtml(maxTotal)}</span>
         </div>
         <button type="button" class="btn-warn retake-attempt-btn" style="padding:8px 12px;">🔄 إعادة الامتحان</button>
-        <button type="button" class="btn-primary open-attempt-btn" style="padding:10px 18px;">
-          ${isConfirmed ? 'مراجعة الدرجة' : 'ابدأ التصحيح ←'}
+        <button type="button" class="btn-danger delete-attempt-btn" style="padding:8px 12px;">🗑️ حذف المحاولة</button>
+        <button type="button" class="${isLive ? 'btn-secondary' : 'btn-primary'} open-attempt-btn" style="padding:10px 18px;">
+          ${isLive ? '👁️ متابعة مباشرة (للقراءة فقط)' : isConfirmed ? 'مراجعة الدرجة' : 'ابدأ التصحيح ←'}
         </button>
       </div>
     `;
     card.querySelector('.open-attempt-btn').onclick = () => openStudentAttempt(state, a.id, ctx);
     card.querySelector('.retake-attempt-btn').onclick = () => resetAttemptForRetake(state, a, ctx);
+    card.querySelector('.delete-attempt-btn').onclick = () => deleteAttemptOnly(state, a, ctx);
     wrap.appendChild(card);
   }
 }
 
-function renderFinalConfirmCard(wrap, state, attempt, deckLength, ctx) {
+function renderFinalConfirmCard(wrap, state, attempt, deckLength, ctx, { readOnly = false } = {}) {
   const supabase = ctx.getSupabase();
   const totalScore = computeAttemptTotalScore(attempt.answers);
   const maxTotal = (attempt.answers ?? []).reduce((s, x) => s + Number(x.max_points ?? 1), 0);
@@ -183,12 +294,14 @@ function renderFinalConfirmCard(wrap, state, attempt, deckLength, ctx) {
       <div class="math-ltr" style="font-size:2.4rem;font-weight:900;color:var(--primary);margin:8px 0;">
         ${escapeHtml(totalScore)} / ${escapeHtml(maxTotal)}
       </div>
-      ${deckLength === 0
-        ? '<p style="color:var(--slate-600);font-size:0.95rem;margin:8px 0;">لا توجد أسئلة مقالية أو غير مؤكدة لهذا الطالب. يمكنك عرض كل الأسئلة أو اعتماد الدرجة مباشرة.</p>'
-        : '<p style="color:var(--slate-600);font-size:0.95rem;margin:8px 0;">تمت مراجعة جميع أسئلة هذه القائمة.</p>'}
+      ${readOnly
+        ? '<p style="color:#92400e;font-weight:800;font-size:0.92rem;margin:8px 0;">🔒 لا يمكن اعتماد الدرجة أثناء قيام الطالب بحل الامتحان مباشرة.</p>'
+        : deckLength === 0
+          ? '<p style="color:var(--slate-600);font-size:0.95rem;margin:8px 0;">لا توجد أسئلة مقالية أو غير مؤكدة لهذا الطالب. يمكنك عرض كل الأسئلة أو اعتماد الدرجة مباشرة.</p>'
+          : '<p style="color:var(--slate-600);font-size:0.95rem;margin:8px 0;">تمت مراجعة جميع أسئلة هذه القائمة.</p>'}
       <div style="display:flex;flex-direction:column;gap:10px;max-width:340px;margin:18px auto 0;">
-        <button type="button" class="btn-primary confirm-final-btn" style="padding:14px;font-size:1.05rem;background:var(--success-dark);">
-          ${isConfirmed ? 'تم اعتماد الدرجة ✓ (تحديث)' : 'تأكيد واعتماد الدرجة النهائية'}
+        <button type="button" class="btn-primary confirm-final-btn" ${readOnly ? 'disabled' : ''} style="padding:14px;font-size:1.05rem;background:var(--success-dark);${readOnly ? 'opacity:0.5;cursor:not-allowed;' : ''}">
+          ${readOnly ? '🔒 مقفول أثناء الحل المباشر' : isConfirmed ? 'تم اعتماد الدرجة ✓ (تحديث)' : 'تأكيد واعتماد الدرجة النهائية'}
         </button>
         ${nextId ? '<button type="button" class="btn-secondary next-student-btn" style="padding:12px;font-size:1rem;">الطالب التالي ←</button>' : ''}
         ${deckLength === 0 && state.reviewFilterMode !== 'all'
@@ -203,6 +316,7 @@ function renderFinalConfirmCard(wrap, state, attempt, deckLength, ctx) {
 
   const confirmBtn = card.querySelector('.confirm-final-btn');
   confirmBtn.onclick = async () => {
+    if (readOnly) return;
     confirmBtn.disabled = true;
     const finalTotal = computeAttemptTotalScore(attempt.answers);
     const { error } = await supabase
@@ -254,7 +368,11 @@ async function persistAnswerScore(supabase, ans, val) {
   return true;
 }
 
-function attachScoreControls(scoreHost, supabase, ans, onScored) {
+function attachScoreControls(scoreHost, supabase, ans, onScored, { readOnly = false } = {}) {
+  if (readOnly) {
+    scoreHost.innerHTML = '<div class="live-lock-banner" style="margin-bottom:0;">🔒 التصحيح مقفول حالياً لأن الطالب ما زال يحل الامتحان مباشرة.</div>';
+    return;
+  }
   const quick = buildQuickScoreOptions(ans.max_points);
   const steps = buildHalfPointSteps(ans.max_points);
   const activeScore = ans.teacher_score ?? ans.ai_score;
@@ -329,7 +447,7 @@ function attachScoreControls(scoreHost, supabase, ans, onScored) {
 async function buildQuestionCardElement(
   supabase,
   ans,
-  { showNav, isFirst, collapsible = false, expanded = true, onToggleExpand, onPrev, onNext, onScored }
+  { showNav, isFirst, collapsible = false, expanded = true, readOnly = false, onToggleExpand, onPrev, onNext, onScored }
 ) {
   const photoUrl = await getPhotoSignedUrl(supabase, ans.photo_path);
   const activeScore = Number(ans.teacher_score ?? ans.ai_score ?? 0);
@@ -403,7 +521,7 @@ async function buildQuestionCardElement(
   if (photoImg) photoImg.onclick = () => openPhotoLightbox(photoUrl);
 
   const scoreSection = card.querySelector('.tinder-score-section');
-  attachScoreControls(scoreSection, supabase, ans, onScored);
+  attachScoreControls(scoreSection, supabase, ans, onScored, { readOnly });
 
   if (showNav) {
     card.querySelector('.prev-card-btn').onclick = onPrev;
@@ -431,6 +549,8 @@ async function buildQuestionCardElement(
 
 async function renderStudentGradingView(wrap, state, attempt, ctx, seq) {
   const supabase = ctx.getSupabase();
+  const lifecycle = classifyAttemptLifecycle(attempt);
+  const readOnly = lifecycle === 'live_solving';
   const typeFilter = state.reviewTypeFilter || 'all';
   const statusFilter =
     state.reviewFilterMode === 'flagged_or_written' ? 'flagged' : (state.reviewFilterMode || 'flagged');
@@ -477,6 +597,13 @@ async function renderStudentGradingView(wrap, state, attempt, ctx, seq) {
   };
   topbar.querySelector('.retake-top-btn').onclick = () => resetAttemptForRetake(state, attempt, ctx);
   wrap.appendChild(topbar);
+
+  if (readOnly) {
+    const lockBanner = document.createElement('div');
+    lockBanner.className = 'live-lock-banner';
+    lockBanner.textContent = '🔒 الطالب ما زال يحل الامتحان الآن — التصحيح واعتماد الدرجة مقفولان حتى يُسلّم الطالب أو ينتهي وقته.';
+    wrap.appendChild(lockBanner);
+  }
 
   const filterPanel = document.createElement('div');
   filterPanel.className = 'filter-panel';
@@ -539,6 +666,7 @@ async function renderStudentGradingView(wrap, state, attempt, ctx, seq) {
         isFirst: false,
         collapsible: true,
         expanded: isExpanded,
+        readOnly,
         onToggleExpand: (next) => {
           if (next) state.reviewExpandedIds.add(ans.id);
           else state.reviewExpandedIds.delete(ans.id);
@@ -552,12 +680,12 @@ async function renderStudentGradingView(wrap, state, attempt, ctx, seq) {
       wrap.appendChild(card);
     }
     if (seq !== reviewRenderSeq) return;
-    renderFinalConfirmCard(wrap, state, attempt, deck.length, ctx);
+    renderFinalConfirmCard(wrap, state, attempt, deck.length, ctx, { readOnly });
     return;
   }
 
   if (state.activeQuestionIndex >= deck.length) {
-    renderFinalConfirmCard(wrap, state, attempt, deck.length, ctx);
+    renderFinalConfirmCard(wrap, state, attempt, deck.length, ctx, { readOnly });
     return;
   }
 
@@ -565,6 +693,7 @@ async function renderStudentGradingView(wrap, state, attempt, ctx, seq) {
   const card = await buildQuestionCardElement(supabase, ans, {
     showNav: true,
     isFirst: state.activeQuestionIndex === 0,
+    readOnly,
     onPrev: () => {
       if (state.activeQuestionIndex > 0) {
         state.activeQuestionIndex -= 1;
@@ -585,6 +714,7 @@ async function renderStudentGradingView(wrap, state, attempt, ctx, seq) {
 }
 
 export async function renderReviewWorkspace(state, ctx) {
+  wireLiveMonitorControls(ctx);
   const seq = ++reviewRenderSeq;
   const wrap = el('review-workspace');
   const toolbar = el('review-toolbar');

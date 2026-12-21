@@ -3,265 +3,79 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>رحلة فهم المعادلات — أ/ أحمد نورالدين</title>
+  <title>منصة أ/ أحمد نورالدين للرياضيات — تسجيل الدخول</title>
   <link rel="icon" type="image/png" href="assets/favicon.png">
   <link rel="apple-touch-icon" href="assets/logo-square.png">
   <link rel="stylesheet" href="assets/style.css">
+  <link rel="stylesheet" href="assets/exam/exam.css">
 </head>
-<body>
+<body class="exam-body">
+  <main class="login-hero-wrap">
+    <section class="login-card">
+      <div class="login-brand">
+        <img src="assets/logo.png" alt="شعار أ/ أحمد نورالدين">
+        <h1 style="font-size:1.25rem;font-weight:900;color:#0f172a;">منصة أ/ أحمد نورالدين للرياضيات</h1>
+        <p style="font-size:0.86rem;font-weight:700;color:#475569;margin-top:2px;">بوابة الطلاب والمعلم الموحدة</p>
+      </div>
 
-  <div class="app-shell">
+      <!-- Unified Login Mode -->
+      <div id="login-mode-box">
+        <form id="portal-login-form" novalidate>
+          <label class="field-label" for="portal-identifier" style="margin-top:0;">رقم هاتف الطالب أو بريد المعلم</label>
+          <input id="portal-identifier" class="exam-input math-ltr" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" required>
 
-    <!-- Top Sticky Header -->
-    <header class="app-header">
-      <div class="app-header-top">
-        <div class="teacher-brand">
-          <img src="assets/logo.png" alt="شعار أ/ أحمد نورالدين" class="teacher-avatar" style="background:#fff;padding:3px;object-fit:contain;">
-          <div class="teacher-info">
-            <div class="title">أ/ أحمد نورالدين</div>
-            <div class="subtitle">تعلّم الرياضيات بالفهم 🧠</div>
+          <label class="field-label" for="portal-secret" id="secret-label">الكود السري (<span class="math-ltr">PIN</span>) أو كلمة المرور</label>
+          <div class="secret-wrap">
+            <input id="portal-secret" class="exam-input math-ltr" type="password" autocomplete="current-password" required>
+            <button type="button" id="toggle-secret-btn" class="btn-secondary" style="padding:10px 12px;flex-shrink:0;" aria-label="إظهار أو إخفاء">👁️</button>
           </div>
-        </div>
 
-        <div style="display: flex; align-items: center; gap: 8px;">
-          <a href="student.html" class="teacher-mode-pill" style="text-decoration:none;" title="لوحة درجات الطالب">
-            <span>📊</span>
-            <span class="teacher-mode-label">درجاتي</span>
-          </a>
-          <button id="home-sound-btn" class="sound-toggle-btn" title="كتم/تشغيل الصوت" aria-label="الصوت">🔊</button>
-          <span class="app-xp-counter" title="طاقة الفهم المكتسبة">0 XP ⚡</span>
-          <button id="teacher-pin-btn" class="teacher-mode-pill" title="لوحة المعلم">
-            <span>👨‍🏫</span>
-            <span class="teacher-mode-label">وضع المعلم</span>
-          </button>
-        </div>
-      </div>
-    </header>
+          <p id="portal-login-error" style="color:var(--rose);font-size:0.84rem;font-weight:800;margin-top:8px;min-height:20px;"></p>
+          <button id="btn-portal-login" type="submit" class="btn-primary" style="margin-top:6px;">دخول ←</button>
+        </form>
 
-    <!-- Main Learning Path -->
-    <main class="app-main">
-
-      <!-- Friendly Welcome & XP Card (Rule text removed to be discovered inside lessons) -->
-      <div class="app-card" style="text-align: center; border-color: var(--amber); background: linear-gradient(180deg, #ffffff 0%, #fffbeb 100%);">
-        <h1 style="font-size: 1.1rem; font-weight: 900; color: #1e293b; margin-bottom: 6px;">
-          أهلاً بيك في رحلة فهم المعادلات! 👋
-        </h1>
-        <p style="font-size: 0.85rem; font-weight: 700; color: var(--slate-600); line-height: 1.5;">
-          امشي خطوة بخطوة في المسار، واكتشف بنفسك السر الوحيد لحل أي معادلة في الرياضة 🎯
-        </p>
-      </div>
-
-      <!-- Duolingo-style Vertical Path -->
-      <div class="path-container" id="path-nodes-container">
-        <!-- Rendered dynamically -->
-      </div>
-
-      <!-- Teacher Only Controls (Hidden from students unless teacher PIN is verified) -->
-      <div id="teacher-controls" class="hidden" style="text-align: center; margin-top: 18px; padding: 12px; background: #fef2f2; border: 1.5px dashed #f87171; border-radius: var(--radius-sm);">
-        <div style="font-size: 0.75rem; font-weight: 800; color: #991b1b; margin-bottom: 6px;">
-          👨‍🏫 تحكم المعلم (مفعّل)
-        </div>
-        <button id="reset-progress-btn" style="background: none; border: none; font-size: 0.8rem; font-weight: 800; color: #dc2626; cursor: pointer; text-decoration: underline;">
-          🔄 إعادة تعيين تقدّم الطالب (البدء من الصفر)
+        <button type="button" class="register-toggle-link" id="open-register-btn">
+          طالب جديد؟ أنشئ حسابك لأول مرة
         </button>
       </div>
 
-    </main>
+      <!-- New Student Registration Mode (does NOT start any exam) -->
+      <div id="register-mode-box" class="hidden">
+        <form id="portal-register-form" novalidate>
+          <label class="field-label" for="reg-name" style="margin-top:0;">اسم الطالب ثلاثي</label>
+          <input id="reg-name" class="exam-input" type="text" autocomplete="name" required>
 
-  </div>
+          <label class="field-label" for="reg-grade">الصف الدراسي</label>
+          <select id="reg-grade" class="exam-input" required></select>
 
-  <script src="assets/app.js"></script>
-  <script>
-    const LESSON_CONFIG = [
-      {
-        num: 1,
-        title: "١. الميزان التفاعلي ⚖️",
-        desc: "صناديق وعملات بدون أي رموز",
-        url: "lessons/lesson1-balance.html",
-        icon: "⚖️",
-        available: true
-      },
-      {
-        num: 2,
-        title: "٢. كوبري الرموز ✨",
-        desc: "ترجمة الميزان وسر عكس الإشارة",
-        url: "lessons/lesson2-symbols.html",
-        icon: "✨",
-        available: true
-      },
-      {
-        num: 3,
-        title: "٣. فك الهدية 🎁",
-        desc: "ترتيب التخلص من العمليات",
-        url: "lessons/lesson3-gift.html",
-        icon: "🎁",
-        available: true
-      },
-      {
-        num: 4,
-        title: "٤. كشكول الحل 📝",
-        desc: "سطر بسطر بدون تسرّع",
-        url: "lessons/lesson4-notebook.html",
-        icon: "📝",
-        available: false
-      },
-      {
-        num: 5,
-        title: "٥. أشكال متغيرة 🔄",
-        desc: "نفس الفكرة بأشكال جديدة",
-        url: "lessons/lesson5-shapes.html",
-        icon: "🔄",
-        available: false
-      }
-    ];
+          <label class="field-label" for="reg-phone">رقم هاتف الطالب</label>
+          <input id="reg-phone" class="exam-input math-ltr" type="tel" inputmode="tel" required>
 
-    function renderPath() {
-      const container = document.getElementById('path-nodes-container');
-      container.innerHTML = '';
+          <label class="field-label" for="reg-guardian">رقم هاتف ولي الأمر</label>
+          <input id="reg-guardian" class="exam-input math-ltr" type="tel" inputmode="tel" required>
 
-      const progress = App.getProgress();
-      const isTeacher = App.isTeacherMode();
-      const missedCount = App.getReviewQueue().length;
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <div>
+              <label class="field-label" for="reg-pin">كود سري (<span class="math-ltr">PIN</span>)</label>
+              <input id="reg-pin" class="exam-input math-ltr" type="password" inputmode="numeric" maxlength="6" required>
+            </div>
+            <div>
+              <label class="field-label" for="reg-pin2">تأكيد الكود</label>
+              <input id="reg-pin2" class="exam-input math-ltr" type="password" inputmode="numeric" maxlength="6" required>
+            </div>
+          </div>
 
-      // Sync teacher controls box
-      const teacherControls = document.getElementById('teacher-controls');
-      if (teacherControls) {
-        teacherControls.classList.toggle('hidden', !isTeacher);
-      }
+          <p id="portal-reg-error" style="color:var(--rose);font-size:0.84rem;font-weight:800;margin-top:8px;min-height:18px;"></p>
+          <button id="btn-portal-register" type="submit" class="btn-primary" style="margin-top:6px;">إنشاء الحساب والدخول لبروفايلي ←</button>
+        </form>
 
-      let foundNext = false;
+        <button type="button" class="register-toggle-link" id="back-to-login-btn">
+          → العودة لتسجيل الدخول
+        </button>
+      </div>
+    </section>
+  </main>
 
-      LESSON_CONFIG.forEach((lesson, index) => {
-        const isDone = App.isLessonCompleted(lesson.num);
-        let isUnlocked = App.isLessonUnlocked(lesson.num);
-        let isCurrent = false;
-
-        if (!isDone && isUnlocked && !foundNext) {
-          isCurrent = true;
-          foundNext = true;
-        }
-
-        const wrapper = document.createElement('div');
-        wrapper.className = 'path-node-wrapper';
-
-        // Connector line
-        if (index > 0) {
-          const conn = document.createElement('div');
-          conn.className = 'path-connector';
-          if (App.isLessonCompleted(LESSON_CONFIG[index - 1].num)) {
-            conn.style.background = 'var(--success)';
-          }
-          wrapper.appendChild(conn);
-        }
-
-        const a = document.createElement('a');
-        let statusClass = 'locked';
-        let badgeIcon = '🔒';
-
-        if (!lesson.available && !isTeacher) {
-          statusClass = 'locked';
-          badgeIcon = '⏳';
-        } else if (isDone) {
-          statusClass = 'done';
-          badgeIcon = '✔';
-        } else if (isCurrent || isUnlocked) {
-          statusClass = 'current';
-          badgeIcon = lesson.icon;
-        }
-
-        a.className = `path-node ${statusClass}`;
-        a.innerHTML = `<span>${badgeIcon}</span>`;
-
-        if (lesson.available && isUnlocked) {
-          a.href = lesson.url;
-        } else {
-          a.href = 'javascript:void(0)';
-          a.onclick = () => {
-            if (!lesson.available) {
-              App.showToast(`الدرس ${lesson.num} قريباً في المرحلة القادمة! ⏳`, 'info');
-            } else {
-              App.showToast('خلّص الدرس اللي قبله الأول عشان تفتح المرحلة! 🔒', 'warn');
-            }
-          };
-        }
-
-        const label = document.createElement('div');
-        label.className = 'path-label';
-        const subtitle = !lesson.available ? '<span style="color:#f59e0b; font-weight:800;">قريباً ⏳</span>' : lesson.desc;
-        label.innerHTML = `<strong>${lesson.title}</strong><div style="font-size:0.72rem; color:var(--slate-600); margin-top:2px;">${subtitle}</div>`;
-
-        wrapper.appendChild(a);
-        wrapper.appendChild(label);
-        container.appendChild(wrapper);
-      });
-
-      // Review Node at the bottom (Marked "قريباً" until built)
-      const reviewWrapper = document.createElement('div');
-      reviewWrapper.className = 'path-node-wrapper review-node';
-      reviewWrapper.style.marginTop = '28px';
-
-      const revConn = document.createElement('div');
-      revConn.className = 'path-connector';
-      reviewWrapper.appendChild(revConn);
-
-      const revLink = document.createElement('a');
-      revLink.className = 'path-node locked';
-      revLink.innerHTML = `<span>⏳</span>`;
-      revLink.href = 'javascript:void(0)';
-      revLink.onclick = () => {
-        App.showToast('عيادة المراجعة قريباً في المرحلة القادمة! ⏳', 'info');
-      };
-
-      const revLabel = document.createElement('div');
-      revLabel.className = 'path-label';
-      revLabel.innerHTML = `
-        <strong>عيادة المسائل 🩺</strong>
-        <div style="font-size:0.72rem; color:var(--slate-600); margin-top:2px;">
-          <span style="color:#f59e0b; font-weight:800;">قريباً ⏳</span>
-        </div>
-      `;
-
-      reviewWrapper.appendChild(revLink);
-      reviewWrapper.appendChild(revLabel);
-      container.appendChild(reviewWrapper);
-    }
-
-    // Sound Toggle on Home
-    const soundBtn = document.getElementById('home-sound-btn');
-    if (soundBtn) {
-      soundBtn.onclick = () => App.toggleSound();
-    }
-
-    // Teacher PIN Prompt
-    document.getElementById('teacher-pin-btn').addEventListener('click', () => {
-      if (App.isTeacherMode()) {
-        if (confirm('هل تريد الخروج من وضع المعلم؟')) {
-          App.setTeacherMode(false);
-          renderPath();
-        }
-      } else {
-        const pin = prompt('أدخل الرقم السري للمعلم (PIN):');
-        if (pin !== null) {
-          if (App.verifyTeacherPin(pin)) {
-            App.showToast('تم تفعيل وضع المعلم وفتح جميع المراحل! 👨‍🏫');
-            renderPath();
-          } else {
-            alert('الرقم السري غير صحيح!');
-          }
-        }
-      }
-    });
-
-    document.getElementById('reset-progress-btn').addEventListener('click', () => {
-      if (confirm('تأكيد مسح التقدّم والنقاط؟')) {
-        App.resetAllProgress();
-        renderPath();
-      }
-    });
-
-    document.addEventListener('DOMContentLoaded', () => {
-      renderPath();
-    });
-  </script>
+  <script type="module" src="assets/core/portal-login.js"></script>
 </body>
 </html>

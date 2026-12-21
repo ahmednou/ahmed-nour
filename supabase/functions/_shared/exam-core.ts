@@ -159,3 +159,32 @@ export function normalizeExamShortCode(raw: unknown): string | null {
   const s = toAsciiDigits(raw).trim().toLowerCase();
   return /^[a-z0-9][a-z0-9-]{1,23}$/.test(s) ? s : null;
 }
+
+export function normalizeArabicName(raw: unknown): string {
+  return String(raw ?? '')
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+export function classifyAttemptLifecycle(
+  attempt: { status?: unknown; effective_deadline?: string | null } | null | undefined,
+  nowMs = Date.now()
+): 'confirmed' | 'awaiting_teacher' | 'grading' | 'live_solving' | 'expired_unsubmitted' {
+  const status = String(attempt?.status ?? '');
+  if (status === 'confirmed') return 'confirmed';
+  if (status === 'awaiting_teacher') return 'awaiting_teacher';
+  if (status === 'grading') return 'grading';
+  if (status === 'in_progress') {
+    const deadlineMs = attempt?.effective_deadline ? Date.parse(attempt.effective_deadline) : NaN;
+    if (Number.isFinite(deadlineMs) && Number(nowMs) >= deadlineMs) {
+      return 'expired_unsubmitted';
+    }
+    return 'live_solving';
+  }
+  return 'awaiting_teacher';
+}

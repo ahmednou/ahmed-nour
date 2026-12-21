@@ -29,7 +29,7 @@
       </p>
       <form id="login-form">
         <label class="field-label" for="inp-teacher-email">البريد الإلكتروني للمعلم</label>
-        <input id="inp-teacher-email" class="exam-input math-ltr" type="email" autocomplete="username" required placeholder="anour7234@gmail.com">
+        <input id="inp-teacher-email" class="exam-input math-ltr" type="email" autocomplete="username" required>
         <label class="field-label" for="inp-teacher-pass">كلمة المرور</label>
         <input id="inp-teacher-pass" class="exam-input math-ltr" type="password" autocomplete="current-password" required placeholder="••••••••">
         <p id="auth-error" style="color:var(--rose);font-weight:800;font-size:0.85rem;margin-top:8px;"></p>
@@ -59,7 +59,11 @@
         <button id="btn-add-stu" type="button" class="btn-primary" style="margin-top:10px;max-width:220px;">حفظ الطالب</button>
         <p id="stu-msg" style="font-size:0.84rem;font-weight:800;margin-top:6px;"></p>
 
-        <input id="stu-search" class="exam-input" style="margin-top:14px;" placeholder="بحث بالاسم أو رقم الهاتف...">
+        <div class="filter-toolbar" aria-label="فلترة الطلاب">
+          <input id="stu-search" class="exam-input filter-toolbar-search" type="search" placeholder="بحث بالاسم أو رقم الهاتف...">
+          <select id="stu-grade-filter" class="exam-input filter-toolbar-select"></select>
+          <span id="stu-count" class="badge badge-info">0 طالب</span>
+        </div>
         <div style="overflow-x:auto;">
           <table class="data-table">
             <thead>
@@ -89,6 +93,17 @@
           <button id="btn-do-import" type="button" class="btn-primary" style="margin-top:8px;max-width:200px;">رفع وحفظ الامتحان</button>
         </div>
 
+        <div class="filter-toolbar" aria-label="فلترة الامتحانات">
+          <input id="exam-search" class="exam-input filter-toolbar-search" type="search" placeholder="بحث باسم الامتحان أو الكود...">
+          <select id="exam-grade-filter" class="exam-input filter-toolbar-select"></select>
+          <select id="exam-status-filter" class="exam-input filter-toolbar-select">
+            <option value="all">كل الحالات</option>
+            <option value="published">منشور</option>
+            <option value="draft">مسودة</option>
+          </select>
+          <span id="exam-count" class="badge badge-info">0 امتحان</span>
+        </div>
+
         <div id="exams-list" style="margin-top:12px;"></div>
         <div id="exam-preview-box" class="hidden" style="margin-top:14px;border-top:2px solid var(--slate-200);padding-top:12px;"></div>
       </section>
@@ -97,7 +112,14 @@
       <section id="tab-review" class="exam-card hidden">
         <div id="review-toolbar" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;">
           <select id="review-exam-select" class="exam-input" style="max-width:360px;"></select>
-          <span id="review-summary" style="font-size:0.86rem;font-weight:800;color:var(--slate-600);"></span>
+          <div id="review-live-controls" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+            <button id="btn-review-live-refresh" type="button" class="btn-secondary" style="padding:6px 12px;font-size:0.82rem;">🔄 تحديث مباشر</button>
+            <label style="display:flex;align-items:center;gap:5px;font-size:0.82rem;font-weight:800;color:var(--slate-700);cursor:pointer;">
+              <input id="chk-review-auto-refresh" type="checkbox">
+              تحديث تلقائي كل ٢٠ ثانية
+            </label>
+          </div>
+          <span id="review-summary" style="font-size:0.86rem;font-weight:800;color:var(--slate-600);width:100%;"></span>
         </div>
         <div id="review-workspace" style="margin-top:12px;"></div>
       </section>

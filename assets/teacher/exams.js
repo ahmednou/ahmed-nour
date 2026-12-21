@@ -1,7 +1,15 @@
 import { escapeHtml, normalizeExamShortCode } from '../core/exam-core.js';
 import { renderMathInlineHtml, renderModelAnswerBlocksHtml } from '../core/math-html.js';
+import { EGYPT_GRADES } from '../core/grades.js';
 
 const el = (id) => document.getElementById(id);
+
+function canonicalGradeId(val) {
+  const s = String(val ?? '').trim();
+  if (!s) return '';
+  const match = EGYPT_GRADES.find((g) => g.id === s || g.short === s || g.label === s);
+  return match ? match.id : s;
+}
 
 function toLocalInputValue(iso) {
   if (!iso) return '';
@@ -96,8 +104,32 @@ export function renderExams(state, { getSupabase, refreshAll }) {
   const wrap = el('exams-list');
   wrap.innerHTML = '';
 
+  const q = (el('exam-search')?.value || '').trim().toLowerCase();
+  const gradeFilter = el('exam-grade-filter')?.value || '';
+  const statusFilter = el('exam-status-filter')?.value || 'all';
+
+  const allExams = state.exams ?? [];
+  const filteredExams = allExams.filter((ex) => {
+    const sc = normalizeExamShortCode(ex.short_code) || '';
+    const matchText = !q || String(ex.title || '').toLowerCase().includes(q) || sc.includes(q);
+    const matchGrade = !gradeFilter || canonicalGradeId(ex.grade_level) === gradeFilter;
+    const matchStatus =
+      statusFilter === 'all' ||
+      (statusFilter === 'published' && ex.is_published) ||
+      (statusFilter === 'draft' && !ex.is_published);
+    return matchText && matchGrade && matchStatus;
+  });
+
+  const countEl = el('exam-count');
+  if (countEl) countEl.textContent = `المعروض: ${filteredExams.length} من ${allExams.length}`;
+
+  if (filteredExams.length === 0) {
+    wrap.innerHTML = '<div class="empty-state-box">لا توجد امتحانات مطابقة للبحث أو الفلاتر المختارة.</div>';
+    return;
+  }
+
   const baseDir = window.location.pathname.replace(/\/(?:t\/?|teacher\.html)$/, '/');
-  for (const ex of state.exams) {
+  for (const ex of filteredExams) {
     const card = document.createElement('div');
     card.style.cssText = 'border:1.5px solid var(--slate-200);border-radius:10px;padding:12px;margin-bottom:12px;background:#fff;';
     const shortCode = normalizeExamShortCode(ex.short_code);
@@ -221,7 +253,22 @@ export function renderExams(state, { getSupabase, refreshAll }) {
   }
 }
 
-export function wireExamEvents({ getSupabase, refreshAll }) {
+export function wireExamEvents(state, ctx) {
+  const { getSupabase, refreshAll } = ctx;
+  const gSel = el('exam-grade-filter');
+  if (gSel) {
+    gSel.innerHTML = '<option value="">جميع الصفوف</option>';
+    for (const g of EGYPT_GRADES) {
+      const opt = document.createElement('option');
+      opt.value = g.id;
+      opt.textContent = `${g.label} (${g.short})`;
+      gSel.appendChild(opt);
+    }
+    gSel.onchange = () => renderExams(state, ctx);
+  }
+  if (el('exam-search')) el('exam-search').oninput = () => renderExams(state, ctx);
+  if (el('exam-status-filter')) el('exam-status-filter').onchange = () => renderExams(state, ctx);
+
   el('btn-toggle-import').onclick = () => el('import-box').classList.toggle('hidden');
 
   el('btn-do-import').onclick = async () => {

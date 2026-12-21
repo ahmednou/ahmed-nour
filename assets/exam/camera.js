@@ -1,6 +1,6 @@
 import { computeOutputImageSize, rotateCropRect90CW } from '../core/exam-core.js';
 
-function compressCroppedCanvas(sourceCanvas, crop, maxEdge = 2200, quality = 0.9) {
+function compressCroppedCanvas(sourceCanvas, crop, maxEdge = 1500, quality = 0.76) {
   const { width, height } = computeOutputImageSize(crop.w, crop.h, maxEdge);
   const out = document.createElement('canvas');
   out.width = width;
