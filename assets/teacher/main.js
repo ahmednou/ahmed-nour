@@ -106,7 +106,7 @@ async function loadAttemptsForExam(examId, { preserveActive = false } = {}) {
     .select(`
       *,
       student:students(full_name, student_phone, guardian_phone),
-      version:exam_versions(version_number),
+      version:exam_versions(version_number, questions(id, max_points)),
       answers:attempt_answers(*, question:questions(order_index, question_type, prompt_text, diagram_url, max_points, correct_answer, reference_steps)),
       events:attempt_events(*, question:questions(order_index))
     `)
@@ -118,10 +118,9 @@ async function loadAttemptsForExam(examId, { preserveActive = false } = {}) {
     alert(`تعذر تحميل محاولات الامتحان: ${error.message}`);
   }
 
-  state.attempts = (attempts ?? []).map((a) => ({
-    ...a,
-    version_number: a.version?.version_number ?? '-',
-    answers: (a.answers ?? [])
+  state.attempts = (attempts ?? []).map((a) => {
+    const versionQs = a.version?.questions ?? [];
+    const answersList = (a.answers ?? [])
       .map((x) => ({
         ...x,
         prompt: x.question?.prompt_text ?? '',
@@ -132,11 +131,21 @@ async function loadAttemptsForExam(examId, { preserveActive = false } = {}) {
         correct_answer: x.question?.correct_answer ?? null,
         reference_steps: x.question?.reference_steps ?? ''
       }))
-      .sort((x, y) => x.order_index - y.order_index),
-    events: (a.events ?? [])
-      .map((ev) => ({ ...ev, question_order: ev.question?.order_index ?? '-' }))
-      .sort((x, y) => Date.parse(x.occurred_at) - Date.parse(y.occurred_at))
-  }));
+      .sort((x, y) => x.order_index - y.order_index);
+    return {
+      ...a,
+      version_number: a.version?.version_number ?? '-',
+      total_questions: versionQs.length || answersList.length,
+      max_total_score:
+        versionQs.length > 0
+          ? versionQs.reduce((s, q) => s + Number(q.max_points ?? 1), 0)
+          : answersList.reduce((s, x) => s + Number(x.max_points ?? 1), 0),
+      answers: answersList,
+      events: (a.events ?? [])
+        .map((ev) => ({ ...ev, question_order: ev.question?.order_index ?? '-' }))
+        .sort((x, y) => Date.parse(x.occurred_at) - Date.parse(y.occurred_at))
+    };
+  });
 
   const hashMatch = window.location.hash.match(/^#attempt=([0-9a-f-]+)$/i);
   if (hashMatch) {

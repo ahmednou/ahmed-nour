@@ -300,9 +300,9 @@ function renderStudentQueue(wrap, state, ctx) {
     const isConfirmed = lifecycle === 'confirmed';
     const flaggedCount = (a.answers ?? []).filter((x) => x.ai_uncertain).length;
     const totalScore = computeAttemptTotalScore(a.answers);
-    const totalQs = (a.answers ?? []).length;
+    const totalQs = Number(a.total_questions) || (a.answers ?? []).length;
     const answeredCount = countAnswered(a.answers);
-    const maxTotal = (a.answers ?? []).reduce((s, x) => s + Number(x.max_points ?? 1), 0);
+    const maxTotal = Number(a.max_total_score) || (a.answers ?? []).reduce((s, x) => s + Number(x.max_points ?? 1), 0);
     const minsLeft =
       isLive && a.effective_deadline
         ? Math.max(0, Math.ceil((Date.parse(a.effective_deadline) - nowMs) / 60_000))
@@ -353,7 +353,7 @@ function renderStudentQueue(wrap, state, ctx) {
 function renderFinalConfirmCard(wrap, state, attempt, deckLength, ctx, { readOnly = false } = {}) {
   const supabase = ctx.getSupabase();
   const totalScore = computeAttemptTotalScore(attempt.answers);
-  const maxTotal = (attempt.answers ?? []).reduce((s, x) => s + Number(x.max_points ?? 1), 0);
+  const maxTotal = Number(attempt.max_total_score) || (attempt.answers ?? []).reduce((s, x) => s + Number(x.max_points ?? 1), 0);
   const nextId = findNextUnconfirmedAttemptId(state.attempts, attempt.id);
   const isConfirmed = attempt.status === 'confirmed';
 
@@ -886,7 +886,7 @@ async function renderStudentGradingView(wrap, state, attempt, ctx, seq) {
   if (state.activeQuestionIndex > deck.length) state.activeQuestionIndex = deck.length;
 
   const totalScore = computeAttemptTotalScore(attempt.answers);
-  const maxTotal = (attempt.answers ?? []).reduce((s, x) => s + Number(x.max_points ?? 1), 0);
+  const maxTotal = Number(attempt.max_total_score) || (attempt.answers ?? []).reduce((s, x) => s + Number(x.max_points ?? 1), 0);
   const progressText =
     viewMode === 'list'
       ? `القائمة (${deck.length})`
