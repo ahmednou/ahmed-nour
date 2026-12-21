@@ -56,7 +56,7 @@ async function openStudentProfileModal(student, getSupabase) {
 
   const { data: attempts, error } = await supabase
     .from('exam_attempts')
-    .select('id, exam_id, status, started_at, effective_deadline, confirmed_at, teacher_total_score, exam:exams(title, grade_level), answers:attempt_answers(teacher_score, ai_score, question:questions(max_points))')
+    .select('id, exam_id, status, started_at, effective_deadline, confirmed_at, teacher_total_score, exam:exams(title, grade_level), version:exam_versions(questions(max_points)), answers:attempt_answers(teacher_score, ai_score, question:questions(max_points))')
     .eq('student_id', student.id)
     .order('started_at', { ascending: false });
 
@@ -73,7 +73,11 @@ async function openStudentProfileModal(student, getSupabase) {
   const rowsHtml = (attempts ?? []).length
     ? (attempts ?? [])
         .map((a) => {
-          const maxTotal = (a.answers ?? []).reduce((sum, x) => sum + Number(x.question?.max_points ?? 1), 0);
+          const versionQs = a.version?.questions ?? [];
+          const maxTotal =
+            versionQs.length > 0
+              ? versionQs.reduce((sum, q) => sum + Number(q.max_points ?? 1), 0)
+              : (a.answers ?? []).reduce((sum, x) => sum + Number(x.question?.max_points ?? 1), 0);
           const curScore = a.status === 'confirmed'
             ? a.teacher_total_score
             : (a.answers ?? []).reduce((sum, x) => sum + Number(x.teacher_score ?? x.ai_score ?? 0), 0);
