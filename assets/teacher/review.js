@@ -6,7 +6,8 @@ import {
   buildQuickScoreOptions,
   computeAttemptTotalScore,
   findNextUnconfirmedAttemptId,
-  classifyAttemptLifecycle
+  classifyAttemptLifecycle,
+  findFirstUngradedIndex
 } from '../core/exam-core.js';
 import { renderMathInlineHtml, renderModelAnswerBlocksHtml } from '../core/math-html.js';
 
@@ -113,9 +114,36 @@ function openPhotoLightbox(url) {
   document.body.appendChild(overlay);
 }
 
+function loadTeacherGradedIds(attemptId) {
+  if (!attemptId) return new Set();
+  try {
+    const raw = localStorage.getItem(`teacher_graded_${attemptId}`);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(parsed) ? parsed : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function markTeacherGradedId(attemptId, answerId) {
+  if (!attemptId || !answerId) return;
+  try {
+    const ids = loadTeacherGradedIds(attemptId);
+    ids.add(answerId);
+    localStorage.setItem(`teacher_graded_${attemptId}`, JSON.stringify([...ids]));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 function openStudentAttempt(state, attemptId, ctx) {
   state.activeAttemptId = attemptId;
-  state.activeQuestionIndex = 0;
+  const attempt = (state.attempts ?? []).find((a) => a.id === attemptId);
+  const typeFilter = state.reviewTypeFilter || 'all';
+  const statusFilter =
+    state.reviewFilterMode === 'flagged_or_written' ? 'flagged' : (state.reviewFilterMode || 'flagged');
+  const deck = attempt ? filterQuestionsUnified(attempt.answers, { typeFilter, statusFilter }) : [];
+  state.activeQuestionIndex = findFirstUngradedIndex(deck, loadTeacherGradedIds(attemptId));
   window.location.hash = `#attempt=${attemptId}`;
   renderReviewWorkspace(state, ctx);
 }
@@ -360,12 +388,17 @@ function renderFinalConfirmCard(wrap, state, attempt, deckLength, ctx, { readOnl
 }
 
 async function persistAnswerScore(supabase, ans, val) {
-  const { error } = await supabase.from('attempt_answers').update({ teacher_score: val }).eq('id', ans.id);
+  const { error } = await supabase
+    .from('attempt_answers')
+    .update({ teacher_score: val, ai_uncertain: false })
+    .eq('id', ans.id);
   if (error) {
     alert(`تعذر حفظ الدرجة: ${error.message}`);
     return false;
   }
   ans.teacher_score = val;
+  ans.ai_uncertain = false;
+  markTeacherGradedId(ans.attempt_id, ans.id);
   return true;
 }
 

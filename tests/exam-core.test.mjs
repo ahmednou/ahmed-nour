@@ -52,7 +52,8 @@ import {
   parseSupRuns,
   parseMathTokens,
   parseCanvasLineSegments,
-  hasCanvasRichMath
+  hasCanvasRichMath,
+  findFirstUngradedIndex
 } from '../assets/core/exam-core.js';
 import {
   renderMathInlineHtml,
@@ -647,4 +648,49 @@ test('parseCanvasLineSegments and hasCanvasRichMath parse [sqrt(...)] and √(..
   ]);
 
   assert.deepEqual(parseMathTokens('√(x + 1)'), [{ type: 'sqrt', val: 'x + 1' }]);
+});
+
+test('findFirstUngradedIndex prioritizes null teacher_score, ai_uncertain, then unseen gradedIds', () => {
+  assert.equal(findFirstUngradedIndex([]), 0);
+
+  assert.equal(
+    findFirstUngradedIndex([
+      { id: 'a1', teacher_score: 1, ai_uncertain: false },
+      { id: 'a2', teacher_score: null, ai_uncertain: false },
+      { id: 'a3', teacher_score: 2, ai_uncertain: true }
+    ]),
+    1
+  );
+
+  assert.equal(
+    findFirstUngradedIndex([
+      { id: 'a1', teacher_score: 1, ai_uncertain: false },
+      { id: 'a2', teacher_score: 2, ai_uncertain: true },
+      { id: 'a3', teacher_score: 3, ai_uncertain: false }
+    ]),
+    1
+  );
+
+  assert.equal(
+    findFirstUngradedIndex(
+      [
+        { id: 'a1', teacher_score: 1, ai_uncertain: false },
+        { id: 'a2', teacher_score: 2, ai_uncertain: false },
+        { id: 'a3', teacher_score: 3, ai_uncertain: false }
+      ],
+      new Set(['a1'])
+    ),
+    1
+  );
+
+  assert.equal(
+    findFirstUngradedIndex(
+      [
+        { id: 'a1', teacher_score: 1, ai_uncertain: false },
+        { id: 'a2', teacher_score: 2, ai_uncertain: false }
+      ],
+      new Set(['a1', 'a2'])
+    ),
+    0
+  );
 });

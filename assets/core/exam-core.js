@@ -898,3 +898,17 @@ export function detectLoginIdentifierKind(raw) {
   if (normalizeEgyptPhone(s)) return 'student';
   return 'unknown';
 }
+
+export function findFirstUngradedIndex(deck, gradedIds = new Set()) {
+  if (!Array.isArray(deck) || deck.length === 0) return 0;
+  const idx = deck.findIndex(
+    (ans) => ans?.teacher_score === null || ans?.teacher_score === undefined || Boolean(ans?.ai_uncertain)
+  );
+  if (idx !== -1) return idx;
+  const seen = gradedIds instanceof Set ? gradedIds : new Set(Array.isArray(gradedIds) ? gradedIds : []);
+  if (seen.size > 0) {
+    const unseenIdx = deck.findIndex((ans) => !seen.has(ans?.id));
+    if (unseenIdx !== -1) return unseenIdx;
+  }
+  return 0;
+}
