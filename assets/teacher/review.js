@@ -15,6 +15,46 @@ const el = (id) => document.getElementById(id);
 let reviewRenderSeq = 0;
 let liveAutoTimer = null;
 let liveControlsWired = false;
+let activeRecorderCleanup = null;
+
+function stopActiveRecorder() {
+  if (typeof activeRecorderCleanup === 'function') {
+    const fn = activeRecorderCleanup;
+    activeRecorderCleanup = null;
+    fn();
+  }
+}
+
+function collectAttemptStoragePaths(attempt) {
+  const paths = [];
+  for (const x of attempt?.answers ?? []) {
+    if (x.photo_path) paths.push(x.photo_path);
+    if (x.teacher_audio_path) paths.push(x.teacher_audio_path);
+  }
+  return paths;
+}
+
+function pickSupportedAudioMime() {
+  if (typeof MediaRecorder === 'undefined' || !MediaRecorder.isTypeSupported) {
+    return { mimeType: 'audio/webm', ext: 'webm' };
+  }
+  const candidates = [
+    { mimeType: 'audio/webm;codecs=opus', ext: 'webm' },
+    { mimeType: 'audio/webm', ext: 'webm' },
+    { mimeType: 'audio/mp4', ext: 'm4a' },
+    { mimeType: 'audio/ogg;codecs=opus', ext: 'ogg' }
+  ];
+  for (const c of candidates) {
+    if (MediaRecorder.isTypeSupported(c.mimeType)) return c;
+  }
+  return { mimeType: 'audio/webm', ext: 'webm' };
+}
+
+function formatRecTime(sec) {
+  const mm = String(Math.floor(sec / 60)).padStart(2, '0');
+  const ss = String(sec % 60).padStart(2, '0');
+  return `${mm}:${ss}`;
+}
 
 function countAnswered(answers) {
   return (answers ?? []).filter((x) => {
@@ -137,6 +177,7 @@ function markTeacherGradedId(attemptId, answerId) {
 }
 
 function openStudentAttempt(state, attemptId, ctx) {
+  stopActiveRecorder();
   state.activeAttemptId = attemptId;
   const attempt = (state.attempts ?? []).find((a) => a.id === attemptId);
   const typeFilter = state.reviewTypeFilter || 'all';
@@ -149,6 +190,7 @@ function openStudentAttempt(state, attemptId, ctx) {
 }
 
 function closeStudentAttempt(state, ctx) {
+  stopActiveRecorder();
   state.activeAttemptId = null;
   state.activeQuestionIndex = 0;
   if (window.location.hash.startsWith('#attempt=')) {
@@ -164,9 +206,9 @@ async function resetAttemptForRetake(state, attempt, ctx) {
   }
 
   const supabase = ctx.getSupabase();
-  const photoPaths = (attempt.answers ?? []).map((x) => x.photo_path).filter(Boolean);
-  if (photoPaths.length > 0) {
-    await supabase.storage.from('exam-uploads').remove(photoPaths);
+  const storagePaths = collectAttemptStoragePaths(attempt);
+  if (storagePaths.length > 0) {
+    await supabase.storage.from('exam-uploads').remove(storagePaths);
   }
 
   const { error: delErr } = await supabase.from('exam_attempts').delete().eq('id', attempt.id);
@@ -204,9 +246,9 @@ async function deleteAttemptOnly(state, attempt, ctx) {
   }
 
   const supabase = ctx.getSupabase();
-  const photoPaths = (attempt.answers ?? []).map((x) => x.photo_path).filter(Boolean);
-  if (photoPaths.length > 0) {
-    await supabase.storage.from('exam-uploads').remove(photoPaths);
+  const storagePaths = collectAttemptStoragePaths(attempt);
+  if (storagePaths.length > 0) {
+    await supabase.storage.from('exam-uploads').remove(storagePaths);
   }
 
   const { error: delErr } = await supabase.from('exam_attempts').delete().eq('id', attempt.id);
@@ -478,12 +520,257 @@ function attachScoreControls(scoreHost, supabase, ans, onScored, { readOnly = fa
   }
 }
 
+function attachTeacherNoteControls(panelHost, supabase, ans, audioUrl, { readOnly = false } = {}) {
+  let currentAudioUrl = audioUrl || '';
+  const initialNote = String(ans.teacher_note ?? '');
+
+  if (readOnly) {
+    if (!initialNote && !currentAudioUrl) {
+      panelHost.classList.add('hidden');
+      return;
+    }
+    panelHost.innerHTML = `
+      <div class="teacher-note-title">💬 ملاحظة المعلم:</div>
+      ${initialNote ? `<div style="font-size:0.9rem;font-weight:700;color:#1e293b;">${renderBiDiPromptHtml(initialNote)}</div>` : ''}
+      ${currentAudioUrl ? `<audio controls preload="none" src="${escapeHtml(currentAudioUrl)}" class="teacher-audio-player"></audio>` : ''}
+    `;
+    return;
+  }
+
+  panelHost.innerHTML = `
+    <div class="teacher-note-title">💬 ملاحظة المعلم للطالب (نصية أو صوتية):</div>
+    <textarea class="exam-input teacher-note-input" rows="2" placeholder="أضف ملاحظة نصية للطالب (اختياري)...">${escapeHtml(initialNote)}</textarea>
+    <div class="teacher-note-actions">
+      <button type="button" class="btn-secondary save-note-btn" style="padding:7px 12px;font-size:0.84rem;">💾 حفظ الملاحظة</button>
+      <span class="note-status" style="font-size:0.82rem;font-weight:800;color:#065f46;"></span>
+    </div>
+    <div class="voice-note-row">
+      <button type="button" class="btn-secondary voice-rec-btn" style="padding:7px 12px;font-size:0.84rem;">🎙️ تسجيل صوتي</button>
+      <span class="voice-status" style="font-size:0.82rem;font-weight:800;color:var(--slate-600);"></span>
+      <div class="voice-player-wrap" style="width:100%;"></div>
+    </div>
+  `;
+
+  const noteInput = panelHost.querySelector('.teacher-note-input');
+  const saveNoteBtn = panelHost.querySelector('.save-note-btn');
+  const noteStatus = panelHost.querySelector('.note-status');
+  const recBtn = panelHost.querySelector('.voice-rec-btn');
+  const voiceStatus = panelHost.querySelector('.voice-status');
+  const playerWrap = panelHost.querySelector('.voice-player-wrap');
+
+  const saveTextNote = async () => {
+    const nextVal = noteInput.value.trim();
+    if (nextVal === String(ans.teacher_note ?? '').trim()) return;
+    saveNoteBtn.disabled = true;
+    noteStatus.style.color = '#475569';
+    noteStatus.textContent = 'جاري الحفظ...';
+    const { error } = await supabase
+      .from('attempt_answers')
+      .update({ teacher_note: nextVal })
+      .eq('id', ans.id);
+    saveNoteBtn.disabled = false;
+    if (error) {
+      noteStatus.style.color = '#991b1b';
+      noteStatus.textContent = `تعذر الحفظ: ${error.message}`;
+      return;
+    }
+    ans.teacher_note = nextVal;
+    noteStatus.style.color = '#065f46';
+    noteStatus.textContent = '✓ تم الحفظ';
+  };
+
+  saveNoteBtn.onclick = saveTextNote;
+  noteInput.onblur = saveTextNote;
+
+  const renderAudioPlayer = () => {
+    if (!currentAudioUrl) {
+      playerWrap.innerHTML = '';
+      return;
+    }
+    playerWrap.innerHTML = `
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px;">
+        <audio controls preload="none" src="${escapeHtml(currentAudioUrl)}" class="teacher-audio-player"></audio>
+        <button type="button" class="btn-danger delete-audio-btn" style="padding:6px 10px;font-size:0.8rem;">🗑️ حذف الصوت</button>
+      </div>
+    `;
+    playerWrap.querySelector('.delete-audio-btn').onclick = async () => {
+      if (!confirm('هل تريد حذف الملاحظة الصوتية لهذا السؤال؟')) return;
+      const oldPath = ans.teacher_audio_path;
+      const { error } = await supabase
+        .from('attempt_answers')
+        .update({ teacher_audio_path: null })
+        .eq('id', ans.id);
+      if (error) {
+        voiceStatus.style.color = '#991b1b';
+        voiceStatus.textContent = `تعذر حذف الصوت: ${error.message}`;
+        return;
+      }
+      if (oldPath) {
+        await supabase.storage.from('exam-uploads').remove([oldPath]);
+      }
+      ans.teacher_audio_path = null;
+      currentAudioUrl = '';
+      voiceStatus.style.color = '#065f46';
+      voiceStatus.textContent = 'تم حذف الملاحظة الصوتية';
+      renderAudioPlayer();
+    };
+  };
+
+  renderAudioPlayer();
+
+  let recorder = null;
+  let stream = null;
+  let recTimer = null;
+  let elapsed = 0;
+  let cancelled = false;
+  let chunks = [];
+
+  const cleanupRecording = (abortUpload = false) => {
+    if (recTimer) {
+      clearInterval(recTimer);
+      recTimer = null;
+    }
+    if (abortUpload) cancelled = true;
+    if (recorder && recorder.state !== 'inactive') {
+      try {
+        recorder.stop();
+      } catch {
+        // ignore stop errors
+      }
+    }
+    if (stream) {
+      stream.getTracks().forEach((t) => t.stop());
+      stream = null;
+    }
+    recBtn.classList.remove('recording');
+    recBtn.textContent = '🎙️ تسجيل صوتي';
+  };
+
+  recBtn.onclick = async () => {
+    if (recorder && recorder.state === 'recording') {
+      cleanupRecording(false);
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      voiceStatus.style.color = '#991b1b';
+      voiceStatus.textContent = 'متصفحك لا يدعم تسجيل الصوت مباشرة.';
+      return;
+    }
+
+    stopActiveRecorder();
+    cancelled = false;
+    chunks = [];
+    elapsed = 0;
+    voiceStatus.style.color = '#475569';
+    voiceStatus.textContent = 'جاري فتح الميكروفون...';
+
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      voiceStatus.style.color = '#991b1b';
+      voiceStatus.textContent = 'تم رفض إذن الميكروفون — اسمح بالوصول ثم حاول مجدداً.';
+      return;
+    }
+
+    const { mimeType, ext } = pickSupportedAudioMime();
+    try {
+      recorder = new MediaRecorder(stream, { mimeType });
+    } catch {
+      recorder = new MediaRecorder(stream);
+    }
+
+    recorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+    };
+
+    recorder.onstop = async () => {
+      const localStream = stream;
+      if (recTimer) {
+        clearInterval(recTimer);
+        recTimer = null;
+      }
+      if (localStream) localStream.getTracks().forEach((t) => t.stop());
+      stream = null;
+      recorder = null;
+      activeRecorderCleanup = null;
+      recBtn.classList.remove('recording');
+      recBtn.textContent = '🎙️ تسجيل صوتي';
+
+      if (cancelled || chunks.length === 0) return;
+
+      const blob = new Blob(chunks, { type: mimeType });
+      if (blob.size < 200) {
+        voiceStatus.style.color = '#991b1b';
+        voiceStatus.textContent = 'التسجيل قصير جداً — حاول مرة أخرى.';
+        return;
+      }
+
+      const path = `teacher-notes/${ans.attempt_id}/${ans.question_id}.${ext}`;
+      const prevPath = ans.teacher_audio_path;
+      recBtn.disabled = true;
+      voiceStatus.style.color = '#475569';
+      voiceStatus.textContent = 'جاري رفع التسجيل...';
+
+      const { error: upErr } = await supabase.storage
+        .from('exam-uploads')
+        .upload(path, blob, { upsert: true, contentType: mimeType });
+
+      if (upErr) {
+        recBtn.disabled = false;
+        voiceStatus.style.color = '#991b1b';
+        voiceStatus.textContent = `فشل رفع الصوت: ${upErr.message}`;
+        return;
+      }
+
+      const { error: dbErr } = await supabase
+        .from('attempt_answers')
+        .update({ teacher_audio_path: path })
+        .eq('id', ans.id);
+
+      if (dbErr) {
+        recBtn.disabled = false;
+        voiceStatus.style.color = '#991b1b';
+        voiceStatus.textContent = `فشل حفظ رابط الصوت: ${dbErr.message}`;
+        return;
+      }
+
+      if (prevPath && prevPath !== path) {
+        await supabase.storage.from('exam-uploads').remove([prevPath]);
+      }
+
+      ans.teacher_audio_path = path;
+      currentAudioUrl = await getPhotoSignedUrl(supabase, path);
+      recBtn.disabled = false;
+      voiceStatus.style.color = '#065f46';
+      voiceStatus.textContent = `✓ تم حفظ التسجيل (${formatRecTime(elapsed)})`;
+      renderAudioPlayer();
+    };
+
+    activeRecorderCleanup = () => cleanupRecording(true);
+    recorder.start();
+    recBtn.classList.add('recording');
+    recBtn.textContent = `⏹️ إيقاف وحفظ (${formatRecTime(0)})`;
+    voiceStatus.textContent = 'جاري التسجيل...';
+
+    recTimer = setInterval(() => {
+      elapsed += 1;
+      recBtn.textContent = `⏹️ إيقاف وحفظ (${formatRecTime(elapsed)})`;
+      if (elapsed >= 120) {
+        cleanupRecording(false);
+      }
+    }, 1000);
+  };
+}
+
 async function buildQuestionCardElement(
   supabase,
   ans,
   { showNav, isFirst, collapsible = false, expanded = true, readOnly = false, onToggleExpand, onPrev, onNext, onScored }
 ) {
-  const photoUrl = await getPhotoSignedUrl(supabase, ans.photo_path);
+  const [photoUrl, audioUrl] = await Promise.all([
+    getPhotoSignedUrl(supabase, ans.photo_path),
+    getPhotoSignedUrl(supabase, ans.teacher_audio_path)
+  ]);
   const activeScore = Number(ans.teacher_score ?? ans.ai_score ?? 0);
   const outcome = classifyAnswerOutcome(activeScore, ans.max_points);
   const outcomeLabel = outcome === 'correct' ? 'صحيح ✓' : outcome === 'partial' ? 'درجة جزئية' : 'خطأ ✕';
@@ -529,6 +816,7 @@ async function buildQuestionCardElement(
       ${ans.ai_question_for_teacher ? `<div class="tinder-ai-question">❓ سؤال AI للمعلم: ${renderBiDiPromptHtml(ans.ai_question_for_teacher)}</div>` : ''}
       <div class="tinder-ai-feedback"><strong>تعليق AI:</strong> ${renderBiDiPromptHtml(ans.ai_feedback_ar || '-')}</div>
 
+      <div class="teacher-note-panel"></div>
       <div class="tinder-score-section"></div>
     </div>
 
@@ -553,6 +841,9 @@ async function buildQuestionCardElement(
 
   const photoImg = card.querySelector('.student-ans-photo');
   if (photoImg) photoImg.onclick = () => openPhotoLightbox(photoUrl);
+
+  const notePanel = card.querySelector('.teacher-note-panel');
+  if (notePanel) attachTeacherNoteControls(notePanel, supabase, ans, audioUrl, { readOnly });
 
   const scoreSection = card.querySelector('.tinder-score-section');
   attachScoreControls(scoreSection, supabase, ans, onScored, { readOnly });
@@ -748,6 +1039,7 @@ async function renderStudentGradingView(wrap, state, attempt, ctx, seq) {
 }
 
 export async function renderReviewWorkspace(state, ctx) {
+  stopActiveRecorder();
   wireLiveMonitorControls(state, ctx);
   const seq = ++reviewRenderSeq;
   const wrap = el('review-workspace');

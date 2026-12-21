@@ -1342,3 +1342,50 @@
   font-weight: 900;
   line-height: 1.65;
 }
+
+/* Teacher Text & Voice Notes */
+.teacher-note-panel {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1.5px solid var(--slate-200);
+}
+
+.teacher-note-title {
+  font-size: 0.86rem;
+  font-weight: 900;
+  color: #3730a3;
+  margin-bottom: 6px;
+}
+
+.teacher-note-input {
+  margin: 0;
+  resize: vertical;
+  min-height: 54px;
+  font-size: 0.9rem;
+  line-height: 1.55;
+}
+
+.teacher-note-actions,
+.voice-note-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.voice-rec-btn.recording {
+  background: #fee2e2;
+  border-color: var(--rose);
+  color: #991b1b;
+  animation: livePulse 1.4s infinite;
+}
+
+.teacher-audio-player {
+  width: 100%;
+  max-width: 340px;
+  height: 40px;
+  border-radius: 8px;
+}

@@ -182,7 +182,7 @@ serve(async (req) => {
       confirmedAttemptIds.length > 0
         ? admin
             .from('attempt_answers')
-            .select('attempt_id, question_id, selected_choice, template_values, photo_path, ai_score, teacher_score, teacher_note, ai_feedback_ar')
+            .select('attempt_id, question_id, selected_choice, template_values, photo_path, ai_score, teacher_score, teacher_note, teacher_audio_path, ai_feedback_ar')
             .in('attempt_id', confirmedAttemptIds)
         : Promise.resolve({ data: [] })
     ]);
@@ -218,13 +218,16 @@ serve(async (req) => {
               const ans = ansMap.get(q.id);
               const maxPoints = Number(q.max_points ?? 1);
               const earnedScore = ans ? Number(ans.teacher_score ?? ans.ai_score ?? 0) : 0;
-              let photo_preview_url: string | null = null;
-              if (ans?.photo_path) {
-                const { data } = await admin.storage
-                  .from('exam-uploads')
-                  .createSignedUrl(ans.photo_path, 3600);
-                photo_preview_url = data?.signedUrl ?? null;
-              }
+              const [photoSigned, audioSigned] = await Promise.all([
+                ans?.photo_path
+                  ? admin.storage.from('exam-uploads').createSignedUrl(ans.photo_path, 3600)
+                  : Promise.resolve({ data: null }),
+                ans?.teacher_audio_path
+                  ? admin.storage.from('exam-uploads').createSignedUrl(ans.teacher_audio_path, 3600)
+                  : Promise.resolve({ data: null })
+              ]);
+              const photo_preview_url = photoSigned?.data?.signedUrl ?? null;
+              const teacher_audio_url = audioSigned?.data?.signedUrl ?? null;
               return {
                 order_index: q.order_index,
                 question_type: q.question_type,
@@ -237,6 +240,7 @@ serve(async (req) => {
                 earned_score: earnedScore,
                 outcome: classifyAnswerOutcome(earnedScore, maxPoints),
                 teacher_note: ans?.teacher_note ?? '',
+                teacher_audio_url,
                 correct_answer: unlocked ? q.correct_answer : null,
                 reference_steps: unlocked ? q.reference_steps ?? '' : null,
                 ai_feedback_ar: unlocked ? ans?.ai_feedback_ar ?? '' : null

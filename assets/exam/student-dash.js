@@ -438,6 +438,7 @@ function renderAttemptDetail(attempt) {
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
           <span class="badge ${badgeCls}">سؤال ${escapeHtml(item.order_index)} — ${badgeLabel}</span>
           <span class="badge badge-info">${item.question_type === 'mcq' ? 'اختيار من متعدد' : 'مقالي / خطوات'}</span>
+          ${item.teacher_note || item.teacher_audio_url ? `<span class="badge badge-info">${item.teacher_audio_url ? '🎙️ ملاحظة صوتية' : '💬 ملاحظة المعلم'}</span>` : ''}
           <strong class="math-ltr">${escapeHtml(item.earned_score)} / ${escapeHtml(item.max_points)}</strong>
         </div>
         <button type="button" class="btn-secondary q-expand-btn" style="padding:5px 12px;font-size:0.82rem;">
@@ -453,6 +454,7 @@ function renderAttemptDetail(attempt) {
             <div style="font-weight:900;font-size:1rem;">${formatAnswerText(item)}</div>
             ${item.photo_preview_url ? `<img src="${escapeHtml(item.photo_preview_url)}" class="tinder-photo student-dash-photo" alt="صورة حلك" title="اضغط للتكبير" />` : ''}
             ${item.teacher_note ? `<div style="margin-top:6px;font-size:0.84rem;color:#3730a3;font-weight:800;">ملاحظة المعلم: ${renderMultilineHtml(item.teacher_note)}</div>` : ''}
+            ${item.teacher_audio_url ? `<div style="margin-top:8px;"><div style="font-size:0.82rem;color:#3730a3;font-weight:800;margin-bottom:4px;">🎙️ ملاحظة صوتية من المعلم:</div><audio controls preload="none" src="${escapeHtml(item.teacher_audio_url)}" class="teacher-audio-player"></audio></div>` : ''}
           </div>
           ${
             attempt.model_answers_unlocked
