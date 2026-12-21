@@ -25,7 +25,7 @@ function countAnswered(answers) {
   }).length;
 }
 
-function wireLiveMonitorControls(ctx) {
+function wireLiveMonitorControls(state, ctx) {
   if (liveControlsWired) return;
   const refreshBtn = el('btn-review-live-refresh');
   const autoChk = el('chk-review-auto-refresh');
@@ -57,6 +57,7 @@ function wireLiveMonitorControls(ctx) {
         liveAutoTimer = setInterval(() => {
           if (document.hidden) return;
           if (!el('tab-review') || el('tab-review').classList.contains('hidden')) return;
+          if (state.activeAttemptId) return;
           if (ctx.refreshAttemptsOnly) ctx.refreshAttemptsOnly();
         }, 20_000);
       }
@@ -714,7 +715,7 @@ async function renderStudentGradingView(wrap, state, attempt, ctx, seq) {
 }
 
 export async function renderReviewWorkspace(state, ctx) {
-  wireLiveMonitorControls(ctx);
+  wireLiveMonitorControls(state, ctx);
   const seq = ++reviewRenderSeq;
   const wrap = el('review-workspace');
   const toolbar = el('review-toolbar');
