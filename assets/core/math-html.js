@@ -116,15 +116,23 @@ function convertParenFractions(raw) {
 function expandEscapedShortcodes(escaped) {
   let s = escaped;
   s = replaceBalanced(s, '[v:', ']', (inner) => `<span class="math-vec">${expandEscapedShortcodes(inner.trim())}</span>`);
-  s = replaceBalanced(s, '[sup(', ')', (inner) => `<sup>${expandEscapedShortcodes(inner.trim())}</sup>`);
   s = replaceBalanced(s, '[sqrt(', ')', (inner) =>
     `<span class="ar-sqrt">${AR_SQRT_SVG}<span class="sqrt-body">${expandEscapedShortcodes(inner.trim())}</span></span>`
   );
   s = replaceBalanced(s, '[frac(', ')', (inner) => {
     const parts = splitTopLevelSeparator(inner, ';') || splitTopLevelSeparator(inner, ',');
     if (!parts) return `[frac(${expandEscapedShortcodes(inner)})]`;
-    return `<span class="ar-frac"><span class="num">${expandEscapedShortcodes(parts[0])}</span><span class="den">${expandEscapedShortcodes(parts[1])}</span></span>`;
+    const plain = inner.replace(/\[sup\([^)]*\)\]|<[^>]+>/g, '');
+    const isLatin = /[a-zA-Z]/.test(plain) && !/[\u0621-\u064A]/.test(plain);
+    const numHtml = expandEscapedShortcodes(parts[0]);
+    const denHtml = expandEscapedShortcodes(parts[1]);
+    if (isLatin) {
+      return `<span class="ar-frac" dir="ltr" style="unicode-bidi:isolate;"><span class="num" dir="ltr">${numHtml}</span><span class="den" dir="ltr">${denHtml}</span></span>`;
+    }
+    return `<span class="ar-frac"><span class="num">${numHtml}</span><span class="den">${denHtml}</span></span>`;
   });
+  s = replaceBalanced(s, '[sup(', ')', (inner) => `<sup>${expandEscapedShortcodes(inner.trim())}</sup>`);
+  s = s.replace(/\u2066([^\u2069]+)\u2069/g, '<span class="math-expr" dir="ltr">$1</span>');
   return s;
 }
 
@@ -139,9 +147,9 @@ function normalizeBareMathShortcodes(raw) {
   // Convert superscripts ^{...} and ^2 / ^-1 / ^٢ into [sup(...)]
   s = s.replace(/\^\{([^}]+)\}/g, '[sup($1)]');
   s = s.replace(/\^([+\-−]?[0-9٠-٩]+)/g, '[sup($1)]');
-  // Convert pure math inline fractions like −٧/√٢٣٨ or ٣√١٤/٢ or ١/٩ (skip URLs & dates)
+  // Convert pure math inline fractions like −٧/√٢٣٨ or ٣√١٤/٢ or ١/٩ or ⁦sin θ = 3/5⁩ (skip URLs & dates)
   s = s.replace(
-    /(^|[\s(=+\-−×÷،:])([−\-]?(?:[٠-٩0-9]+(?:[.,٫][٠-٩0-9]+)?|π|\[sqrt\([^\]]+\)\])+)\s*\/\s*([−\-]?(?:[٠-٩0-9]+(?:[.,٫][٠-٩0-9]+)?|π|\[sqrt\([^\]]+\)\])+)(?=$|[\s).,،:;+\-−×÷\]])/g,
+    /(^|[\s(=+\-−×÷،:\u2066])([−\-]?(?:[٠-٩0-9]+(?:[.,٫][٠-٩0-9]+)?|π|\[sqrt\([^\]]+\)\])+)\s*\/\s*([−\-]?(?:[٠-٩0-9]+(?:[.,٫][٠-٩0-9]+)?|π|\[sqrt\([^\]]+\)\])+)(?=$|[\s).,،:;+\-−×÷\]\u2069])/g,
     (_, lead, num, den) => `${lead}[frac(${num}; ${den})]`
   );
   return s;

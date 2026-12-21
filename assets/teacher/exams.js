@@ -35,6 +35,7 @@ async function openExamPreview(ex, supabase) {
   }
 
   let activeVer = versions[0].version_number;
+  let showAnswers = true;
 
   const drawVersion = () => {
     const ver = versions.find((v) => v.version_number === activeVer) || versions[0];
@@ -45,11 +46,25 @@ async function openExamPreview(ex, supabase) {
         <strong style="font-size:0.95rem;">معاينة: ${escapeHtml(ex.title)}</strong>
         <button type="button" id="btn-close-preview" class="btn-secondary" style="padding:5px 10px;">إغلاق المعاينة ✕</button>
       </div>
-      <div id="preview-ver-tabs" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;"></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+        <div id="preview-ver-tabs" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;">
+          <button type="button" id="btn-preview-with-ans" class="filter-pill${showAnswers ? ' active' : ''}">✅ مع نموذج الإجابة</button>
+          <button type="button" id="btn-preview-qs-only" class="filter-pill${!showAnswers ? ' active' : ''}">📝 الأسئلة فقط</button>
+        </div>
+      </div>
       <div id="preview-q-list"></div>
     `;
 
     box.querySelector('#btn-close-preview').onclick = () => box.classList.add('hidden');
+    box.querySelector('#btn-preview-with-ans').onclick = () => {
+      showAnswers = true;
+      drawVersion();
+    };
+    box.querySelector('#btn-preview-qs-only').onclick = () => {
+      showAnswers = false;
+      drawVersion();
+    };
     const tabs = box.querySelector('#preview-ver-tabs');
     for (const v of versions) {
       const b = document.createElement('button');
@@ -70,7 +85,7 @@ async function openExamPreview(ex, supabase) {
       const choicesHtml = Array.isArray(q.choices)
         ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;">${q.choices
             .map((c) => {
-              const isRight = c === q.correct_answer;
+              const isRight = showAnswers && c === q.correct_answer;
               return `<span class="badge ${isRight ? 'badge-ok' : ''}" style="${isRight ? '' : 'background:var(--slate-100);color:var(--slate-800);'}">${renderMathInlineHtml(c)}${isRight ? ' ✓' : ''}</span>`;
             })
             .join('')}</div>`
@@ -90,7 +105,7 @@ async function openExamPreview(ex, supabase) {
         ${q.diagram_url ? `<img src="${escapeHtml(q.diagram_url)}" style="max-width:260px;max-height:180px;margin-top:6px;border:1px solid var(--slate-200);border-radius:6px;display:block;">` : ''}
         ${choicesHtml}
         ${tplHtml}
-        ${q.reference_steps ? `<div style="margin-top:8px;">${renderModelAnswerBlocksHtml(q.correct_answer, q.reference_steps)}</div>` : ''}
+        ${showAnswers && q.reference_steps ? `<div style="margin-top:8px;">${renderModelAnswerBlocksHtml(q.correct_answer, q.reference_steps)}</div>` : ''}
       `;
       list.appendChild(card);
     }

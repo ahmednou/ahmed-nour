@@ -626,6 +626,18 @@ test('renderMathInlineHtml converts parenthesized fractions and superscripts whi
   assert.ok(!parHtml.includes('class="ar-frac"'));
 });
 
+test('renderMathInlineHtml isolates LRI/PDI Latin math LTR and converts inline fractions touching PDI', () => {
+  const trigHtml = renderMathInlineHtml('\u2066(2 tan 30°) / (1 - tan^2 30°)\u2069');
+  assert.ok(trigHtml.includes('<span class="math-expr" dir="ltr">'));
+  assert.ok(trigHtml.includes('class="ar-frac" dir="ltr"'));
+  assert.ok(trigHtml.includes('<span class="num" dir="ltr">2 tan 30°</span>'));
+  assert.ok(trigHtml.includes('<span class="den" dir="ltr">1 - tan<sup>2</sup> 30°</span>'));
+
+  const sinHtml = renderMathInlineHtml('إذا كانت \u2066sin θ = 3/5\u2069 ، فما طول \u2066AB\u2069 ؟');
+  assert.ok(sinHtml.includes('<span class="math-expr" dir="ltr">sin θ = <span class="ar-frac"><span class="num">3</span><span class="den">5</span></span></span>'));
+  assert.ok(sinHtml.includes('<span class="math-expr" dir="ltr">AB</span>'));
+});
+
 test('parseCanvasLineSegments and hasCanvasRichMath parse [sqrt(...)] and √(...) inside LTR and RTL lines', () => {
   const q5 = 'إذا كان \u2066[sqrt(3)] tan θ = 1\u2069 حيث \u2066θ\u2069 قياس زاوية حادة فما قيمة \u2066θ\u2069 ؟';
   assert.equal(hasCanvasRichMath(q5), true);
