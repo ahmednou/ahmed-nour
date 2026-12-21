@@ -45,7 +45,14 @@ import {
   getPacificDayKey,
   validateApiKeyFormInput,
   normalizeExamShortCode,
-  parseExamLinkParams
+  parseExamLinkParams,
+  normalizeArabicName,
+  classifyAttemptLifecycle,
+  detectLoginIdentifierKind,
+  parseSupRuns,
+  parseMathTokens,
+  parseCanvasLineSegments,
+  hasCanvasRichMath
 } from '../assets/core/exam-core.js';
 import {
   renderMathInlineHtml,
@@ -502,4 +509,117 @@ test('validateApiKeyFormInput returns specific Arabic errors for missing label, 
     dailyLimit: 25,
     error: ''
   });
+});
+
+test('normalizeArabicName strips diacritics, tatweel, unifies alef/taa/yaa, and collapses spaces', () => {
+  assert.equal(normalizeArabicName('  أَحْمَدُ   مُحَمَّد   عَلِيّ  '), 'احمد محمد علي');
+  assert.equal(normalizeArabicName('إبراهيم مصطفى سارة'), normalizeArabicName('ابراهيم مصطفي ساره'));
+  assert.equal(normalizeArabicName('آدم   المصري'), 'ادم المصري');
+});
+
+test('classifyAttemptLifecycle handles all states including expired unsubmitted in_progress', () => {
+  const nowMs = Date.parse('2026-12-21T20:00:00Z');
+  assert.equal(classifyAttemptLifecycle({ status: 'confirmed' }, nowMs), 'confirmed');
+  assert.equal(classifyAttemptLifecycle({ status: 'awaiting_teacher' }, nowMs), 'awaiting_teacher');
+  assert.equal(classifyAttemptLifecycle({ status: 'grading' }, nowMs), 'grading');
+  assert.equal(
+    classifyAttemptLifecycle({ status: 'in_progress', effective_deadline: '2026-12-21T21:00:00Z' }, nowMs),
+    'live_solving'
+  );
+  assert.equal(
+    classifyAttemptLifecycle({ status: 'in_progress', effective_deadline: '2026-12-21T19:59:59Z' }, nowMs),
+    'expired_unsubmitted'
+  );
+  assert.equal(
+    classifyAttemptLifecycle({ status: 'in_progress', effective_deadline: '2026-12-21T20:00:00Z' }, nowMs),
+    'expired_unsubmitted'
+  );
+  assert.equal(classifyAttemptLifecycle({ status: 'in_progress', effective_deadline: null }, nowMs), 'live_solving');
+});
+
+test('detectLoginIdentifierKind distinguishes teacher email, Egypt phone, and unknown input', () => {
+  assert.equal(detectLoginIdentifierKind('anour7234@gmail.com'), 'teacher');
+  assert.equal(detectLoginIdentifierKind('01012345678'), 'student');
+  assert.equal(detectLoginIdentifierKind('٠١١٢٢٣٣٤٤٥٥'), 'student');
+  assert.equal(detectLoginIdentifierKind('12345'), 'unknown');
+  assert.equal(detectLoginIdentifierKind(''), 'unknown');
+});
+
+test('parseSupRuns parses braced and unbraced superscripts across Latin and Arabic expressions', () => {
+  assert.deepEqual(parseSupRuns('x^2 - 1'), [
+    { type: 'text', val: 'x' },
+    { type: 'sup', val: '2' },
+    { type: 'text', val: ' - 1' }
+  ]);
+  assert.deepEqual(parseSupRuns('(x - 3)^2 + 1'), [
+    { type: 'text', val: '(x - 3)' },
+    { type: 'sup', val: '2' },
+    { type: 'text', val: ' + 1' }
+  ]);
+  assert.deepEqual(parseSupRuns('1 - tan^2 30°'), [
+    { type: 'text', val: '1 - tan' },
+    { type: 'sup', val: '2' },
+    { type: 'text', val: ' 30°' }
+  ]);
+  assert.deepEqual(parseSupRuns('س^٢'), [
+    { type: 'text', val: 'س' },
+    { type: 'sup', val: '٢' }
+  ]);
+  assert.deepEqual(parseSupRuns('2^{n-1}'), [
+    { type: 'text', val: '2' },
+    { type: 'sup', val: 'n-1' }
+  ]);
+});
+
+test('parseMathTokens and parseCanvasLineSegments handle LTR fractions, inline fractions, vectors, and skip //', () => {
+  const segs1 = parseCanvasLineSegments('\u2066f(x) = (x^2 - 4) / (x^2 - 5x + 6)\u2069 ؟');
+  assert.deepEqual(segs1, [
+    {
+      dir: 'ltr',
+      tokens: [
+        { type: 'text', val: 'f(x) = ' },
+        { type: 'frac', num: 'x^2 - 4', den: 'x^2 - 5x + 6' }
+      ]
+    },
+    { dir: 'rtl', tokens: [{ type: 'text', val: ' ؟' }] }
+  ]);
+  assert.equal(hasCanvasRichMath('\u2066f(x) = (x^2 - 4) / (x^2 - 5x + 6)\u2069 ؟'), true);
+
+  const segs2 = parseCanvasLineSegments('في الشكل المقابل: إذا كانت \u2066sin θ = 3/5\u2069 ، فما طول \u2066AB\u2069 ؟');
+  assert.equal(segs2[1].dir, 'ltr');
+  assert.deepEqual(segs2[1].tokens, [
+    { type: 'text', val: 'sin θ = ' },
+    { type: 'frac', num: '3', den: '5' }
+  ]);
+
+  const segs3 = parseCanvasLineSegments('\u2066(2 tan 30°) / (1 - tan^2 30°)\u2069');
+  assert.deepEqual(segs3, [
+    {
+      dir: 'ltr',
+      tokens: [{ type: 'frac', num: '2 tan 30°', den: '1 - tan^2 30°' }]
+    }
+  ]);
+
+  const parallel = parseCanvasLineSegments('(2) \u2066AE // BC\u2069');
+  assert.equal(parallel.some((s) => s.tokens.some((t) => t.type === 'frac')), false);
+  assert.equal(hasCanvasRichMath('(2) \u2066AE // BC\u2069'), false);
+
+  const vec = parseMathTokens('[v:أ ب] = (٣ ، ٤)');
+  assert.deepEqual(vec, [
+    { type: 'vec', val: 'أ ب' },
+    { type: 'text', val: ' = (٣ ، ٤)' }
+  ]);
+});
+
+test('renderMathInlineHtml converts parenthesized fractions and superscripts while skipping //', () => {
+  const fracHtml = renderMathInlineHtml('f(x) = (x^2 - 1) / (x^2 - 3x + 2)');
+  assert.ok(fracHtml.includes('class="ar-frac"'));
+  assert.ok(fracHtml.includes('x<sup>2</sup> - 1'));
+  assert.ok(fracHtml.includes('x<sup>2</sup> - 3x + 2'));
+
+  const quadHtml = renderMathInlineHtml('f(x) = (x - 3)^2 + 1');
+  assert.ok(quadHtml.includes('(x - 3)<sup>2</sup> + 1'));
+
+  const parHtml = renderMathInlineHtml('AE // BC');
+  assert.ok(!parHtml.includes('class="ar-frac"'));
 });

@@ -1,13 +1,114 @@
 import {
   tokenizeKeepMathChunks,
   isolateCanvasMathText,
-  parseVectorRuns,
   stripVectorMarkup,
-  splitCanvasParagraphs
+  splitCanvasParagraphs,
+  parseSupRuns,
+  parseCanvasLineSegments,
+  hasCanvasRichMath
 } from '../core/exam-core.js';
 
-function measureVisible(ctx, text) {
-  return ctx.measureText(stripVectorMarkup(text)).width;
+const MAIN_FONT = "700 20px 'Segoe UI', Tahoma, Cairo, sans-serif";
+const SUP_FONT = "700 13px 'Segoe UI', Tahoma, Cairo, sans-serif";
+const FRAC_FONT = "700 16px 'Segoe UI', Tahoma, Cairo, sans-serif";
+const FRAC_SUP_FONT = "700 11px 'Segoe UI', Tahoma, Cairo, sans-serif";
+const FRAC_PAD_X = 8;
+const FRAC_MARGIN_X = 4;
+const FRAC_BAR_OFFSET = 7;
+
+function measureTextWithSup(ctx, text, baseFont, supFont) {
+  const runs = parseSupRuns(text);
+  let w = 0;
+  ctx.save();
+  for (const r of runs) {
+    ctx.font = r.type === 'sup' ? supFont : baseFont;
+    w += ctx.measureText(r.val).width;
+  }
+  ctx.restore();
+  return w;
+}
+
+function drawTextWithSup(ctx, text, anchorX, baselineY, baseFont, supFont, supLift, dir) {
+  const runs = parseSupRuns(text);
+  ctx.save();
+  ctx.direction = dir === 'rtl' ? 'rtl' : 'ltr';
+  if (dir === 'rtl') {
+    ctx.textAlign = 'right';
+    let cursorX = anchorX;
+    for (const r of runs) {
+      if (!r.val) continue;
+      ctx.font = r.type === 'sup' ? supFont : baseFont;
+      const w = ctx.measureText(r.val).width;
+      const y = r.type === 'sup' ? baselineY - supLift : baselineY;
+      ctx.fillText(r.val, cursorX, y);
+      cursorX -= w;
+    }
+  } else {
+    ctx.textAlign = 'left';
+    let cursorX = anchorX;
+    for (const r of runs) {
+      if (!r.val) continue;
+      ctx.font = r.type === 'sup' ? supFont : baseFont;
+      const w = ctx.measureText(r.val).width;
+      const y = r.type === 'sup' ? baselineY - supLift : baselineY;
+      ctx.fillText(r.val, cursorX, y);
+      cursorX += w;
+    }
+  }
+  ctx.restore();
+}
+
+function measureFractionWidth(ctx, tok) {
+  const numW = measureTextWithSup(ctx, tok.num, FRAC_FONT, FRAC_SUP_FONT);
+  const denW = measureTextWithSup(ctx, tok.den, FRAC_FONT, FRAC_SUP_FONT);
+  return Math.max(numW, denW) + FRAC_PAD_X * 2 + FRAC_MARGIN_X * 2;
+}
+
+function measureToken(ctx, tok) {
+  if (tok.type === 'frac') return measureFractionWidth(ctx, tok);
+  if (tok.type === 'vec') {
+    ctx.save();
+    ctx.font = MAIN_FONT;
+    const w = ctx.measureText(tok.val).width;
+    ctx.restore();
+    return w;
+  }
+  return measureTextWithSup(ctx, tok.val, MAIN_FONT, SUP_FONT);
+}
+
+function measureLine(ctx, line) {
+  const s = String(line ?? '');
+  if (!hasCanvasRichMath(s)) {
+    ctx.save();
+    ctx.font = MAIN_FONT;
+    const w = ctx.measureText(stripVectorMarkup(s)).width;
+    ctx.restore();
+    return w;
+  }
+  const segs = parseCanvasLineSegments(s);
+  let total = 0;
+  for (const seg of segs) {
+    for (const tok of seg.tokens) {
+      total += measureToken(ctx, tok);
+    }
+  }
+  return total;
+}
+
+function getLineMetrics(line) {
+  if (line === '') return { height: 16, baselineOffset: 0 };
+  const segs = parseCanvasLineSegments(line);
+  let hasFrac = false;
+  let hasVec = false;
+  for (const seg of segs) {
+    for (const tok of seg.tokens) {
+      if (tok.type === 'frac') hasFrac = true;
+      else if (tok.type === 'vec') hasVec = true;
+    }
+  }
+  if (hasFrac) return { height: 68, baselineOffset: 38 };
+  if (hasVec) return { height: 46, baselineOffset: 32 };
+  return { height: 38, baselineOffset: 26 };
 }
 
 function wrapArabicLines(ctx, text, maxWidth) {
@@ -25,7 +126,7 @@ function wrapArabicLines(ctx, text, maxWidth) {
 
     const pushWrapped = (word) => {
       const test = line ? `${line} ${word}` : word;
-      if (measureVisible(ctx, test) > maxWidth && line) {
+      if (measureLine(ctx, test) > maxWidth && line) {
         lines.push(line);
         line = word;
       } else {
@@ -36,9 +137,9 @@ function wrapArabicLines(ctx, text, maxWidth) {
     for (const tok of tokens) {
       const isPunct = tok === '،' || tok === '؛' || tok === '.' || tok === ':';
       const test = line ? (isPunct ? `${line}${tok}` : `${line} ${tok}`) : tok;
-      if (measureVisible(ctx, test) <= maxWidth) {
+      if (measureLine(ctx, test) <= maxWidth) {
         line = test;
-      } else if (!line && tok.includes(' ') && !tok.includes('(')) {
+      } else if (!line && tok.includes(' ') && !tok.includes('(') && !tok.includes('\u2066') && !tok.includes('[frac(')) {
         for (const w of tok.match(/\[v:[^\]]+\]|\S+/g) || []) pushWrapped(w);
       } else {
         if (line) lines.push(line);
@@ -51,6 +152,8 @@ function wrapArabicLines(ctx, text, maxWidth) {
 }
 
 function drawVectorArrow(ctx, rightX, width, baselineY, text) {
+  ctx.save();
+  ctx.font = MAIN_FONT;
   const m = ctx.measureText(text);
   const ascent = m.actualBoundingBoxAscent || 15;
   const arrowY = Math.round(baselineY - Math.max(18, Math.min(28, ascent + 6)));
@@ -60,7 +163,6 @@ function drawVectorArrow(ctx, rightX, width, baselineY, text) {
   const leftEnd = Math.min(centerX - halfMin, rightX - width + pad);
   const rightEnd = Math.max(centerX + halfMin, rightX - pad);
 
-  ctx.save();
   ctx.strokeStyle = '#0f172a';
   ctx.lineWidth = 1.9;
   ctx.lineCap = 'round';
@@ -76,37 +178,99 @@ function drawVectorArrow(ctx, rightX, width, baselineY, text) {
   ctx.restore();
 }
 
-function drawRtlLineWithVectors(ctx, line, startRightX, baselineY) {
-  const runs = parseVectorRuns(line);
-  const hasVec = runs.some((r) => r.type === 'vec');
-  if (!hasVec) {
+function drawFraction(ctx, leftX, width, baselineY, tok, dir) {
+  const barLeft = leftX + FRAC_MARGIN_X;
+  const barRight = leftX + width - FRAC_MARGIN_X;
+  const barY = baselineY - FRAC_BAR_OFFSET;
+  const centerX = leftX + width / 2;
+
+  const numW = measureTextWithSup(ctx, tok.num, FRAC_FONT, FRAC_SUP_FONT);
+  const denW = measureTextWithSup(ctx, tok.den, FRAC_FONT, FRAC_SUP_FONT);
+
+  if (dir === 'rtl') {
+    drawTextWithSup(ctx, tok.num, centerX + numW / 2, barY - 7, FRAC_FONT, FRAC_SUP_FONT, 6, 'rtl');
+    drawTextWithSup(ctx, tok.den, centerX + denW / 2, barY + 19, FRAC_FONT, FRAC_SUP_FONT, 6, 'rtl');
+  } else {
+    drawTextWithSup(ctx, tok.num, centerX - numW / 2, barY - 7, FRAC_FONT, FRAC_SUP_FONT, 6, 'ltr');
+    drawTextWithSup(ctx, tok.den, centerX - denW / 2, barY + 19, FRAC_FONT, FRAC_SUP_FONT, 6, 'ltr');
+  }
+
+  ctx.save();
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 1.8;
+  ctx.lineCap = 'butt';
+  ctx.beginPath();
+  ctx.moveTo(barLeft, barY);
+  ctx.lineTo(barRight, barY);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawRichRtlLine(ctx, line, startRightX, baselineY, maxWidth) {
+  if (!hasCanvasRichMath(line)) {
+    ctx.save();
+    ctx.font = MAIN_FONT;
+    ctx.direction = 'rtl';
+    ctx.textAlign = 'right';
     ctx.fillText(isolateCanvasMathText(line), startRightX, baselineY);
+    ctx.restore();
     return;
   }
 
-  // Chromium Canvas 2D aligns textAlign='left' + manual RTL cursor advance accurately on Arabic runs
+  const segs = parseCanvasLineSegments(line);
+  const totalW = measureLine(ctx, line);
+  const scale = maxWidth > 0 && totalW > maxWidth ? maxWidth / totalW : 1;
+
   ctx.save();
-  ctx.textAlign = 'left';
-  const spaceW = ctx.measureText('\u00A0').width;
+  if (scale < 1) {
+    ctx.translate(startRightX, baselineY);
+    ctx.scale(scale, scale);
+    ctx.translate(-startRightX, -baselineY);
+  }
+
   let cursorX = startRightX;
-  for (const run of runs) {
-    if (run.type === 'vec') {
-      const w = ctx.measureText(run.val).width;
-      cursorX -= w;
-      ctx.fillText(run.val, cursorX, baselineY);
-      drawVectorArrow(ctx, cursorX + w, w, baselineY, run.val);
-    } else {
-      const lead = (run.val.match(/^\s+/) || [''])[0].length;
-      const trail = (run.val.match(/\s+$/) || [''])[0].length;
-      const core = run.val.trim();
-      cursorX -= lead * spaceW;
-      if (core) {
-        const safe = isolateCanvasMathText(core);
-        const w = ctx.measureText(safe).width;
-        cursorX -= w;
-        ctx.fillText(safe, cursorX, baselineY);
+  for (const seg of segs) {
+    if (seg.dir === 'ltr') {
+      const segW = seg.tokens.reduce((acc, tok) => acc + measureToken(ctx, tok), 0);
+      cursorX -= segW;
+      let lx = cursorX;
+      for (const tok of seg.tokens) {
+        const tw = measureToken(ctx, tok);
+        if (tok.type === 'frac') {
+          drawFraction(ctx, lx, tw, baselineY, tok, 'ltr');
+        } else if (tok.type === 'vec') {
+          ctx.save();
+          ctx.font = MAIN_FONT;
+          ctx.direction = 'ltr';
+          ctx.textAlign = 'left';
+          ctx.fillText(tok.val, lx, baselineY);
+          ctx.restore();
+          drawVectorArrow(ctx, lx + tw, tw, baselineY, tok.val);
+        } else {
+          drawTextWithSup(ctx, tok.val, lx, baselineY, MAIN_FONT, SUP_FONT, 8, 'ltr');
+        }
+        lx += tw;
       }
-      cursorX -= trail * spaceW;
+    } else {
+      for (const tok of seg.tokens) {
+        const tw = measureToken(ctx, tok);
+        if (tok.type === 'frac') {
+          cursorX -= tw;
+          drawFraction(ctx, cursorX, tw, baselineY, tok, 'rtl');
+        } else if (tok.type === 'vec') {
+          cursorX -= tw;
+          ctx.save();
+          ctx.font = MAIN_FONT;
+          ctx.direction = 'rtl';
+          ctx.textAlign = 'left';
+          ctx.fillText(tok.val, cursorX, baselineY);
+          ctx.restore();
+          drawVectorArrow(ctx, cursorX + tw, tw, baselineY, tok.val);
+        } else {
+          drawTextWithSup(ctx, tok.val, cursorX, baselineY, MAIN_FONT, SUP_FONT, 8, 'rtl');
+          cursorX -= tw;
+        }
+      }
     }
   }
   ctx.restore();
@@ -124,15 +288,13 @@ export async function renderQuestionCanvas(
   const cssWidth = Math.max(240, Math.floor(innerW) - 2);
   const ctx = canvasEl.getContext('2d');
 
-  const hasVectors = /\[v:[^\]]+\]/.test(String(promptText ?? ''));
-  const textFont = "700 20px 'Segoe UI', Tahoma, Cairo, sans-serif";
-  ctx.font = textFont;
-  const lines = wrapArabicLines(ctx, promptText, cssWidth - 36);
-  const lineHeight = hasVectors ? 46 : 38;
-  const blankHeight = 16;
-  const topPad = hasVectors ? 42 : 34;
-  const linesHeight = lines.reduce((acc, ln) => acc + (ln === '' ? blankHeight : lineHeight), 0);
-  const textHeight = Math.max(76, linesHeight + (hasVectors ? 28 : 20));
+  const maxTextWidth = cssWidth - 36;
+  ctx.font = MAIN_FONT;
+  const lines = wrapArabicLines(ctx, promptText, maxTextWidth);
+  const lineMetrics = lines.map((ln) => getLineMetrics(ln));
+  const linesHeight = lineMetrics.reduce((acc, m) => acc + m.height, 0);
+  const topPad = 14;
+  const textHeight = Math.max(76, linesHeight + topPad + 16);
 
   let img = null;
   let drawW = 0;
@@ -193,17 +355,17 @@ export async function renderQuestionCanvas(
   // Arabic RTL prompt text
   ctx.save();
   ctx.fillStyle = '#0f172a';
-  ctx.font = textFont;
+  ctx.font = MAIN_FONT;
   ctx.direction = 'rtl';
   ctx.textAlign = 'right';
   let y = topPad;
-  for (const ln of lines) {
-    if (ln === '') {
-      y += blankHeight;
-      continue;
+  for (let i = 0; i < lines.length; i++) {
+    const ln = lines[i];
+    const m = lineMetrics[i];
+    if (ln !== '') {
+      drawRichRtlLine(ctx, ln, cssWidth - 18, y + m.baselineOffset, maxTextWidth);
     }
-    drawRtlLineWithVectors(ctx, ln, cssWidth - 18, y);
-    y += lineHeight;
+    y += m.height;
   }
   ctx.restore();
 

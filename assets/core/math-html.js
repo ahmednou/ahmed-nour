@@ -59,9 +59,64 @@ function splitTopLevelSeparator(expr, sep) {
   return null;
 }
 
+function matchBalancedParen(str, openIdx) {
+  let depth = 0;
+  for (let i = openIdx; i < str.length; i++) {
+    if (str[i] === '(') depth += 1;
+    else if (str[i] === ')') {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function matchBalancedParenBackward(str, closeIdx) {
+  let depth = 0;
+  for (let i = closeIdx; i >= 0; i--) {
+    if (str[i] === ')') depth += 1;
+    else if (str[i] === '(') {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function convertParenFractions(raw) {
+  let out = '';
+  let i = 0;
+  while (i < raw.length) {
+    if (raw[i] === '/' && raw[i - 1] !== '/' && raw[i + 1] !== '/' && raw[i - 1] !== ':') {
+      const leftTrim = out.replace(/\s+$/, '');
+      if (leftTrim.endsWith(')')) {
+        const openLeft = matchBalancedParenBackward(leftTrim, leftTrim.length - 1);
+        if (openLeft !== -1 && (openLeft === 0 || !/[a-zA-Z]/.test(leftTrim[openLeft - 1]))) {
+          const wsLen = (raw.slice(i + 1).match(/^\s*/) || [''])[0].length;
+          const denStart = i + 1 + wsLen;
+          if (raw[denStart] === '(') {
+            const closeRight = matchBalancedParen(raw, denStart);
+            if (closeRight !== -1) {
+              const num = leftTrim.slice(openLeft + 1, leftTrim.length - 1).trim();
+              const den = raw.slice(denStart + 1, closeRight).trim();
+              out = `${leftTrim.slice(0, openLeft)}[frac(${num}; ${den})]`;
+              i = closeRight + 1;
+              continue;
+            }
+          }
+        }
+      }
+    }
+    out += raw[i];
+    i += 1;
+  }
+  return out;
+}
+
 function expandEscapedShortcodes(escaped) {
   let s = escaped;
   s = replaceBalanced(s, '[v:', ']', (inner) => `<span class="math-vec">${expandEscapedShortcodes(inner.trim())}</span>`);
+  s = replaceBalanced(s, '[sup(', ')', (inner) => `<sup>${expandEscapedShortcodes(inner.trim())}</sup>`);
   s = replaceBalanced(s, '[sqrt(', ')', (inner) =>
     `<span class="ar-sqrt">${AR_SQRT_SVG}<span class="sqrt-body">${expandEscapedShortcodes(inner.trim())}</span></span>`
   );
@@ -79,6 +134,11 @@ function normalizeBareMathShortcodes(raw) {
   // Convert bare √(expr) and √14 / √٢٣٨ into [sqrt(...)] when not already inside [sqrt(...)]
   s = s.replace(/√\(([^()]+)\)/g, '[sqrt($1)]');
   s = s.replace(/√([٠-٩0-9]+(?:[.,٫][٠-٩0-9]+)?|[أ-يa-zA-Z])/g, '[sqrt($1)]');
+  // Convert balanced parenthesized fractions like (x^2 - 1) / (x^2 - 3x + 2) into [frac(...; ...)]
+  s = convertParenFractions(s);
+  // Convert superscripts ^{...} and ^2 / ^-1 / ^٢ into [sup(...)]
+  s = s.replace(/\^\{([^}]+)\}/g, '[sup($1)]');
+  s = s.replace(/\^([+\-−]?[0-9٠-٩]+)/g, '[sup($1)]');
   // Convert pure math inline fractions like −٧/√٢٣٨ or ٣√١٤/٢ or ١/٩ (skip URLs & dates)
   s = s.replace(
     /(^|[\s(=+\-−×÷،:])([−\-]?(?:[٠-٩0-9]+(?:[.,٫][٠-٩0-9]+)?|π|\[sqrt\([^\]]+\)\])+)\s*\/\s*([−\-]?(?:[٠-٩0-9]+(?:[.,٫][٠-٩0-9]+)?|π|\[sqrt\([^\]]+\)\])+)(?=$|[\s).,،:;+\-−×÷\]])/g,

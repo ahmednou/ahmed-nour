@@ -132,9 +132,100 @@ const GEOM_VAR_RE = /^[أ-ي]ـ?$/;
 const UNIT_RE = /^سم[²³]?$/;
 const VEC_TAG_RE = /^\[v:[^\]]+\]$/;
 const TOKEN_SPLIT_RE = /\[v:[^\]]+\]|\S+/g;
+const LRI = '\u2066';
+const PDI = '\u2069';
+
+function matchBalanced(str, openIdx, openChar, closeChar) {
+  let depth = 0;
+  for (let i = openIdx; i < str.length; i++) {
+    if (str[i] === openChar) depth += 1;
+    else if (str[i] === closeChar) {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function matchBalancedBackward(str, closeIdx, openChar, closeChar) {
+  let depth = 0;
+  for (let i = closeIdx; i >= 0; i--) {
+    if (str[i] === closeChar) depth += 1;
+    else if (str[i] === openChar) {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function splitTopLevelSep(expr, sep) {
+  let dp = 0;
+  let db = 0;
+  for (let i = 0; i < expr.length; i++) {
+    const ch = expr[i];
+    if (ch === '(') dp += 1;
+    else if (ch === ')') dp = Math.max(0, dp - 1);
+    else if (ch === '[') db += 1;
+    else if (ch === ']') db = Math.max(0, db - 1);
+    else if (ch === sep && dp === 0 && db === 0) {
+      return [expr.slice(0, i).trim(), expr.slice(i + 1).trim()];
+    }
+  }
+  return null;
+}
+
+function splitAtomicTokens(text) {
+  const s = String(text ?? '').trim();
+  const out = [];
+  let i = 0;
+  while (i < s.length) {
+    while (i < s.length && /\s/.test(s[i])) i += 1;
+    if (i >= s.length) break;
+    if (s[i] === LRI) {
+      const end = s.indexOf(PDI, i + 1);
+      if (end !== -1) {
+        out.push(s.slice(i, end + 1));
+        i = end + 1;
+        continue;
+      }
+    }
+    if (s.startsWith('[v:', i)) {
+      const end = s.indexOf(']', i + 3);
+      if (end !== -1) {
+        out.push(s.slice(i, end + 1));
+        i = end + 1;
+        continue;
+      }
+    }
+    if (s.startsWith('[frac(', i)) {
+      const closeParen = matchBalanced(s, i + 5, '(', ')');
+      if (closeParen !== -1 && s[closeParen + 1] === ']') {
+        out.push(s.slice(i, closeParen + 2));
+        i = closeParen + 2;
+        continue;
+      }
+    }
+    let j = i;
+    while (j < s.length && !/\s/.test(s[j])) {
+      if (s[j] === LRI || s.startsWith('[v:', j) || s.startsWith('[frac(', j)) break;
+      j += 1;
+    }
+    if (j === i) {
+      out.push(s[i]);
+      i += 1;
+    } else {
+      out.push(s.slice(i, j));
+      i = j;
+    }
+  }
+  return out;
+}
 
 export function stripVectorMarkup(text) {
-  return String(text ?? '').replace(/\[v:([^\]]+)\]/g, '$1');
+  return String(text ?? '')
+    .replace(/[\u2066\u2069]/g, '')
+    .replace(/\[v:([^\]]+)\]/g, '$1');
 }
 
 export function parseVectorRuns(line) {
@@ -150,6 +241,204 @@ export function parseVectorRuns(line) {
   return runs;
 }
 
+export function parseSupRuns(text) {
+  const s = String(text ?? '');
+  const runs = [];
+  let buf = '';
+  let i = 0;
+  const flush = () => {
+    if (buf) {
+      runs.push({ type: 'text', val: buf });
+      buf = '';
+    }
+  };
+  while (i < s.length) {
+    if (s[i] === '^') {
+      if (s[i + 1] === '{') {
+        const end = matchBalanced(s, i + 1, '{', '}');
+        if (end !== -1 && end > i + 2) {
+          flush();
+          runs.push({ type: 'sup', val: s.slice(i + 2, end) });
+          i = end + 1;
+          continue;
+        }
+      } else {
+        const rest = s.slice(i + 1);
+        const m = rest.match(/^([+\-−]?[0-9٠-٩]+|[a-zA-Zن])/);
+        if (m) {
+          flush();
+          runs.push({ type: 'sup', val: m[1] });
+          i += 1 + m[1].length;
+          continue;
+        }
+      }
+    }
+    buf += s[i];
+    i += 1;
+  }
+  flush();
+  return runs;
+}
+
+const SIMPLE_FRAC_BEFORE_RE = /([+\-−]?(?:√[0-9٠-٩]+|[0-9٠-٩]+(?:[.,٫][0-9٠-٩]+)?|π))$/;
+const SIMPLE_FRAC_AFTER_RE = /^(√[0-9٠-٩]+|[0-9٠-٩]+(?:[.,٫][0-9٠-٩]+)?|π)/;
+
+function isYearOrDateSlash(num, den, slashIdx, str) {
+  const afterDen = str.slice(slashIdx + 1).match(/^\s*([^\s]+)/)?.[1] || '';
+  if (/^[0-9٠-٩]{4}$/.test(num) || /^[0-9٠-٩]{4}$/.test(den)) return true;
+  if (/^[0-9٠-٩]+[\/]/.test(afterDen)) return true;
+  const beforeNum = str.slice(0, Math.max(0, slashIdx - num.length));
+  if (/[0-9٠-٩]\/\s*$/.test(beforeNum)) return true;
+  return false;
+}
+
+export function parseMathTokens(text) {
+  const s = String(text ?? '');
+  const tokens = [];
+  let buf = '';
+  let i = 0;
+
+  const pushText = (t) => {
+    if (!t) return;
+    if (tokens.length && tokens[tokens.length - 1].type === 'text') {
+      tokens[tokens.length - 1].val += t;
+    } else {
+      tokens.push({ type: 'text', val: t });
+    }
+  };
+  const flushBuf = () => {
+    if (buf) {
+      pushText(buf);
+      buf = '';
+    }
+  };
+
+  while (i < s.length) {
+    if (s.startsWith('[v:', i)) {
+      const end = s.indexOf(']', i + 3);
+      if (end !== -1) {
+        flushBuf();
+        tokens.push({ type: 'vec', val: s.slice(i + 3, end) });
+        i = end + 1;
+        continue;
+      }
+    }
+    if (s.startsWith('[frac(', i)) {
+      const closeParen = matchBalanced(s, i + 5, '(', ')');
+      if (closeParen !== -1 && s[closeParen + 1] === ']') {
+        const inner = s.slice(i + 6, closeParen);
+        const parts = splitTopLevelSep(inner, ';') || splitTopLevelSep(inner, ',');
+        if (parts) {
+          flushBuf();
+          tokens.push({ type: 'frac', num: parts[0], den: parts[1] });
+          i = closeParen + 2;
+          continue;
+        }
+      }
+    }
+    if (s[i] === '/') {
+      const prevCh = s[i - 1];
+      const nextCh = s[i + 1];
+      // Strictly skip // (e.g., AE // BC or https://)
+      if (prevCh === '/' || nextCh === '/' || prevCh === ':') {
+        buf += s[i];
+        i += 1;
+        continue;
+      }
+      // Check balanced parenthesized fraction: (<num>) / (<den>)
+      const leftTrim = buf.replace(/\s+$/, '');
+      if (leftTrim.endsWith(')')) {
+        const openLeft = matchBalancedBackward(leftTrim, leftTrim.length - 1, '(', ')');
+        if (openLeft !== -1 && (openLeft === 0 || !/[a-zA-Z]/.test(leftTrim[openLeft - 1]))) {
+          const afterSlash = s.slice(i + 1);
+          const wsMatch = afterSlash.match(/^\s*/);
+          const denStart = i + 1 + (wsMatch ? wsMatch[0].length : 0);
+          if (s[denStart] === '(') {
+            const closeRight = matchBalanced(s, denStart, '(', ')');
+            if (closeRight !== -1) {
+              const num = leftTrim.slice(openLeft + 1, leftTrim.length - 1).trim();
+              const den = s.slice(denStart + 1, closeRight).trim();
+              const prefix = leftTrim.slice(0, openLeft);
+              buf = '';
+              pushText(prefix);
+              tokens.push({ type: 'frac', num, den });
+              i = closeRight + 1;
+              continue;
+            }
+          }
+        }
+      }
+      // Check simple inline fraction: 3/5, -1/3, ٢/٣, √3/2, π/3
+      const rightPart = s.slice(i + 1);
+      const rightWs = rightPart.match(/^\s*/)?.[0].length || 0;
+      const rightAfterWs = rightPart.slice(rightWs);
+      const numMatch = leftTrim.match(SIMPLE_FRAC_BEFORE_RE);
+      const denMatch = rightAfterWs.match(SIMPLE_FRAC_AFTER_RE);
+      if (numMatch && denMatch) {
+        const num = numMatch[1];
+        const den = denMatch[1];
+        const charAfterDen = rightAfterWs[den.length] || '';
+        const charBeforeNum = leftTrim[leftTrim.length - num.length - 1] || '';
+        if (
+          charAfterDen !== '/' &&
+          charBeforeNum !== '/' &&
+          !isYearOrDateSlash(num, den, i, s)
+        ) {
+          const prefix = leftTrim.slice(0, leftTrim.length - num.length);
+          buf = '';
+          pushText(prefix);
+          tokens.push({ type: 'frac', num, den });
+          i = i + 1 + rightWs + den.length;
+          continue;
+        }
+      }
+    }
+    buf += s[i];
+    i += 1;
+  }
+  flushBuf();
+  return tokens;
+}
+
+export function parseCanvasLineSegments(line) {
+  const s = String(line ?? '');
+  const segs = [];
+  let i = 0;
+  while (i < s.length) {
+    const start = s.indexOf(LRI, i);
+    if (start === -1) {
+      const rest = s.slice(i);
+      if (rest) segs.push({ dir: 'rtl', tokens: parseMathTokens(rest) });
+      break;
+    }
+    if (start > i) {
+      segs.push({ dir: 'rtl', tokens: parseMathTokens(s.slice(i, start)) });
+    }
+    const end = s.indexOf(PDI, start + 1);
+    if (end === -1) {
+      segs.push({ dir: 'rtl', tokens: parseMathTokens(s.slice(start + 1)) });
+      break;
+    }
+    const inner = s.slice(start + 1, end);
+    if (inner) segs.push({ dir: 'ltr', tokens: parseMathTokens(inner) });
+    i = end + 1;
+  }
+  return segs;
+}
+
+export function hasCanvasRichMath(line) {
+  const s = String(line ?? '');
+  if (/\[v:|\[frac\(/.test(s)) return true;
+  const segs = parseCanvasLineSegments(s);
+  for (const seg of segs) {
+    for (const tok of seg.tokens) {
+      if (tok.type === 'frac' || tok.type === 'vec') return true;
+      if (tok.type === 'text' && parseSupRuns(tok.val).some((r) => r.type === 'sup')) return true;
+    }
+  }
+  return false;
+}
+
 export function splitCanvasParagraphs(text) {
   return String(text ?? '').replace(/\r\n?/g, '\n').split('\n');
 }
@@ -159,14 +448,17 @@ function isMathAtom(word) {
 }
 
 function countOpenDelta(word) {
-  if (VEC_TAG_RE.test(word)) return 0;
+  if (VEC_TAG_RE.test(word) || word.startsWith(LRI) || word.startsWith('[frac(')) return 0;
   const opens = (word.match(/[(\[{]/g) || []).length;
   const closes = (word.match(/[)\]}]/g) || []).length;
   return opens - closes;
 }
 
 export function tokenizeKeepMathChunks(text) {
-  const words = String(text ?? '').trim().match(TOKEN_SPLIT_RE) || [];
+  const raw = String(text ?? '');
+  const words = raw.includes(LRI) || raw.includes('[frac(')
+    ? splitAtomicTokens(raw)
+    : (raw.trim().match(TOKEN_SPLIT_RE) || []);
   const chunks = [];
   let buf = [];
   let parenDepth = 0;
@@ -204,7 +496,7 @@ export function tokenizeKeepMathChunks(text) {
     const endsBreak = /[،؛.:]$/.test(w);
     const core = endsBreak ? w.slice(0, -1) : w;
 
-    if ((core && isMathAtom(core)) || delta > 0) {
+    if ((core && isMathAtom(core)) || core.startsWith(LRI) || core.startsWith('[frac(') || delta > 0) {
       buf.push(w);
       parenDepth = Math.max(0, parenDepth + delta);
       if (endsBreak && parenDepth === 0) flush();
@@ -540,4 +832,38 @@ export function parseExamLinkParams(search) {
   }
   const code = normalizeExamShortCode(rawCode || rawExam) ?? '';
   return { examId: '', examCode: code, isTeacherPreview };
+}
+
+export function normalizeArabicName(raw) {
+  return String(raw ?? '')
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+export function classifyAttemptLifecycle(attempt, nowMs = Date.now()) {
+  const status = String(attempt?.status ?? '');
+  if (status === 'confirmed') return 'confirmed';
+  if (status === 'awaiting_teacher') return 'awaiting_teacher';
+  if (status === 'grading') return 'grading';
+  if (status === 'in_progress') {
+    const deadlineMs = attempt?.effective_deadline ? Date.parse(attempt.effective_deadline) : NaN;
+    if (Number.isFinite(deadlineMs) && Number(nowMs) >= deadlineMs) {
+      return 'expired_unsubmitted';
+    }
+    return 'live_solving';
+  }
+  return 'awaiting_teacher';
+}
+
+export function detectLoginIdentifierKind(raw) {
+  const s = String(raw ?? '').trim();
+  if (!s) return 'unknown';
+  if (s.includes('@')) return 'teacher';
+  if (normalizeEgyptPhone(s)) return 'student';
+  return 'unknown';
 }
