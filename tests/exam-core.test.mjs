@@ -623,3 +623,28 @@ test('renderMathInlineHtml converts parenthesized fractions and superscripts whi
   const parHtml = renderMathInlineHtml('AE // BC');
   assert.ok(!parHtml.includes('class="ar-frac"'));
 });
+
+test('parseCanvasLineSegments and hasCanvasRichMath parse [sqrt(...)] and √(...) inside LTR and RTL lines', () => {
+  const q5 = 'إذا كان \u2066[sqrt(3)] tan θ = 1\u2069 حيث \u2066θ\u2069 قياس زاوية حادة فما قيمة \u2066θ\u2069 ؟';
+  assert.equal(hasCanvasRichMath(q5), true);
+  const segsQ5 = parseCanvasLineSegments(q5);
+  assert.equal(segsQ5[1].dir, 'ltr');
+  assert.deepEqual(segsQ5[1].tokens, [
+    { type: 'sqrt', val: '3' },
+    { type: 'text', val: ' tan θ = 1' }
+  ]);
+
+  const ar = 'المعيار = [sqrt(٢٣٨)]';
+  assert.equal(hasCanvasRichMath(ar), true);
+  assert.deepEqual(parseCanvasLineSegments(ar), [
+    {
+      dir: 'rtl',
+      tokens: [
+        { type: 'text', val: 'المعيار = ' },
+        { type: 'sqrt', val: '٢٣٨' }
+      ]
+    }
+  ]);
+
+  assert.deepEqual(parseMathTokens('√(x + 1)'), [{ type: 'sqrt', val: 'x + 1' }]);
+});

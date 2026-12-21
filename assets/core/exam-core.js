@@ -206,9 +206,22 @@ function splitAtomicTokens(text) {
         continue;
       }
     }
+    if (s.startsWith('[sqrt(', i)) {
+      const closeParen = matchBalanced(s, i + 5, '(', ')');
+      if (closeParen !== -1 && s[closeParen + 1] === ']') {
+        out.push(s.slice(i, closeParen + 2));
+        i = closeParen + 2;
+        continue;
+      }
+    }
     let j = i;
     while (j < s.length && !/\s/.test(s[j])) {
-      if (s[j] === LRI || s.startsWith('[v:', j) || s.startsWith('[frac(', j)) break;
+      if (
+        s[j] === LRI ||
+        s.startsWith('[v:', j) ||
+        s.startsWith('[frac(', j) ||
+        s.startsWith('[sqrt(', j)
+      ) break;
       j += 1;
     }
     if (j === i) {
@@ -336,6 +349,24 @@ export function parseMathTokens(text) {
         }
       }
     }
+    if (s.startsWith('[sqrt(', i)) {
+      const closeParen = matchBalanced(s, i + 5, '(', ')');
+      if (closeParen !== -1 && s[closeParen + 1] === ']') {
+        flushBuf();
+        tokens.push({ type: 'sqrt', val: s.slice(i + 6, closeParen).trim() });
+        i = closeParen + 2;
+        continue;
+      }
+    }
+    if (s[i] === '√' && s[i + 1] === '(') {
+      const closeParen = matchBalanced(s, i + 1, '(', ')');
+      if (closeParen !== -1) {
+        flushBuf();
+        tokens.push({ type: 'sqrt', val: s.slice(i + 2, closeParen).trim() });
+        i = closeParen + 1;
+        continue;
+      }
+    }
     if (s[i] === '/') {
       const prevCh = s[i - 1];
       const nextCh = s[i + 1];
@@ -428,11 +459,11 @@ export function parseCanvasLineSegments(line) {
 
 export function hasCanvasRichMath(line) {
   const s = String(line ?? '');
-  if (/\[v:|\[frac\(/.test(s)) return true;
+  if (/\[v:|\[frac\(|\[sqrt\(/.test(s)) return true;
   const segs = parseCanvasLineSegments(s);
   for (const seg of segs) {
     for (const tok of seg.tokens) {
-      if (tok.type === 'frac' || tok.type === 'vec') return true;
+      if (tok.type === 'frac' || tok.type === 'vec' || tok.type === 'sqrt') return true;
       if (tok.type === 'text' && parseSupRuns(tok.val).some((r) => r.type === 'sup')) return true;
     }
   }
@@ -448,7 +479,7 @@ function isMathAtom(word) {
 }
 
 function countOpenDelta(word) {
-  if (VEC_TAG_RE.test(word) || word.startsWith(LRI) || word.startsWith('[frac(')) return 0;
+  if (VEC_TAG_RE.test(word) || word.startsWith(LRI) || word.startsWith('[frac(') || word.startsWith('[sqrt(')) return 0;
   const opens = (word.match(/[(\[{]/g) || []).length;
   const closes = (word.match(/[)\]}]/g) || []).length;
   return opens - closes;
@@ -456,7 +487,7 @@ function countOpenDelta(word) {
 
 export function tokenizeKeepMathChunks(text) {
   const raw = String(text ?? '');
-  const words = raw.includes(LRI) || raw.includes('[frac(')
+  const words = raw.includes(LRI) || raw.includes('[frac(') || raw.includes('[sqrt(')
     ? splitAtomicTokens(raw)
     : (raw.trim().match(TOKEN_SPLIT_RE) || []);
   const chunks = [];
@@ -496,7 +527,7 @@ export function tokenizeKeepMathChunks(text) {
     const endsBreak = /[،؛.:]$/.test(w);
     const core = endsBreak ? w.slice(0, -1) : w;
 
-    if ((core && isMathAtom(core)) || core.startsWith(LRI) || core.startsWith('[frac(') || delta > 0) {
+    if ((core && isMathAtom(core)) || core.startsWith(LRI) || core.startsWith('[frac(') || core.startsWith('[sqrt(') || delta > 0) {
       buf.push(w);
       parenDepth = Math.max(0, parenDepth + delta);
       if (endsBreak && parenDepth === 0) flush();

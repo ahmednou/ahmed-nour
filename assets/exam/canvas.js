@@ -15,6 +15,8 @@ const FRAC_SUP_FONT = "700 11px 'Segoe UI', Tahoma, Cairo, sans-serif";
 const FRAC_PAD_X = 8;
 const FRAC_MARGIN_X = 4;
 const FRAC_BAR_OFFSET = 7;
+const SQRT_HOOK_W = 14;
+const SQRT_PAD_R = 4;
 
 const diagramCache = new Map();
 
@@ -97,6 +99,9 @@ function measureFractionWidth(ctx, tok) {
 
 function measureToken(ctx, tok) {
   if (tok.type === 'frac') return measureFractionWidth(ctx, tok);
+  if (tok.type === 'sqrt') {
+    return SQRT_HOOK_W + measureTextWithSup(ctx, tok.val, MAIN_FONT, SUP_FONT) + SQRT_PAD_R;
+  }
   if (tok.type === 'vec') {
     ctx.save();
     ctx.font = MAIN_FONT;
@@ -131,14 +136,17 @@ function getLineMetrics(line) {
   const segs = parseCanvasLineSegments(line);
   let hasFrac = false;
   let hasVec = false;
+  let hasSqrt = false;
   for (const seg of segs) {
     for (const tok of seg.tokens) {
       if (tok.type === 'frac') hasFrac = true;
       else if (tok.type === 'vec') hasVec = true;
+      else if (tok.type === 'sqrt') hasSqrt = true;
     }
   }
   if (hasFrac) return { height: 68, baselineOffset: 38 };
   if (hasVec) return { height: 46, baselineOffset: 32 };
+  if (hasSqrt) return { height: 42, baselineOffset: 28 };
   return { height: 38, baselineOffset: 26 };
 }
 
@@ -170,7 +178,7 @@ function wrapArabicLines(ctx, text, maxWidth) {
       const test = line ? (isPunct ? `${line}${tok}` : `${line} ${tok}`) : tok;
       if (measureLine(ctx, test) <= maxWidth) {
         line = test;
-      } else if (!line && tok.includes(' ') && !tok.includes('(') && !tok.includes('\u2066') && !tok.includes('[frac(')) {
+      } else if (!line && tok.includes(' ') && !tok.includes('(') && !tok.includes('\u2066') && !tok.includes('[frac(') && !tok.includes('[sqrt(')) {
         for (const w of tok.match(/\[v:[^\]]+\]|\S+/g) || []) pushWrapped(w);
       } else {
         if (line) lines.push(line);
@@ -237,6 +245,41 @@ function drawFraction(ctx, leftX, width, baselineY, tok, dir) {
   ctx.restore();
 }
 
+function drawSqrt(ctx, leftX, width, baselineY, innerVal, dir) {
+  const rightX = leftX + width;
+  const topY = baselineY - 19;
+  const botY = baselineY + 2;
+  const midY = baselineY - 7;
+
+  ctx.save();
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  if (dir === 'rtl') {
+    // Egyptian Arabic RTL radical hook on the right, vinculum extending left
+    ctx.moveTo(rightX - 1, midY);
+    ctx.lineTo(rightX - 5, botY);
+    ctx.lineTo(rightX - 11, topY);
+    ctx.lineTo(leftX + 2, topY);
+  } else {
+    // Standard LTR radical hook on the left, vinculum extending right
+    ctx.moveTo(leftX + 1, midY);
+    ctx.lineTo(leftX + 5, botY);
+    ctx.lineTo(leftX + 11, topY);
+    ctx.lineTo(rightX - 2, topY);
+  }
+  ctx.stroke();
+  ctx.restore();
+
+  if (dir === 'rtl') {
+    drawTextWithSup(ctx, innerVal, rightX - SQRT_HOOK_W, baselineY, MAIN_FONT, SUP_FONT, 8, 'rtl');
+  } else {
+    drawTextWithSup(ctx, innerVal, leftX + SQRT_HOOK_W, baselineY, MAIN_FONT, SUP_FONT, 8, 'ltr');
+  }
+}
+
 function drawRichRtlLine(ctx, line, startRightX, baselineY, maxWidth) {
   if (!hasCanvasRichMath(line)) {
     ctx.save();
@@ -269,6 +312,8 @@ function drawRichRtlLine(ctx, line, startRightX, baselineY, maxWidth) {
         const tw = measureToken(ctx, tok);
         if (tok.type === 'frac') {
           drawFraction(ctx, lx, tw, baselineY, tok, 'ltr');
+        } else if (tok.type === 'sqrt') {
+          drawSqrt(ctx, lx, tw, baselineY, tok.val, 'ltr');
         } else if (tok.type === 'vec') {
           ctx.save();
           ctx.font = MAIN_FONT;
@@ -288,6 +333,9 @@ function drawRichRtlLine(ctx, line, startRightX, baselineY, maxWidth) {
         if (tok.type === 'frac') {
           cursorX -= tw;
           drawFraction(ctx, cursorX, tw, baselineY, tok, 'rtl');
+        } else if (tok.type === 'sqrt') {
+          cursorX -= tw;
+          drawSqrt(ctx, cursorX, tw, baselineY, tok.val, 'rtl');
         } else if (tok.type === 'vec') {
           cursorX -= tw;
           ctx.save();
