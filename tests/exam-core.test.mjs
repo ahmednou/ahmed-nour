@@ -58,7 +58,11 @@ import {
   safeStorageGet,
   safeStorageSet,
   safeStorageRemove,
-  generateIdempotencyKey
+  generateIdempotencyKey,
+  computeAttemptDurationSeconds,
+  summarizeAttemptQuestionOutcomes,
+  buildWhatsAppPhoneUrl,
+  buildWhatsAppExamReport
 } from '../assets/core/exam-core.js';
 import {
   renderMathInlineHtml,
@@ -786,4 +790,111 @@ test('parseVectorRuns and splitInlineFractions work without matchAll', () => {
       { type: 'frac', num: '2', den: '7' }
     ]
   );
+});
+
+test('computeAttemptDurationSeconds uses started/submitted diff and falls back to answers sum', () => {
+  assert.equal(
+    computeAttemptDurationSeconds({
+      started_at: '2026-12-21T10:00:00Z',
+      submitted_at: '2026-12-21T10:38:15Z'
+    }),
+    2295
+  );
+  assert.equal(
+    computeAttemptDurationSeconds({
+      started_at: '2026-12-21T10:00:00Z',
+      submitted_at: null,
+      answers: [{ total_seconds: 120 }, { total_seconds: 45 }]
+    }),
+    165
+  );
+  assert.equal(computeAttemptDurationSeconds(null), 0);
+});
+
+test('summarizeAttemptQuestionOutcomes groups and sorts correct, partial, and wrong question numbers', () => {
+  const res = summarizeAttemptQuestionOutcomes([
+    { order_index: 4, teacher_score: 0, max_points: 2 },
+    { order_index: 1, teacher_score: 1, max_points: 1 },
+    { order_index: 3, teacher_score: null, ai_score: 1.5, max_points: 3 },
+    { order_index: 2, teacher_score: 2, max_points: 2 }
+  ]);
+  assert.deepEqual(res, {
+    correctNums: [1, 2],
+    partialNums: [3],
+    wrongNums: [4]
+  });
+});
+
+test('buildWhatsAppPhoneUrl formats Egyptian numbers into wa.me links and rejects invalid', () => {
+  const url = buildWhatsAppPhoneUrl('01012345678', 'مرحبا 27/30');
+  assert.equal(url, 'https://wa.me/201012345678?text=' + encodeURIComponent('مرحبا 27/30'));
+  assert.equal(buildWhatsAppPhoneUrl('٠١١٩٨٧٦٥٤٣٢', 'test'), 'https://wa.me/201198765432?text=test');
+  assert.equal(buildWhatsAppPhoneUrl('12345', 'test'), '');
+});
+
+test('buildWhatsAppExamReport builds guardian and student reports with optional cheat alert and model unlock status', () => {
+  const answers = [
+    { order_index: 1, teacher_score: 1, max_points: 1 },
+    { order_index: 2, teacher_score: 1, max_points: 2 },
+    { order_index: 3, teacher_score: 0, max_points: 2 }
+  ];
+  const gNoCheat = buildWhatsAppExamReport({
+    recipient: 'guardian',
+    studentName: 'يوسف محمد علي',
+    examTitle: 'امتحان ١ث',
+    totalScore: 2,
+    maxTotalScore: 5,
+    durationSeconds: 2295,
+    cheatExitCount: 3,
+    includeCheatNote: false,
+    answers
+  });
+  assert.match(gNoCheat, /ولي أمر الطالب: يوسف محمد علي/);
+  assert.match(gNoCheat, /2 \/ 5 \(40%\)/);
+  assert.match(gNoCheat, /38 د 15 ث/);
+  assert.doesNotMatch(gNoCheat, /خروج/);
+
+  const gWithCheat = buildWhatsAppExamReport({
+    recipient: 'guardian',
+    studentName: 'يوسف محمد علي',
+    examTitle: 'امتحان ١ث',
+    totalScore: 2,
+    maxTotalScore: 5,
+    durationSeconds: 2295,
+    cheatExitCount: 3,
+    includeCheatNote: true,
+    answers
+  });
+  assert.match(gWithCheat, /3 مرات/);
+
+  const sUnlocked = buildWhatsAppExamReport({
+    recipient: 'student',
+    studentName: 'يوسف محمد علي',
+    examTitle: 'امتحان ١ث',
+    totalScore: 2,
+    maxTotalScore: 5,
+    durationSeconds: 600,
+    cheatExitCount: 1,
+    includeCheatNote: true,
+    answers,
+    modelUnlocked: true
+  });
+  assert.match(sUnlocked, /الأسئلة الصحيحة \(1\): 1/);
+  assert.match(sUnlocked, /أسئلة بدرجة جزئية \(1\): 2/);
+  assert.match(sUnlocked, /الأسئلة الخاطئة \(1\): 3/);
+  assert.match(sUnlocked, /مرة واحدة/);
+  assert.match(sUnlocked, /ونموذج الإجابة بالخطوات/);
+  assert.match(sUnlocked, /https:\/\/ahmednou\.github\.io\/ahmed-nour\/my\//);
+
+  const sLocked = buildWhatsAppExamReport({
+    recipient: 'student',
+    studentName: 'يوسف محمد علي',
+    examTitle: 'امتحان ١ث',
+    totalScore: 2,
+    maxTotalScore: 5,
+    durationSeconds: 600,
+    answers,
+    modelUnlocked: false
+  });
+  assert.match(sLocked, /بعد انتهاء موعد الامتحان/);
 });

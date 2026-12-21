@@ -7,7 +7,11 @@ import {
   computeAttemptTotalScore,
   findNextUnconfirmedAttemptId,
   classifyAttemptLifecycle,
-  findFirstUngradedIndex
+  findFirstUngradedIndex,
+  computeAttemptDurationSeconds,
+  buildWhatsAppPhoneUrl,
+  buildWhatsAppExamReport,
+  isModelAnswerUnlocked
 } from '../core/exam-core.js';
 import { renderMathInlineHtml, renderModelAnswerBlocksHtml } from '../core/math-html.js';
 
@@ -336,6 +340,7 @@ function renderStudentQueue(wrap, state, ctx) {
         <div style="font-weight:900;font-size:1.05rem;color:var(--slate-900);">
           <span class="math-ltr">${escapeHtml(totalScore)} / ${escapeHtml(maxTotal)}</span>
         </div>
+        ${!isLive ? '<button type="button" class="btn-secondary wa-queue-btn" style="padding:7px 11px;border-color:#16a34a;color:#15803d;">💬 واتس</button>' : ''}
         <button type="button" class="btn-warn retake-attempt-btn" style="padding:8px 12px;">🔄 إعادة الامتحان</button>
         <button type="button" class="btn-danger delete-attempt-btn" style="padding:8px 12px;">🗑️ حذف المحاولة</button>
         <button type="button" class="${isLive ? 'btn-secondary' : 'btn-primary'} open-attempt-btn" style="padding:10px 18px;">
@@ -343,11 +348,160 @@ function renderStudentQueue(wrap, state, ctx) {
         </button>
       </div>
     `;
+    const waQueueBtn = card.querySelector('.wa-queue-btn');
+    if (waQueueBtn) waQueueBtn.onclick = () => openWhatsAppShareModal(state, a);
     card.querySelector('.open-attempt-btn').onclick = () => openStudentAttempt(state, a.id, ctx);
     card.querySelector('.retake-attempt-btn').onclick = () => resetAttemptForRetake(state, a, ctx);
     card.querySelector('.delete-attempt-btn').onclick = () => deleteAttemptOnly(state, a, ctx);
     wrap.appendChild(card);
   }
+}
+
+function buildWhatsAppSharePanel(state, attempt) {
+  const examObj = (state.exams ?? []).find((ex) => ex.id === attempt.exam_id) || {};
+  const totalScore = computeAttemptTotalScore(attempt.answers);
+  const maxTotal =
+    Number(attempt.max_total_score) ||
+    (attempt.answers ?? []).reduce((s, x) => s + Number(x.max_points ?? 1), 0);
+  const durationSeconds = computeAttemptDurationSeconds(attempt);
+  const cheatCount = Math.max(0, Number(attempt.cheat_exit_count) || 0);
+  const modelUnlocked = isModelAnswerUnlocked(new Date().toISOString(), examObj.close_at);
+  const studentName = attempt.student?.full_name || 'الطالب';
+  const guardianPhone = attempt.student?.guardian_phone || '';
+  const studentPhone = attempt.student?.student_phone || '';
+
+  let recipient = 'guardian';
+  let includeCheatNote = false;
+
+  const panel = document.createElement('div');
+  panel.className = 'wa-share-panel';
+  panel.innerHTML = `
+    <div class="wa-share-title">💬 إرسال النتيجة عبر واتساب</div>
+    <div class="wa-tabs">
+      <button type="button" class="wa-tab-btn active" data-wa-rec="guardian">
+        👨‍👩‍👦 ولي الأمر
+        <span class="math-ltr wa-phone-sub">${escapeHtml(guardianPhone || 'غير مسجل')}</span>
+      </button>
+      <button type="button" class="wa-tab-btn" data-wa-rec="student">
+        🎓 الطالب
+        <span class="math-ltr wa-phone-sub">${escapeHtml(studentPhone || 'غير مسجل')}</span>
+      </button>
+    </div>
+    ${cheatCount > 0 ? `
+      <label class="wa-cheat-toggle">
+        <input type="checkbox" class="wa-cheat-chk">
+        <span>تضمين تنبيه الخروج/الغش في الرسالة (تم رصد ${escapeHtml(cheatCount)} خروج)</span>
+      </label>
+    ` : ''}
+    <textarea class="exam-input wa-msg-preview" rows="9" aria-label="نص رسالة واتساب"></textarea>
+    <div class="wa-actions">
+      <a class="btn-primary wa-send-btn" target="_blank" rel="noopener noreferrer">💬 فتح واتساب</a>
+      <button type="button" class="btn-secondary wa-copy-btn">📋 نسخ الرسالة</button>
+    </div>
+    <p class="wa-status-msg hidden"></p>
+  `;
+
+  const textarea = panel.querySelector('.wa-msg-preview');
+  const sendBtn = panel.querySelector('.wa-send-btn');
+  const copyBtn = panel.querySelector('.wa-copy-btn');
+  const statusEl = panel.querySelector('.wa-status-msg');
+  const cheatChk = panel.querySelector('.wa-cheat-chk');
+
+  const syncSendHref = () => {
+    const targetPhone = recipient === 'student' ? studentPhone : guardianPhone;
+    const url = buildWhatsAppPhoneUrl(targetPhone, textarea.value);
+    const label = recipient === 'student' ? 'الطالب' : 'ولي الأمر';
+    if (url) {
+      sendBtn.href = url;
+      sendBtn.classList.remove('wa-disabled');
+      sendBtn.removeAttribute('aria-disabled');
+      sendBtn.textContent = `💬 فتح واتساب (${label})`;
+    } else {
+      sendBtn.removeAttribute('href');
+      sendBtn.classList.add('wa-disabled');
+      sendBtn.setAttribute('aria-disabled', 'true');
+      sendBtn.textContent = `رقم ${label} غير صالح`;
+    }
+  };
+
+  const regenerateMessage = () => {
+    textarea.value = buildWhatsAppExamReport({
+      recipient,
+      studentName,
+      examTitle: examObj.title || 'امتحان الرياضيات',
+      totalScore,
+      maxTotalScore: maxTotal,
+      durationSeconds,
+      cheatExitCount: cheatCount,
+      includeCheatNote,
+      answers: attempt.answers ?? [],
+      modelUnlocked
+    });
+    syncSendHref();
+  };
+
+  panel.querySelectorAll('[data-wa-rec]').forEach((btn) => {
+    btn.onclick = () => {
+      recipient = btn.dataset.waRec === 'student' ? 'student' : 'guardian';
+      panel.querySelectorAll('[data-wa-rec]').forEach((b) => {
+        b.classList.toggle('active', b === btn);
+      });
+      regenerateMessage();
+    };
+  });
+
+  if (cheatChk) {
+    cheatChk.onchange = () => {
+      includeCheatNote = cheatChk.checked;
+      regenerateMessage();
+    };
+  }
+
+  textarea.oninput = syncSendHref;
+  sendBtn.onclick = (e) => {
+    if (sendBtn.classList.contains('wa-disabled')) e.preventDefault();
+  };
+
+  copyBtn.onclick = async () => {
+    statusEl.classList.remove('hidden');
+    try {
+      await navigator.clipboard.writeText(textarea.value);
+      statusEl.textContent = '✓ تم نسخ الرسالة بنجاح';
+    } catch (_e) {
+      textarea.select();
+      try {
+        document.execCommand('copy');
+        statusEl.textContent = '✓ تم نسخ الرسالة بنجاح';
+      } catch (_err) {
+        statusEl.textContent = 'حدّد النص يدوياً واضغط نسخ.';
+      }
+    }
+    setTimeout(() => statusEl.classList.add('hidden'), 2500);
+  };
+
+  regenerateMessage();
+  return panel;
+}
+
+function openWhatsAppShareModal(state, attempt) {
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop';
+  const box = document.createElement('div');
+  box.className = 'modal-box';
+  box.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+      <strong style="font-size:1.05rem;">${escapeHtml(attempt.student?.full_name || 'الطالب')}</strong>
+      <button type="button" class="btn-secondary wa-modal-close" style="padding:6px 12px;">✕ إغلاق</button>
+    </div>
+  `;
+  box.appendChild(buildWhatsAppSharePanel(state, attempt));
+  backdrop.appendChild(box);
+  const close = () => backdrop.remove();
+  box.querySelector('.wa-modal-close').onclick = close;
+  backdrop.onclick = (e) => {
+    if (e.target === backdrop) close();
+  };
+  document.body.appendChild(backdrop);
 }
 
 function renderFinalConfirmCard(wrap, state, attempt, deckLength, ctx, { readOnly = false } = {}) {
@@ -424,6 +578,10 @@ function renderFinalConfirmCard(wrap, state, attempt, deckLength, ctx, { readOnl
       state.activeQuestionIndex = Math.max(0, deckLength - 1);
       renderReviewWorkspace(state, ctx);
     };
+  }
+
+  if (!readOnly) {
+    card.appendChild(buildWhatsAppSharePanel(state, attempt));
   }
 
   wrap.appendChild(card);

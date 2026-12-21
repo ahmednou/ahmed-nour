@@ -998,3 +998,121 @@ export async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
     if (timer !== null) clearTimeout(timer);
   }
 }
+
+export function computeAttemptDurationSeconds(attempt) {
+  if (attempt && attempt.started_at && attempt.submitted_at) {
+    const startMs = Date.parse(attempt.started_at);
+    const endMs = Date.parse(attempt.submitted_at);
+    if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs) {
+      return Math.max(1, Math.round((endMs - startMs) / 1000));
+    }
+  }
+  if (attempt && Array.isArray(attempt.answers)) {
+    let total = 0;
+    for (let i = 0; i < attempt.answers.length; i++) {
+      const a = attempt.answers[i];
+      total += Math.max(0, Number(a && a.total_seconds) || 0);
+    }
+    return Math.round(total);
+  }
+  return 0;
+}
+
+export function summarizeAttemptQuestionOutcomes(answers) {
+  const out = { correctNums: [], partialNums: [], wrongNums: [] };
+  if (!Array.isArray(answers) || answers.length === 0) return out;
+  const sorted = answers
+    .filter((a) => Boolean(a))
+    .slice()
+    .sort((a, b) => (Number(a.order_index) || 0) - (Number(b.order_index) || 0));
+  for (let i = 0; i < sorted.length; i++) {
+    const a = sorted[i];
+    const earned = a.teacher_score != null ? a.teacher_score : (a.ai_score != null ? a.ai_score : 0);
+    const maxPts = a.max_points != null ? a.max_points : 1;
+    const outcome = classifyAnswerOutcome(earned, maxPts);
+    const num = Number(a.order_index) || i + 1;
+    if (outcome === 'correct') out.correctNums.push(num);
+    else if (outcome === 'partial') out.partialNums.push(num);
+    else out.wrongNums.push(num);
+  }
+  return out;
+}
+
+export function buildWhatsAppPhoneUrl(rawPhone, messageText) {
+  const normalized = normalizeEgyptPhone(rawPhone);
+  if (!normalized) return '';
+  const intl = '2' + normalized;
+  return 'https://wa.me/' + intl + '?text=' + encodeURIComponent(String(messageText != null ? messageText : ''));
+}
+
+function formatCheatCountAr(count) {
+  const n = Math.max(0, Math.floor(Number(count) || 0));
+  if (n === 1) return 'مرة واحدة';
+  if (n === 2) return 'مرتين';
+  return n + ' مرات';
+}
+
+export function buildWhatsAppExamReport(opts) {
+  const o = opts || {};
+  const recipient = o.recipient === 'student' ? 'student' : 'guardian';
+  const studentName = String(o.studentName != null ? o.studentName : '').trim() || 'الطالب';
+  const examTitle = String(o.examTitle != null ? o.examTitle : '').trim() || 'امتحان الرياضيات';
+  const totalScore = Number(o.totalScore) || 0;
+  const maxTotalScore = Number(o.maxTotalScore) || 0;
+  const pct = maxTotalScore > 0 ? Math.round((totalScore / maxTotalScore) * 100) : 0;
+  const durationSeconds = Number(o.durationSeconds) || 0;
+  const durationStr = durationSeconds > 0 ? formatDurationAr(durationSeconds) : 'غير محددة';
+  const cheatCount = Math.max(0, Math.floor(Number(o.cheatExitCount) || 0));
+  const includeCheatNote = Boolean(o.includeCheatNote) && cheatCount > 0;
+  const modelUnlocked = o.modelUnlocked !== false;
+  const dashboardUrl = String(o.dashboardUrl != null ? o.dashboardUrl : 'https://ahmednou.github.io/ahmed-nour/my/').trim();
+
+  if (recipient === 'student') {
+    const lines = [
+      'أهلاً يا بطل: ' + studentName,
+      '',
+      'نتيجة امتحان: ' + examTitle,
+      '• الدرجة: ' + totalScore + ' / ' + maxTotalScore + ' (' + pct + '%)',
+      '• مدة الحل: ' + durationStr
+    ];
+    const summary = summarizeAttemptQuestionOutcomes(o.answers);
+    if (summary.correctNums.length > 0) {
+      lines.push('• الأسئلة الصحيحة (' + summary.correctNums.length + '): ' + summary.correctNums.join('، '));
+    }
+    if (summary.partialNums.length > 0) {
+      lines.push('• أسئلة بدرجة جزئية (' + summary.partialNums.length + '): ' + summary.partialNums.join('، '));
+    }
+    if (summary.wrongNums.length > 0) {
+      lines.push('• الأسئلة الخاطئة (' + summary.wrongNums.length + '): ' + summary.wrongNums.join('، '));
+    }
+    if (includeCheatNote) {
+      lines.push('• تنبيه: تم رصد خروجك من شاشة الامتحان ' + formatCheatCountAr(cheatCount) + ' أثناء الحل.');
+    }
+    lines.push('');
+    if (modelUnlocked) {
+      lines.push('افتح الموقع لمراجعة إجاباتك ونموذج الإجابة بالخطوات:');
+    } else {
+      lines.push('افتح الموقع لمتابعة تفاصيل درجتك (نموذج الإجابة يظهر تلقائياً بعد انتهاء موعد الامتحان):');
+    }
+    lines.push(dashboardUrl);
+    lines.push('');
+    lines.push('أ/ أحمد نورالدين');
+    return lines.join('\n');
+  }
+
+  const gLines = [
+    'السلام عليكم ورحمة الله وبركاته',
+    'ولي أمر الطالب: ' + studentName,
+    '',
+    'تقرير نتيجة امتحان: ' + examTitle,
+    '• الدرجة: ' + totalScore + ' / ' + maxTotalScore + ' (' + pct + '%)',
+    '• مدة الحل: ' + durationStr
+  ];
+  if (includeCheatNote) {
+    gLines.push('• تنبيه متابعة: تم رصد خروج الطالب من شاشة الامتحان ' + formatCheatCountAr(cheatCount) + ' أثناء الحل.');
+  }
+  gLines.push('');
+  gLines.push('مع خالص التمنيات بالتوفيق،');
+  gLines.push('أ/ أحمد نورالدين');
+  return gLines.join('\n');
+}

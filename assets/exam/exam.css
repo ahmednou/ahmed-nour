@@ -1460,3 +1460,113 @@ html {
   height: 40px;
   border-radius: 8px;
 }
+
+/* Teacher WhatsApp Report Share Panel */
+.wa-share-panel {
+  margin-top: 16px;
+  padding: 14px;
+  border-radius: 14px;
+  background: #f0fdf4;
+  border: 1.5px solid #86efac;
+  text-align: right;
+}
+
+.wa-share-title {
+  font-size: 0.96rem;
+  font-weight: 900;
+  color: #14532d;
+  margin-bottom: 10px;
+}
+
+.wa-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.wa-tab-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1.5px solid #bbf7d0;
+  background: #fff;
+  color: #166534;
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.wa-tab-btn.active {
+  background: #16a34a;
+  border-color: #15803d;
+  color: #fff;
+}
+
+.wa-phone-sub {
+  font-size: 0.78rem;
+  font-weight: 700;
+  opacity: 0.9;
+}
+
+.wa-cheat-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  background: #fffbeb;
+  border: 1.5px solid #fcd34d;
+  color: #92400e;
+  font-size: 0.86rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.wa-cheat-toggle input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.wa-msg-preview {
+  resize: vertical;
+  min-height: 150px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  line-height: 1.7;
+  background: #fff;
+}
+
+.wa-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.wa-send-btn {
+  flex: 1 1 190px;
+  background: #16a34a;
+  text-decoration: none;
+  text-align: center;
+}
+
+.wa-send-btn.wa-disabled {
+  background: #94a3b8;
+  cursor: not-allowed;
+  pointer-events: auto;
+}
+
+.wa-status-msg {
+  margin-top: 8px;
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: #15803d;
+}
