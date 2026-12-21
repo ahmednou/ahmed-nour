@@ -145,7 +145,7 @@ function renderProfileHeader() {
           <span class="math-ltr" style="font-size:0.84rem;color:var(--slate-600);">${escapeHtml(student.student_phone)}</span>
         </div>
         <div style="display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap;">
-          <select id="dash-grade-sel" class="exam-input" style="max-width:210px;padding:6px 8px;font-size:0.84rem;">
+          <select id="dash-grade-sel" class="exam-input" style="max-width:210px;padding:6px 8px;font-size:1rem;">
             <option value="">اختر الصف الدراسي...</option>
             ${gradeOptions}
           </select>

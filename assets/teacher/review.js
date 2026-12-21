@@ -39,9 +39,9 @@ function pickSupportedAudioMime() {
     return { mimeType: 'audio/webm', ext: 'webm' };
   }
   const candidates = [
+    { mimeType: 'audio/mp4', ext: 'm4a' },
     { mimeType: 'audio/webm;codecs=opus', ext: 'webm' },
     { mimeType: 'audio/webm', ext: 'webm' },
-    { mimeType: 'audio/mp4', ext: 'm4a' },
     { mimeType: 'audio/ogg;codecs=opus', ext: 'ogg' }
   ];
   for (const c of candidates) {

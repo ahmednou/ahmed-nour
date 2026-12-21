@@ -42,7 +42,7 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
       <button type="button" id="cam-close" class="btn-secondary" style="padding:6px 12px;">إغلاق</button>
     </div>
     <div class="cam-stage">
-      <video id="cam-video" autoplay playsinline></video>
+      <video id="cam-video" autoplay playsinline muted></video>
       <div id="cam-fallback-msg" class="cam-fallback-msg hidden">
         لا توجد كاميرا متاحة على هذا الجهاز — اضغط «اختيار صورة من الجهاز» لرفع صورة خطوات الحل.
       </div>
