@@ -15,10 +15,13 @@ function compressCroppedCanvas(sourceCanvas, crop, maxEdge = 1500, quality = 0.7
   return new Promise((resolve) => {
     out.toBlob(
       (blob) => {
+        const previewUrl = blob && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+          ? URL.createObjectURL(blob)
+          : out.toDataURL('image/jpeg', quality);
         resolve({
           blob,
-          dataUrl: out.toDataURL('image/jpeg', quality),
-          sizeKB: Math.round((blob?.size || 0) / 1024)
+          dataUrl: previewUrl,
+          sizeKB: Math.round(((blob && blob.size) ? blob.size : 0) / 1024)
         });
       },
       'image/jpeg',
@@ -30,7 +33,8 @@ function compressCroppedCanvas(sourceCanvas, crop, maxEdge = 1500, quality = 0.7
 export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose }) {
   const modal = document.createElement('div');
   modal.className = 'cam-modal';
-  const chromeHeight = document.getElementById('exam-chrome')?.getBoundingClientRect().height || 58;
+  const chromeEl = document.getElementById('exam-chrome');
+  const chromeHeight = (chromeEl ? chromeEl.getBoundingClientRect().height : 0) || 58;
   modal.style.top = `${Math.ceil(chromeHeight)}px`;
   modal.innerHTML = `
     <div style="color:#fff;display:flex;justify-content:space-between;align-items:center;gap:8px;">
@@ -75,18 +79,40 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
   let dragMode = null;
   let dragStart = null;
 
+  const hasPointer = typeof window.PointerEvent !== 'undefined';
+  let videoObjectUrl = null;
+
   const onKeyDown = (e) => {
     if (e.key === 'Escape') cleanup();
   };
 
   const cleanup = () => {
-    window.removeEventListener('pointermove', moveDrag);
-    window.removeEventListener('pointerup', endDrag);
+    if (hasPointer) {
+      window.removeEventListener('pointermove', moveDrag);
+      window.removeEventListener('pointerup', endDrag);
+    } else {
+      window.removeEventListener('touchmove', moveDrag);
+      window.removeEventListener('touchend', endDrag);
+      window.removeEventListener('touchcancel', endDrag);
+    }
     window.removeEventListener('keydown', onKeyDown);
-    onFallbackStateChange?.(false);
-    stream?.getTracks().forEach((t) => t.stop());
+    if (typeof onFallbackStateChange === 'function') onFallbackStateChange(false);
+    if (stream && typeof stream.getTracks === 'function') {
+      stream.getTracks().forEach((t) => t.stop());
+    }
+    if (videoObjectUrl) {
+      try { URL.revokeObjectURL(videoObjectUrl); } catch (_e) { /* ignore */ }
+      videoObjectUrl = null;
+    }
+    if (sourceCanvas) {
+      sourceCanvas.width = 0;
+      sourceCanvas.height = 0;
+      sourceCanvas = null;
+    }
+    cropCanvas.width = 0;
+    cropCanvas.height = 0;
     modal.remove();
-    onClose?.();
+    if (typeof onClose === 'function') onClose();
   };
 
   window.addEventListener('keydown', onKeyDown);
@@ -115,18 +141,21 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
   };
 
   const enterCropMode = (imgWidth, imgHeight, drawSourceFn) => {
+    const sized = computeOutputImageSize(imgWidth, imgHeight, 1600);
+    const stageW = sized.width;
+    const stageH = sized.height;
     sourceCanvas = document.createElement('canvas');
-    sourceCanvas.width = imgWidth;
-    sourceCanvas.height = imgHeight;
-    drawSourceFn(sourceCanvas.getContext('2d'));
+    sourceCanvas.width = stageW;
+    sourceCanvas.height = stageH;
+    drawSourceFn(sourceCanvas.getContext('2d'), stageW, stageH);
 
-    cropCanvas.width = imgWidth;
-    cropCanvas.height = imgHeight;
+    cropCanvas.width = stageW;
+    cropCanvas.height = stageH;
     crop = {
-      x: Math.round(imgWidth * 0.1),
-      y: Math.round(imgHeight * 0.15),
-      w: Math.round(imgWidth * 0.8),
-      h: Math.round(imgHeight * 0.7)
+      x: Math.round(stageW * 0.1),
+      y: Math.round(stageH * 0.15),
+      w: Math.round(stageW * 0.8),
+      h: Math.round(stageH * 0.7)
     };
 
     video.classList.add('hidden');
@@ -158,8 +187,9 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
       ['bl', crop.x, crop.y + crop.h],
       ['br', crop.x + crop.w, crop.y + crop.h]
     ];
-    dragMode = corners.find(([, cx, cy]) => Math.hypot(p.x - cx, p.y - cy) <= tol)?.[0] || 'move';
-    dragStart = { p, orig: { ...crop } };
+    const matchedCorner = corners.find(([, cx, cy]) => Math.hypot(p.x - cx, p.y - cy) <= tol);
+    dragMode = matchedCorner ? matchedCorner[0] : 'move';
+    dragStart = { p, orig: Object.assign({}, crop) };
   };
 
   const moveDrag = (e) => {
@@ -202,15 +232,23 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
     dragMode = null;
   };
 
-  cropCanvas.addEventListener('pointerdown', startDrag);
-  window.addEventListener('pointermove', moveDrag);
-  window.addEventListener('pointerup', endDrag);
+  if (hasPointer) {
+    cropCanvas.addEventListener('pointerdown', startDrag);
+    window.addEventListener('pointermove', moveDrag);
+    window.addEventListener('pointerup', endDrag);
+  } else {
+    cropCanvas.addEventListener('touchstart', startDrag, { passive: false });
+    window.addEventListener('touchmove', moveDrag, { passive: false });
+    window.addEventListener('touchend', endDrag);
+    window.addEventListener('touchcancel', endDrag);
+  }
 
   modal.querySelector('#cam-snap').onclick = async () => {
     if (!video.videoWidth || !video.videoHeight) return;
     snapBtn.disabled = true;
     try {
-      const track = stream?.getVideoTracks?.()?.[0];
+      const tracks = stream && typeof stream.getVideoTracks === 'function' ? stream.getVideoTracks() : null;
+      const track = tracks && tracks.length ? tracks[0] : null;
       if (track && typeof ImageCapture !== 'undefined') {
         try {
           const photoBlob = await new ImageCapture(track).takePhoto();
@@ -224,15 +262,15 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
           const w = photoImg.naturalWidth || photoImg.width;
           const h = photoImg.naturalHeight || photoImg.height;
           if (w > 0 && h > 0) {
-            enterCropMode(w, h, (ctx) => ctx.drawImage(photoImg, 0, 0, w, h));
+            enterCropMode(w, h, (ctx, sw, sh) => ctx.drawImage(photoImg, 0, 0, sw, sh));
             return;
           }
-        } catch {
+        } catch (_e) {
           // Fall back to high-res video frame if takePhoto is unsupported on this device
         }
       }
-      enterCropMode(video.videoWidth, video.videoHeight, (ctx) => {
-        ctx.drawImage(video, 0, 0);
+      enterCropMode(video.videoWidth, video.videoHeight, (ctx, sw, sh) => {
+        ctx.drawImage(video, 0, 0, sw, sh);
       });
     } finally {
       snapBtn.disabled = false;
@@ -274,7 +312,11 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
     titleEl.textContent = 'وجّه الكاميرا نحو خطوات السؤال';
   };
 
-  modal.querySelector('#cam-confirm').onclick = async () => {
+  const confirmBtn = modal.querySelector('#cam-confirm');
+  confirmBtn.onclick = async () => {
+    if (confirmBtn.disabled) return;
+    confirmBtn.disabled = true;
+    confirmBtn.textContent = 'جاري تجهيز الصورة...';
     const result = await compressCroppedCanvas(sourceCanvas, crop);
     cleanup();
     onCropped(result);
@@ -288,11 +330,15 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
   video.addEventListener('loadeddata', enableSnapIfReady);
   video.addEventListener('playing', enableSnapIfReady);
 
-  fileInput.addEventListener('click', () => onFallbackStateChange?.(true));
-  fileInput.addEventListener('cancel', () => onFallbackStateChange?.(false));
+  fileInput.addEventListener('click', () => {
+    if (typeof onFallbackStateChange === 'function') onFallbackStateChange(true);
+  });
+  fileInput.addEventListener('cancel', () => {
+    if (typeof onFallbackStateChange === 'function') onFallbackStateChange(false);
+  });
   fileInput.addEventListener('change', () => {
-    onFallbackStateChange?.(false);
-    const file = fileInput.files?.[0];
+    if (typeof onFallbackStateChange === 'function') onFallbackStateChange(false);
+    const file = fileInput.files && fileInput.files.length ? fileInput.files[0] : null;
     fileInput.value = '';
     if (!file) return;
     usedFileFallback = true;
@@ -302,10 +348,11 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
       URL.revokeObjectURL(objUrl);
       const w = img.naturalWidth || img.width;
       const h = img.naturalHeight || img.height;
-      enterCropMode(w, h, (ctx) => ctx.drawImage(img, 0, 0, w, h));
+      enterCropMode(w, h, (ctx, sw, sh) => ctx.drawImage(img, 0, 0, sw, sh));
     };
     img.onerror = () => {
       URL.revokeObjectURL(objUrl);
+      titleEl.textContent = 'تعذر قراءة هذه الصورة — اختر صورة بصيغة JPG أو PNG.';
     };
     img.src = objUrl;
   });
@@ -319,7 +366,7 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
     titleEl.textContent = 'رفع صورة خطوات الحل';
   };
 
-  if (navigator.mediaDevices?.getUserMedia) {
+  if (navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function') {
     navigator.mediaDevices
       .getUserMedia({
         video: {
@@ -331,7 +378,12 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
       })
       .then((s) => {
         stream = s;
-        video.srcObject = s;
+        try {
+          video.srcObject = s;
+        } catch (_e) {
+          videoObjectUrl = URL.createObjectURL(s);
+          video.src = videoObjectUrl;
+        }
       })
       .catch(() => showNoCameraFallback());
   } else {

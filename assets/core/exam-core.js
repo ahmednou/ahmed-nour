@@ -1,7 +1,7 @@
 const ARABIC_DIGITS = '٠١٢٣٤٥٦٧٨٩';
 
 export function toAsciiDigits(input) {
-  return String(input ?? '').replace(/[٠-٩]/g, (d) => String(ARABIC_DIGITS.indexOf(d)));
+  return String(input != null ? input : '').replace(/[٠-٩]/g, (d) => String(ARABIC_DIGITS.indexOf(d)));
 }
 
 export function normalizeEgyptPhone(raw) {
@@ -14,7 +14,7 @@ export function normalizeEgyptPhone(raw) {
 
 export function computeEffectiveDeadline(startedAtIso, durationMinutes, windowCloseIso) {
   const startedMs = Date.parse(startedAtIso);
-  const timerEndMs = startedMs + Number(durationMinutes) * 60_000;
+  const timerEndMs = startedMs + Number(durationMinutes) * 60000;
   const closeMs = windowCloseIso ? Date.parse(windowCloseIso) : Number.POSITIVE_INFINITY;
   return new Date(Math.min(timerEndMs, closeMs)).toISOString();
 }
@@ -44,10 +44,10 @@ export function validateSubmissionReadiness(questions, answersMap) {
     const needsMcq = q.question_type === 'mcq' || q.question_type === 'mcq_with_steps';
     const needsBoxes = q.question_type === 'written_steps' && Array.isArray(q.answer_template);
 
-    const missingChoice = needsMcq && !String(ans.selected_choice ?? '').trim();
+    const missingChoice = needsMcq && !String(ans.selected_choice != null ? ans.selected_choice : '').trim();
     const boxIds = needsBoxes ? q.answer_template.filter((p) => p.type === 'box').map((p) => p.id) : [];
-    const missingBox = boxIds.some((id) => !String(ans.template_values?.[id] ?? '').trim());
-    const missingPhoto = Boolean(q.require_photo) && !String(ans.photo_path ?? '').trim() && !ans.has_local_photo;
+    const missingBox = boxIds.some((id) => !String((ans.template_values && ans.template_values[id] != null ? ans.template_values[id] : '')).trim());
+    const missingPhoto = Boolean(q.require_photo) && !String(ans.photo_path != null ? ans.photo_path : '').trim() && !ans.has_local_photo;
 
     if (missingChoice || missingBox || missingPhoto) {
       missing.push({ questionId: q.id, missingChoice, missingBox, missingPhoto });
@@ -92,7 +92,7 @@ export function buildGeminiGradingPrompt(batchItems) {
 }
 
 export function escapeHtml(str) {
-  return String(str ?? '')
+  return String(str != null ? str : '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -101,14 +101,14 @@ export function escapeHtml(str) {
 }
 
 export function parseGeminiJson(rawText) {
-  const cleaned = String(rawText ?? '')
+  const cleaned = String(rawText != null ? rawText : '')
     .trim()
     .replace(/^```(?:json)?\s*/i, '')
     .replace(/\s*```$/, '');
   try {
     const parsed = JSON.parse(cleaned);
     return parsed && Array.isArray(parsed.results) ? parsed : { results: [] };
-  } catch {
+  } catch (_e) {
     return { results: [] };
   }
 }
@@ -176,7 +176,7 @@ function splitTopLevelSep(expr, sep) {
 }
 
 function splitAtomicTokens(text) {
-  const s = String(text ?? '').trim();
+  const s = String(text != null ? text : '').trim();
   const out = [];
   let i = 0;
   while (i < s.length) {
@@ -236,16 +236,18 @@ function splitAtomicTokens(text) {
 }
 
 export function stripVectorMarkup(text) {
-  return String(text ?? '')
+  return String(text != null ? text : '')
     .replace(/[\u2066\u2069]/g, '')
     .replace(/\[v:([^\]]+)\]/g, '$1');
 }
 
 export function parseVectorRuns(line) {
-  const s = String(line ?? '');
+  const s = String(line != null ? line : '');
   const runs = [];
   let last = 0;
-  for (const m of s.matchAll(/\[v:([^\]]+)\]/g)) {
+  const re = /\[v:([^\]]+)\]/g;
+  let m;
+  while ((m = re.exec(s)) !== null) {
     if (m.index > last) runs.push({ type: 'text', val: s.slice(last, m.index) });
     runs.push({ type: 'vec', val: m[1] });
     last = m.index + m[0].length;
@@ -255,7 +257,7 @@ export function parseVectorRuns(line) {
 }
 
 export function parseSupRuns(text) {
-  const s = String(text ?? '');
+  const s = String(text != null ? text : '');
   const runs = [];
   let buf = '';
   let i = 0;
@@ -297,7 +299,8 @@ const SIMPLE_FRAC_BEFORE_RE = /([+\-−]?(?:√[0-9٠-٩]+|[0-9٠-٩]+(?:[.,٫][
 const SIMPLE_FRAC_AFTER_RE = /^(√[0-9٠-٩]+|[0-9٠-٩]+(?:[.,٫][0-9٠-٩]+)?|π)/;
 
 function isYearOrDateSlash(num, den, slashIdx, str) {
-  const afterDen = str.slice(slashIdx + 1).match(/^\s*([^\s]+)/)?.[1] || '';
+  const afterDenMatch = str.slice(slashIdx + 1).match(/^\s*([^\s]+)/);
+  const afterDen = afterDenMatch ? afterDenMatch[1] : '';
   if (/^[0-9٠-٩]{4}$/.test(num) || /^[0-9٠-٩]{4}$/.test(den)) return true;
   if (/^[0-9٠-٩]+[\/]/.test(afterDen)) return true;
   const beforeNum = str.slice(0, Math.max(0, slashIdx - num.length));
@@ -306,7 +309,7 @@ function isYearOrDateSlash(num, den, slashIdx, str) {
 }
 
 export function parseMathTokens(text) {
-  const s = String(text ?? '');
+  const s = String(text != null ? text : '');
   const tokens = [];
   let buf = '';
   let i = 0;
@@ -401,7 +404,8 @@ export function parseMathTokens(text) {
       }
       // Check simple inline fraction: 3/5, -1/3, ٢/٣, √3/2, π/3
       const rightPart = s.slice(i + 1);
-      const rightWs = rightPart.match(/^\s*/)?.[0].length || 0;
+      const rightWsMatch = rightPart.match(/^\s*/);
+      const rightWs = rightWsMatch ? rightWsMatch[0].length : 0;
       const rightAfterWs = rightPart.slice(rightWs);
       const numMatch = leftTrim.match(SIMPLE_FRAC_BEFORE_RE);
       const denMatch = rightAfterWs.match(SIMPLE_FRAC_AFTER_RE);
@@ -432,7 +436,7 @@ export function parseMathTokens(text) {
 }
 
 export function parseCanvasLineSegments(line) {
-  const s = String(line ?? '');
+  const s = String(line != null ? line : '');
   const segs = [];
   let i = 0;
   while (i < s.length) {
@@ -458,7 +462,7 @@ export function parseCanvasLineSegments(line) {
 }
 
 export function hasCanvasRichMath(line) {
-  const s = String(line ?? '');
+  const s = String(line != null ? line : '');
   if (/\[v:|\[frac\(|\[sqrt\(/.test(s)) return true;
   const segs = parseCanvasLineSegments(s);
   for (const seg of segs) {
@@ -471,7 +475,7 @@ export function hasCanvasRichMath(line) {
 }
 
 export function splitCanvasParagraphs(text) {
-  return String(text ?? '').replace(/\r\n?/g, '\n').split('\n');
+  return String(text != null ? text : '').replace(/\r\n?/g, '\n').split('\n');
 }
 
 function isMathAtom(word) {
@@ -486,7 +490,7 @@ function countOpenDelta(word) {
 }
 
 export function tokenizeKeepMathChunks(text) {
-  const raw = String(text ?? '');
+  const raw = String(text != null ? text : '');
   const words = raw.includes(LRI) || raw.includes('[frac(') || raw.includes('[sqrt(')
     ? splitAtomicTokens(raw)
     : (raw.trim().match(TOKEN_SPLIT_RE) || []);
@@ -553,15 +557,15 @@ export function shouldCountLeaveEvent(
 }
 
 export function mergeAnswerWithDraft(serverAns, draftAns) {
-  const sChoice = serverAns?.selected_choice ?? null;
-  const sTpl = serverAns?.template_values ?? {};
-  const dChoice = draftAns?.selected_choice ?? null;
-  const dTpl = draftAns?.template_values ?? {};
+  const sChoice = serverAns && serverAns.selected_choice != null ? serverAns.selected_choice : null;
+  const sTpl = serverAns && serverAns.template_values != null ? serverAns.template_values : {};
+  const dChoice = draftAns && draftAns.selected_choice != null ? draftAns.selected_choice : null;
+  const dTpl = draftAns && draftAns.template_values != null ? draftAns.template_values : {};
 
-  if (draftAns?.dirty) {
+  if (draftAns && draftAns.dirty) {
     return {
-      selected_choice: dChoice ?? sChoice,
-      template_values: { ...sTpl, ...dTpl },
+      selected_choice: dChoice != null ? dChoice : sChoice,
+      template_values: Object.assign({}, sTpl, dTpl),
       needsSync: true
     };
   }
@@ -570,9 +574,9 @@ export function mergeAnswerWithDraft(serverAns, draftAns) {
   const mergedChoice = sChoice || dChoice || null;
   if (!sChoice && dChoice) needsSync = true;
 
-  const mergedTpl = { ...dTpl, ...sTpl };
+  const mergedTpl = Object.assign({}, dTpl, sTpl);
   for (const [k, v] of Object.entries(dTpl)) {
-    if (!String(sTpl[k] ?? '').trim() && String(v ?? '').trim()) {
+    if (!String(sTpl[k] != null ? sTpl[k] : '').trim() && String(v != null ? v : '').trim()) {
       mergedTpl[k] = v;
       needsSync = true;
     }
@@ -582,7 +586,7 @@ export function mergeAnswerWithDraft(serverAns, draftAns) {
 }
 
 export function validateFullNameAr(name) {
-  const words = String(name ?? '').trim().split(/\s+/).filter(Boolean);
+  const words = String(name != null ? name : '').trim().split(/\s+/).filter(Boolean);
   return words.length >= 3 && words.every((w) => w.length >= 2);
 }
 
@@ -594,7 +598,7 @@ export function formatPointsAr(points) {
 }
 
 export function sanitizeMathInput(raw) {
-  return String(raw ?? '').replace(/[^0-9٠-٩\-−.,٫\/√π]/g, '');
+  return String(raw != null ? raw : '').replace(/[^0-9٠-٩\-−.,٫\/√π]/g, '');
 }
 
 export function normalizeMathInput(raw) {
@@ -605,23 +609,25 @@ export function normalizeMathInput(raw) {
 }
 
 export function parseFractionChoice(text) {
-  const s = String(text ?? '').trim();
+  const s = String(text != null ? text : '').trim();
   const m = s.match(/^([^\/\s]+(?:\s+[^\/\s]+)?)\s*\/\s*([^\/\s]+(?:\s+[^\/\s]+)?)$/);
   if (!m) return null;
   return { num: m[1].trim(), den: m[2].trim() };
 }
 
 export function isArabicMathChoice(text) {
-  return /[\u0621-\u064A،]/.test(String(text ?? ''));
+  return /[\u0621-\u064A،]/.test(String(text != null ? text : ''));
 }
 
 const INLINE_FRAC_RE = /([0-9٠-٩√π]+)\s*\/\s*([0-9٠-٩√π]+)/g;
 
 export function splitInlineFractions(text) {
-  const s = String(text ?? '');
+  const s = String(text != null ? text : '');
   const parts = [];
   let last = 0;
-  for (const m of s.matchAll(INLINE_FRAC_RE)) {
+  const re = new RegExp(INLINE_FRAC_RE.source, 'g');
+  let m;
+  while ((m = re.exec(s)) !== null) {
     if (m.index > last) parts.push({ type: 'text', val: s.slice(last, m.index) });
     parts.push({ type: 'frac', num: m[1], den: m[2] });
     last = m.index + m[0].length;
@@ -637,26 +643,26 @@ const FRAC_OR_RADICAL_RE =
 
 export function isolateCanvasMathText(line) {
   // Use LRO (\u202D) + PDF (\u202C) so Arabic-Indic digits (BiDi class AN) do not flip `/` or `√` in RTL canvas
-  return String(line ?? '').replace(FRAC_OR_RADICAL_RE, '\u202D$&\u202C');
+  return String(line != null ? line : '').replace(FRAC_OR_RADICAL_RE, '\u202D$&\u202C');
 }
 
 const IN_APP_UA_RE =
   /FBAN|FBAV|Instagram|TikTok|BytedanceWebview|Snapchat|Line\/|Telegram|; wv\)|\bWebView\b/i;
 
 export function isInAppBrowser(userAgent, referrer = '') {
-  const ua = String(userAgent ?? '');
-  const ref = String(referrer ?? '').trim().toLowerCase();
+  const ua = String(userAgent != null ? userAgent : '');
+  const ref = String(referrer != null ? referrer : '').trim().toLowerCase();
   if (ref.startsWith('android-app://')) return true;
   return IN_APP_UA_RE.test(ua);
 }
 
 export function buildChromeIntentUrl(pageUrl) {
   try {
-    const u = new URL(String(pageUrl ?? ''));
+    const u = new URL(String(pageUrl != null ? pageUrl : ''));
     if (u.protocol !== 'https:' && u.protocol !== 'http:') return '';
     const scheme = u.protocol.slice(0, -1);
     return `intent://${u.host}${u.pathname}${u.search}${u.hash}#Intent;scheme=${scheme};package=com.android.chrome;end`;
-  } catch {
+  } catch (_e) {
     return '';
   }
 }
@@ -674,9 +680,9 @@ export function gradeMcqChoice(studentChoice, correctAnswer, maxPoints = 1) {
 }
 
 export function isValidAttemptPhotoPath(photoPath, examId, attemptId) {
-  const p = String(photoPath ?? '');
-  const eid = String(examId ?? '');
-  const aid = String(attemptId ?? '');
+  const p = String(photoPath != null ? photoPath : '');
+  const eid = String(examId != null ? examId : '');
+  const aid = String(attemptId != null ? attemptId : '');
   if (!UUID_RE.test(eid) || !UUID_RE.test(aid)) return false;
   if (!p || p.includes('..') || p.includes('\\')) return false;
   const parts = p.split('/');
@@ -690,7 +696,7 @@ export function filterReviewAnswers(answers = [], mode = 'flagged_or_written') {
   const list = Array.isArray(answers) ? answers : [];
   if (mode === 'all') return list.slice();
   return list.filter(
-    (a) => Boolean(a?.ai_uncertain) || Boolean(a?.photo_path) || (a?.question_type && a.question_type !== 'mcq')
+    (a) => Boolean(a && a.ai_uncertain) || Boolean(a && a.photo_path) || Boolean(a && a.question_type && a.question_type !== 'mcq')
   );
 }
 
@@ -708,14 +714,18 @@ export function buildHalfPointSteps(maxPoints) {
 
 export function computeAttemptTotalScore(answers = []) {
   const list = Array.isArray(answers) ? answers : [];
-  const sum = list.reduce((acc, a) => acc + Number(a?.teacher_score ?? a?.ai_score ?? 0), 0);
+  const sum = list.reduce((acc, a) => {
+    const t = a && a.teacher_score != null ? a.teacher_score : null;
+    const ai = a && a.ai_score != null ? a.ai_score : 0;
+    return acc + Number(t != null ? t : ai);
+  }, 0);
   return Math.round(sum * 100) / 100;
 }
 
 export function findNextUnconfirmedAttemptId(attempts = [], currentAttemptId) {
   const list = Array.isArray(attempts) ? attempts : [];
   if (list.length === 0) return null;
-  const idx = list.findIndex((a) => a?.id === currentAttemptId);
+  const idx = list.findIndex((a) => (a ? a.id : undefined) === currentAttemptId);
   const start = idx >= 0 ? idx + 1 : 0;
   for (let offset = 0; offset < list.length; offset++) {
     const candidate = list[(start + offset) % list.length];
@@ -764,10 +774,10 @@ export function computeOutputImageSize(cropW, cropH, maxEdge = 2200) {
 export function rotateCropRect90CW(crop, srcWidth, srcHeight) {
   const sw = Math.max(1, Number(srcWidth) || 1);
   const sh = Math.max(1, Number(srcHeight) || 1);
-  const x = Math.max(0, Number(crop?.x) || 0);
-  const y = Math.max(0, Number(crop?.y) || 0);
-  const w = Math.max(1, Math.min(sw - x, Number(crop?.w) || 1));
-  const h = Math.max(1, Math.min(sh - y, Number(crop?.h) || 1));
+  const x = Math.max(0, Number(crop ? crop.x : 0) || 0);
+  const y = Math.max(0, Number(crop ? crop.y : 0) || 0);
+  const w = Math.max(1, Math.min(sw - x, Number(crop ? crop.w : 1) || 1));
+  const h = Math.max(1, Math.min(sh - y, Number(crop ? crop.h : 1) || 1));
   return {
     x: Math.max(0, Math.round(sh - (y + h))),
     y: Math.max(0, Math.round(x)),
@@ -778,9 +788,9 @@ export function rotateCropRect90CW(crop, srcWidth, srcHeight) {
 
 export function isAnswerSolved(item) {
   if (!item) return false;
-  if (String(item.selected_choice ?? '').trim() !== '') return true;
+  if (String(item.selected_choice != null ? item.selected_choice : '').trim() !== '') return true;
   if (item.template_values && typeof item.template_values === 'object') {
-    if (Object.values(item.template_values).some((v) => String(v ?? '').trim() !== '')) return true;
+    if (Object.values(item.template_values).some((v) => String(v != null ? v : '').trim() !== '')) return true;
   }
   return Boolean(item.photo_path || item.photo_preview_url || item.has_local_photo);
 }
@@ -800,7 +810,9 @@ export function filterQuestionsUnified(items = [], { typeFilter = 'all', statusF
     if (statusFilter === 'solved') return isAnswerSolved(item);
     if (statusFilter === 'unanswered' || statusFilter === 'unsolved') return !isAnswerSolved(item);
 
-    const outcome = item.outcome || classifyAnswerOutcome(item.earned_score ?? item.teacher_score ?? item.ai_score ?? 0, item.max_points ?? 1);
+    const earned = item.earned_score != null ? item.earned_score : (item.teacher_score != null ? item.teacher_score : (item.ai_score != null ? item.ai_score : 0));
+    const maxPts = item.max_points != null ? item.max_points : 1;
+    const outcome = item.outcome || classifyAnswerOutcome(earned, maxPts);
     if (statusFilter === 'correct') return outcome === 'correct';
     if (statusFilter === 'partial') return outcome === 'partial';
     if (statusFilter === 'wrong') return outcome === 'wrong';
@@ -809,7 +821,7 @@ export function filterQuestionsUnified(items = [], { typeFilter = 'all', statusF
 }
 
 export function maskApiKey(rawKey) {
-  const k = String(rawKey ?? '').trim();
+  const k = String(rawKey != null ? rawKey : '').trim();
   if (k.length < 12) return '••••';
   return `${k.slice(0, 6)}•••${k.slice(-4)}`;
 }
@@ -823,17 +835,17 @@ export function getPacificDayKey(now = new Date()) {
       month: '2-digit',
       day: '2-digit'
     }).format(dt);
-  } catch {
-    return new Date(dt.getTime() - 8 * 3600_000).toISOString().slice(0, 10);
+  } catch (_e) {
+    return new Date(dt.getTime() - 8 * 3600000).toISOString().slice(0, 10);
   }
 }
 
 export function validateApiKeyFormInput(label, apiKey, dailyLimit = 20) {
-  const cleanLabel = String(label ?? '').trim();
+  const cleanLabel = String(label != null ? label : '').trim();
   if (!cleanLabel) {
     return { ok: false, label: '', apiKey: '', dailyLimit: 20, error: 'اكتب اسم المعلم أو التسمية أولاً.' };
   }
-  const cleanKey = String(apiKey ?? '').trim();
+  const cleanKey = String(apiKey != null ? apiKey : '').trim();
   if (!cleanKey) {
     return { ok: false, label: cleanLabel, apiKey: '', dailyLimit: 20, error: 'الصق مفتاح \u2066Gemini API\u2069 أولاً.' };
   }
@@ -853,20 +865,21 @@ export function normalizeExamShortCode(raw) {
 }
 
 export function parseExamLinkParams(search) {
-  const params = search instanceof URLSearchParams ? search : new URLSearchParams(String(search ?? ''));
-  const rawExam = String(params.get('exam') ?? '').trim();
-  const rawCode = String(params.get('c') ?? '').trim();
+  const params = search instanceof URLSearchParams ? search : new URLSearchParams(String(search != null ? search : ''));
+  const rawExam = String(params.get('exam') != null ? params.get('exam') : '').trim();
+  const rawCode = String(params.get('c') != null ? params.get('c') : '').trim();
   const isTeacherPreview = params.get('teacher_preview') === '1';
 
   if (UUID_RE.test(rawExam)) {
-    return { examId: rawExam, examCode: normalizeExamShortCode(rawCode) ?? '', isTeacherPreview };
+    const normCode = normalizeExamShortCode(rawCode);
+    return { examId: rawExam, examCode: normCode != null ? normCode : '', isTeacherPreview };
   }
-  const code = normalizeExamShortCode(rawCode || rawExam) ?? '';
-  return { examId: '', examCode: code, isTeacherPreview };
+  const code = normalizeExamShortCode(rawCode || rawExam);
+  return { examId: '', examCode: code != null ? code : '', isTeacherPreview };
 }
 
 export function normalizeArabicName(raw) {
-  return String(raw ?? '')
+  return String(raw != null ? raw : '')
     .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
     .replace(/[أإآٱ]/g, 'ا')
     .replace(/ة/g, 'ه')
@@ -877,12 +890,12 @@ export function normalizeArabicName(raw) {
 }
 
 export function classifyAttemptLifecycle(attempt, nowMs = Date.now()) {
-  const status = String(attempt?.status ?? '');
+  const status = String(attempt && attempt.status != null ? attempt.status : '');
   if (status === 'confirmed') return 'confirmed';
   if (status === 'awaiting_teacher') return 'awaiting_teacher';
   if (status === 'grading') return 'grading';
   if (status === 'in_progress') {
-    const deadlineMs = attempt?.effective_deadline ? Date.parse(attempt.effective_deadline) : NaN;
+    const deadlineMs = attempt && attempt.effective_deadline ? Date.parse(attempt.effective_deadline) : NaN;
     if (Number.isFinite(deadlineMs) && Number(nowMs) >= deadlineMs) {
       return 'expired_unsubmitted';
     }
@@ -892,7 +905,7 @@ export function classifyAttemptLifecycle(attempt, nowMs = Date.now()) {
 }
 
 export function detectLoginIdentifierKind(raw) {
-  const s = String(raw ?? '').trim();
+  const s = String(raw != null ? raw : '').trim();
   if (!s) return 'unknown';
   if (s.includes('@')) return 'teacher';
   if (normalizeEgyptPhone(s)) return 'student';
@@ -902,12 +915,12 @@ export function detectLoginIdentifierKind(raw) {
 export function findFirstUngradedIndex(deck, gradedIds = new Set()) {
   if (!Array.isArray(deck) || deck.length === 0) return 0;
   const idx = deck.findIndex(
-    (ans) => ans?.teacher_score === null || ans?.teacher_score === undefined || Boolean(ans?.ai_uncertain)
+    (ans) => !ans || ans.teacher_score === null || ans.teacher_score === undefined || Boolean(ans.ai_uncertain)
   );
   if (idx !== -1) return idx;
   const seen = gradedIds instanceof Set ? gradedIds : new Set(Array.isArray(gradedIds) ? gradedIds : []);
   if (seen.size > 0) {
-    const unseenIdx = deck.findIndex((ans) => !seen.has(ans?.id));
+    const unseenIdx = deck.findIndex((ans) => !seen.has(ans ? ans.id : undefined));
     if (unseenIdx !== -1) return unseenIdx;
   }
   return 0;
@@ -925,6 +938,63 @@ const ATTEMPT_EVENT_LABELS_AR = {
 };
 
 export function formatAttemptEventAr(eventType) {
-  const key = String(eventType ?? '').trim();
-  return ATTEMPT_EVENT_LABELS_AR[key] ?? (key || '-');
+  const key = String(eventType != null ? eventType : '').trim();
+  const label = ATTEMPT_EVENT_LABELS_AR[key];
+  return label != null ? label : (key || '-');
+}
+
+export function safeStorageGet(storage, key, fallback = null) {
+  try {
+    if (!storage || typeof storage.getItem !== 'function') return fallback;
+    const val = storage.getItem(key);
+    return val !== null && val !== undefined ? val : fallback;
+  } catch (_e) {
+    return fallback;
+  }
+}
+
+export function safeStorageSet(storage, key, value) {
+  try {
+    if (!storage || typeof storage.setItem !== 'function') return false;
+    storage.setItem(key, value);
+    return true;
+  } catch (_e) {
+    return false;
+  }
+}
+
+export function safeStorageRemove(storage, key) {
+  try {
+    if (!storage || typeof storage.removeItem !== 'function') return false;
+    storage.removeItem(key);
+    return true;
+  } catch (_e) {
+    return false;
+  }
+}
+
+export function generateIdempotencyKey() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'idemp-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+}
+
+export async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
+  const hasAbort = typeof AbortController !== 'undefined';
+  const controller = hasAbort ? new AbortController() : null;
+  let timer = null;
+  const fetchOpts = controller ? Object.assign({}, options, { signal: controller.signal }) : options;
+  const fetchPromise = fetch(url, fetchOpts);
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      if (controller) controller.abort();
+      reject(new Error('TIMEOUT'));
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([fetchPromise, timeoutPromise]);
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
 }

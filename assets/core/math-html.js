@@ -137,16 +137,17 @@ function expandEscapedShortcodes(escaped) {
 }
 
 function normalizeBareMathShortcodes(raw) {
-  let s = String(raw ?? '');
+  let s = String(raw != null ? raw : '');
   if (!s) return '';
+  s = s.replace(/<=/g, '≤').replace(/>=/g, '≥');
   // Convert bare √(expr) and √14 / √٢٣٨ into [sqrt(...)] when not already inside [sqrt(...)]
   s = s.replace(/√\(([^()]+)\)/g, '[sqrt($1)]');
   s = s.replace(/√([٠-٩0-9]+(?:[.,٫][٠-٩0-9]+)?|[أ-يa-zA-Z])/g, '[sqrt($1)]');
   // Convert balanced parenthesized fractions like (x^2 - 1) / (x^2 - 3x + 2) into [frac(...; ...)]
   s = convertParenFractions(s);
-  // Convert superscripts ^{...} and ^2 / ^-1 / ^٢ into [sup(...)]
+  // Convert superscripts ^{...} and ^2 / ^-1 / ^٢ / ^ن / ^n into [sup(...)]
   s = s.replace(/\^\{([^}]+)\}/g, '[sup($1)]');
-  s = s.replace(/\^([+\-−]?[0-9٠-٩]+)/g, '[sup($1)]');
+  s = s.replace(/\^([+\-−]?[0-9٠-٩]+|[a-zA-Zن])/g, '[sup($1)]');
   // Convert pure math inline fractions like −٧/√٢٣٨ or ٣√١٤/٢ or ١/٩ or ⁦sin θ = 3/5⁩ (skip URLs & dates)
   s = s.replace(
     /(^|[\s(=+\-−×÷،:\u2066])([−\-]?(?:[٠-٩0-9]+(?:[.,٫][٠-٩0-9]+)?|π|\[sqrt\([^\]]+\)\])+)\s*\/\s*([−\-]?(?:[٠-٩0-9]+(?:[.,٫][٠-٩0-9]+)?|π|\[sqrt\([^\]]+\)\])+)(?=$|[\s).,،:;+\-−×÷\]\u2069])/g,
@@ -179,7 +180,7 @@ function parseStepHeading(line) {
 
 export function renderModelAnswerBlocksHtml(correctAnswer, referenceSteps) {
   const caStr = formatCorrectAnswerValue(correctAnswer).trim();
-  const stepsStr = String(referenceSteps ?? '').trim();
+  const stepsStr = String(referenceSteps != null ? referenceSteps : '').trim();
   const sections = [];
 
   if (caStr) {

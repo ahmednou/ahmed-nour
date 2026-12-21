@@ -3,7 +3,11 @@ import {
   detectLoginIdentifierKind,
   normalizeEgyptPhone,
   validateFullNameAr,
-  validateStudentPin
+  validateStudentPin,
+  fetchWithTimeout,
+  safeStorageGet,
+  safeStorageSet,
+  safeStorageRemove
 } from './exam-core.js';
 import { EGYPT_GRADES } from './grades.js';
 
@@ -33,20 +37,16 @@ async function callStudentDashboard(payload, { retries = 1, timeoutMs = 15000 } 
   const body = JSON.stringify(payload);
 
   for (let attempt = 0; attempt <= retries; attempt++) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
     let res;
     try {
-      res = await fetch(url, { method: 'POST', headers, body, signal: controller.signal });
-    } catch {
-      clearTimeout(timer);
+      res = await fetchWithTimeout(url, { method: 'POST', headers, body }, timeoutMs);
+    } catch (_e) {
       if (attempt < retries) {
         await new Promise((r) => setTimeout(r, 600));
         continue;
       }
       throw new Error(NETWORK_ERR_AR);
     }
-    clearTimeout(timer);
 
     if (res.status >= 500 && attempt < retries) {
       await new Promise((r) => setTimeout(r, 600));
@@ -56,7 +56,7 @@ async function callStudentDashboard(payload, { retries = 1, timeoutMs = 15000 } 
     let data = {};
     try {
       data = await res.json();
-    } catch {
+    } catch (_e) {
       if (res.status >= 500) throw new Error(NETWORK_ERR_AR);
     }
     if (!res.ok) throw new Error(data.error || 'تعذر تسجيل الدخول.');
@@ -66,8 +66,8 @@ async function callStudentDashboard(payload, { retries = 1, timeoutMs = 15000 } 
 }
 
 function saveStudentSession(phone, pin) {
-  sessionStorage.setItem(STUDENT_SESSION_KEY, JSON.stringify({ phone, pin }));
-  localStorage.setItem('exam_student_phone', phone);
+  safeStorageSet(sessionStorage, STUDENT_SESSION_KEY, JSON.stringify({ phone, pin }));
+  safeStorageSet(localStorage, 'exam_student_phone', phone);
 }
 
 function populateGradeSelect() {
@@ -85,27 +85,31 @@ function populateGradeSelect() {
 async function checkExistingSession() {
   const params = new URLSearchParams(window.location.search);
   if (params.get('logout') === '1') {
-    sessionStorage.removeItem(STUDENT_SESSION_KEY);
+    safeStorageRemove(sessionStorage, STUDENT_SESSION_KEY);
     return;
   }
 
-  const rawStu = sessionStorage.getItem(STUDENT_SESSION_KEY);
+  const rawStu = safeStorageGet(sessionStorage, STUDENT_SESSION_KEY);
   if (rawStu) {
     try {
       const parsed = JSON.parse(rawStu);
-      if (parsed?.phone && parsed?.pin) {
+      if (parsed && parsed.phone && parsed.pin) {
         window.location.replace('student.html');
         return;
       }
-    } catch {
-      sessionStorage.removeItem(STUDENT_SESSION_KEY);
+    } catch (_e) {
+      safeStorageRemove(sessionStorage, STUDENT_SESSION_KEY);
     }
   }
+
+  // Only load @supabase/supabase-js from esm.sh if a teacher auth token exists locally
+  const hasTeacherToken = Boolean(safeStorageGet(localStorage, 'sb-vwllrylmwvazedvyakfz-auth-token'));
+  if (!hasTeacherToken) return;
 
   try {
     const supabase = await getSupabase();
     const { data: { session } } = await supabase.auth.getSession();
-    if (session?.user?.email) {
+    if (session && session.user && session.user.email) {
       const { data: allowed } = await supabase
         .from('teacher_allowlist')
         .select('email')
@@ -115,7 +119,7 @@ async function checkExistingSession() {
         window.location.replace('teacher.html');
       }
     }
-  } catch {
+  } catch (_e) {
     // Stay on login page if auth check fails offline
   }
 }
@@ -145,7 +149,7 @@ function syncSecretPrompt() {
 function init() {
   populateGradeSelect();
 
-  const savedPhone = localStorage.getItem('exam_student_phone');
+  const savedPhone = safeStorageGet(localStorage, 'exam_student_phone');
   if (savedPhone) {
     el('portal-identifier').value = savedPhone;
     syncSecretPrompt();

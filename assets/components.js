@@ -579,7 +579,7 @@
               }
             } else if (activeSlider && activeSlider.thumb) {
               activeSlider.thumb.classList.add('pulse-target');
-              setTimeout(() => activeSlider.thumb?.classList.remove('pulse-target'), 2500);
+              if (activeSlider.thumb) activeSlider.thumb.classList.remove('pulse-target');
             }
           },
           destroy: () => {

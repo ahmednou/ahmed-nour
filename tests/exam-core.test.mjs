@@ -54,7 +54,11 @@ import {
   parseCanvasLineSegments,
   hasCanvasRichMath,
   findFirstUngradedIndex,
-  formatAttemptEventAr
+  formatAttemptEventAr,
+  safeStorageGet,
+  safeStorageSet,
+  safeStorageRemove,
+  generateIdempotencyKey
 } from '../assets/core/exam-core.js';
 import {
   renderMathInlineHtml,
@@ -717,4 +721,69 @@ test('formatAttemptEventAr translates known events to clear Arabic and keeps unk
   assert.match(formatAttemptEventAr('camera_fallback_open'), /الكاميرا/);
   assert.equal(formatAttemptEventAr('custom_event'), 'custom_event');
   assert.equal(formatAttemptEventAr(''), '-');
+});
+
+test('safeStorage helpers handle normal and throwing storage safely', () => {
+  const map = new Map();
+  const okStore = {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => map.set(k, v),
+    removeItem: (k) => map.delete(k)
+  };
+  assert.equal(safeStorageGet(okStore, 'missing', 'fb'), 'fb');
+  assert.equal(safeStorageSet(okStore, 'k', 'v'), true);
+  assert.equal(safeStorageGet(okStore, 'k'), 'v');
+  assert.equal(safeStorageRemove(okStore, 'k'), true);
+  assert.equal(safeStorageGet(okStore, 'k', null), null);
+
+  const badStore = {
+    getItem: () => { throw new Error('SecurityError'); },
+    setItem: () => { throw new Error('QuotaExceededError'); },
+    removeItem: () => { throw new Error('SecurityError'); }
+  };
+  assert.equal(safeStorageGet(badStore, 'k', 'fallback'), 'fallback');
+  assert.equal(safeStorageSet(badStore, 'k', 'v'), false);
+  assert.equal(safeStorageRemove(badStore, 'k'), false);
+  assert.equal(safeStorageGet(null, 'k', 'none'), 'none');
+});
+
+test('generateIdempotencyKey returns unique non-empty strings', () => {
+  const k1 = generateIdempotencyKey();
+  const k2 = generateIdempotencyKey();
+  assert.equal(typeof k1, 'string');
+  assert.ok(k1.length >= 10);
+  assert.notEqual(k1, k2);
+});
+
+test('renderMathInlineHtml converts <=, >=, and symbolic superscripts ^ن / ^n', () => {
+  const html = renderMathInlineHtml('س <= 5 و ص >= 2 و س^ن + x^n');
+  assert.ok(html.includes('≤'));
+  assert.ok(html.includes('≥'));
+  assert.ok(!html.includes('&lt;='));
+  assert.ok(!html.includes('&gt;='));
+  assert.ok(html.includes('س<sup>ن</sup>'));
+  assert.ok(html.includes('x<sup>n</sup>'));
+});
+
+test('parseVectorRuns and splitInlineFractions work without matchAll', () => {
+  const vRuns = parseVectorRuns('أوجد [v:أ ب] + [v:ب جـ]');
+  assert.deepEqual(
+    vRuns,
+    [
+      { type: 'text', val: 'أوجد ' },
+      { type: 'vec', val: 'أ ب' },
+      { type: 'text', val: ' + ' },
+      { type: 'vec', val: 'ب جـ' }
+    ]
+  );
+  const fParts = splitInlineFractions('القيمة ٣/٥ أو 2/7');
+  assert.deepEqual(
+    fParts,
+    [
+      { type: 'text', val: 'القيمة ' },
+      { type: 'frac', num: '٣', den: '٥' },
+      { type: 'text', val: ' أو ' },
+      { type: 'frac', num: '2', den: '7' }
+    ]
+  );
 });

@@ -12,5 +12,5 @@ export const EGYPT_GRADES = [
 
 export function getGradeLabel(idOrLabel) {
   const found = EGYPT_GRADES.find((g) => g.id === idOrLabel || g.label === idOrLabel || g.short === idOrLabel);
-  return found ? found.label : String(idOrLabel ?? '');
+  return found ? found.label : String(idOrLabel != null ? idOrLabel : '');
 }

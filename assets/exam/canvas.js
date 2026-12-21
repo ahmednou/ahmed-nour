@@ -21,7 +21,7 @@ const SQRT_PAD_R = 4;
 const diagramCache = new Map();
 
 function loadCachedDiagram(url) {
-  const key = String(url ?? '').trim();
+  const key = String(url != null ? url : '').trim();
   if (!key) return Promise.resolve(null);
   if (diagramCache.has(key)) return diagramCache.get(key);
   const p = new Promise((resolve) => {
@@ -42,7 +42,7 @@ export function prefetchExamDiagrams(urls) {
   if (!Array.isArray(urls)) return;
   const seen = new Set();
   for (const raw of urls) {
-    const url = String(raw ?? '').trim();
+    const url = String(raw != null ? raw : '').trim();
     if (!url || seen.has(url)) continue;
     seen.add(url);
     loadCachedDiagram(url);
@@ -113,7 +113,7 @@ function measureToken(ctx, tok) {
 }
 
 function measureLine(ctx, line) {
-  const s = String(line ?? '');
+  const s = String(line != null ? line : '');
   if (!hasCanvasRichMath(s)) {
     ctx.save();
     ctx.font = MAIN_FONT;
@@ -286,7 +286,8 @@ function drawRichRtlLine(ctx, line, startRightX, baselineY, maxWidth) {
     ctx.font = MAIN_FONT;
     ctx.direction = 'rtl';
     ctx.textAlign = 'right';
-    ctx.fillText(isolateCanvasMathText(line), startRightX, baselineY);
+    const safeText = '\u202B' + isolateCanvasMathText(line) + '\u202C';
+    ctx.fillText(safeText, startRightX, baselineY, maxWidth > 0 ? maxWidth : undefined);
     ctx.restore();
     return;
   }
@@ -357,7 +358,7 @@ function drawRichRtlLine(ctx, line, startRightX, baselineY, maxWidth) {
 
 export async function renderQuestionCanvas(
   canvasEl,
-  { promptText, diagramUrl, watermarkText, examNotice }
+  { promptText, diagramUrl, watermarkText, examNotice, isStale }
 ) {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const parent = canvasEl.parentElement;
@@ -381,6 +382,7 @@ export async function renderQuestionCanvas(
   let imgHeight = 0;
   if (diagramUrl) {
     img = await loadCachedDiagram(diagramUrl);
+    if (isStale && isStale()) return;
     if (img && img.width > 0) {
       const scale = Math.min(1.35, (cssWidth - 24) / img.width);
       drawW = Math.round(img.width * scale);
@@ -388,6 +390,7 @@ export async function renderQuestionCanvas(
       imgHeight = drawH + 16;
     }
   }
+  if (isStale && isStale()) return;
 
   const totalHeight = textHeight + imgHeight + 44;
   canvasEl.width = cssWidth * dpr;

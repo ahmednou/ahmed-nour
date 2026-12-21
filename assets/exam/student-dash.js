@@ -4,7 +4,11 @@ import {
   normalizeEgyptPhone,
   validateStudentPin,
   filterQuestionsUnified,
-  classifyAttemptLifecycle
+  classifyAttemptLifecycle,
+  fetchWithTimeout,
+  safeStorageGet,
+  safeStorageSet,
+  safeStorageRemove
 } from '../core/exam-core.js';
 import { renderMathInlineHtml, renderModelAnswerBlocksHtml } from '../core/math-html.js';
 import { EGYPT_GRADES, getGradeLabel } from '../core/grades.js';
@@ -35,20 +39,16 @@ async function callDashboard(payload, { retries = 1, timeoutMs = 15000 } = {}) {
   const body = JSON.stringify(payload);
 
   for (let attempt = 0; attempt <= retries; attempt++) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
     let res;
     try {
-      res = await fetch(url, { method: 'POST', headers, body, signal: controller.signal });
-    } catch {
-      clearTimeout(timer);
+      res = await fetchWithTimeout(url, { method: 'POST', headers, body }, timeoutMs);
+    } catch (_e) {
       if (attempt < retries) {
         await new Promise((r) => setTimeout(r, 600));
         continue;
       }
       throw new Error(NETWORK_ERR_AR);
     }
-    clearTimeout(timer);
 
     if (res.status >= 500 && attempt < retries) {
       await new Promise((r) => setTimeout(r, 600));
@@ -58,7 +58,7 @@ async function callDashboard(payload, { retries = 1, timeoutMs = 15000 } = {}) {
     let data = {};
     try {
       data = await res.json();
-    } catch {
+    } catch (_e) {
       if (res.status >= 500) throw new Error(NETWORK_ERR_AR);
     }
     if (!res.ok) throw new Error(data.error || 'تعذر تحميل بيانات الطالب.');
@@ -71,7 +71,7 @@ function formatArDate(iso) {
   if (!iso) return '';
   try {
     return new Date(iso).toLocaleString('ar-EG');
-  } catch {
+  } catch (_e) {
     return String(iso);
   }
 }
@@ -97,7 +97,7 @@ function formatAnswerText(item) {
 
 function formatModelAnswerHtml(item) {
   let html = renderModelAnswerBlocksHtml(item.correct_answer, item.reference_steps);
-  if (String(item.ai_feedback_ar ?? '').trim()) {
+  if (String(item.ai_feedback_ar != null ? item.ai_feedback_ar : '').trim()) {
     html += `<div class="whisper-box" style="margin-top:8px;"><strong>ملاحظة التصحيح:</strong> ${renderMathInlineHtml(item.ai_feedback_ar)}</div>`;
   }
   return html;
@@ -119,9 +119,9 @@ function openPhotoLightbox(url) {
 
 function renderProfileHeader() {
   const { student, attempts, available_exams } = state.data;
-  const confirmedAttempts = (attempts ?? []).filter((a) => a.status === 'confirmed');
+  const confirmedAttempts = (attempts != null ? attempts : []).filter((a) => a.status === 'confirmed');
   const confirmedCount = confirmedAttempts.length;
-  const availableCount = (available_exams ?? []).length;
+  const availableCount = (available_exams != null ? available_exams : []).length;
   const avgPct = confirmedAttempts.length
     ? Math.round(
         confirmedAttempts.reduce((sum, a) => {
@@ -195,7 +195,7 @@ function buildExamHref(examId, shortCode) {
 
 function renderRetakeGrants() {
   const wrap = el('dash-retakes-wrap');
-  const grants = state.data?.retake_grants ?? [];
+  const grants = state.data && state.data.retake_grants != null ? state.data.retake_grants : [];
   wrap.innerHTML = '';
   for (const g of grants) {
     const card = document.createElement('div');
@@ -218,7 +218,7 @@ function renderRetakeGrants() {
 function renderAvailableExams() {
   const wrap = el('dash-available-wrap');
   if (!wrap) return;
-  const available = state.data?.available_exams ?? [];
+  const available = state.data && state.data.available_exams != null ? state.data.available_exams : [];
 
   const card = document.createElement('div');
   card.className = 'exam-card';
@@ -261,8 +261,8 @@ function renderAvailableExams() {
 
 function renderExamsList() {
   const listEl = el('dash-exams-list');
-  const attempts = state.data?.attempts ?? [];
-  const serverNowMs = state.data?.server_now ? Date.parse(state.data.server_now) : Date.now();
+  const attempts = state.data && state.data.attempts != null ? state.data.attempts : [];
+  const serverNowMs = state.data && state.data.server_now ? Date.parse(state.data.server_now) : Date.now();
   listEl.innerHTML = '';
 
   if (attempts.length === 0) {
@@ -293,9 +293,9 @@ function renderExamsList() {
 
     row.innerHTML = `
       <div>
-        <div style="font-weight:900;font-size:1rem;">${escapeHtml(a.exam?.title || 'امتحان')}</div>
+        <div style="font-weight:900;font-size:1rem;">${escapeHtml((a.exam && a.exam.title) || 'امتحان')}</div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
-          ${a.exam?.grade_level ? `<span class="badge">${escapeHtml(getGradeLabel(a.exam.grade_level))}</span>` : ''}
+          ${a.exam && a.exam.grade_level ? `<span class="badge">${escapeHtml(getGradeLabel(a.exam.grade_level))}</span>` : ''}
           ${statusBadge}
           ${unlockBadge}
         </div>
@@ -304,10 +304,10 @@ function renderExamsList() {
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
         ${
           isConfirmed
-            ? `<div class="math-ltr" style="font-size:1.2rem;font-weight:900;color:var(--primary);">${escapeHtml(a.total_score ?? 0)} / ${escapeHtml(a.max_total_score)}</div>
+            ? `<div class="math-ltr" style="font-size:1.2rem;font-weight:900;color:var(--primary);">${escapeHtml(a.total_score != null ? a.total_score : 0)} / ${escapeHtml(a.max_total_score)}</div>
                <button type="button" class="btn-secondary view-detail-btn" style="padding:8px 14px;">التفاصيل ←</button>`
             : isLive
-              ? `<a href="${escapeHtml(buildExamHref(a.exam?.id || '', a.exam?.short_code))}" class="btn-primary" style="text-decoration:none;padding:8px 14px;">متابعة الامتحان ←</a>`
+              ? `<a href="${escapeHtml(buildExamHref((a.exam && a.exam.id) || '', a.exam ? a.exam.short_code : ''))}" class="btn-primary" style="text-decoration:none;padding:8px 14px;">متابعة الامتحان ←</a>`
               : isExpired
                 ? '<span style="font-size:0.86rem;font-weight:800;color:var(--rose-dark);">لم يتم التسليم في الوقت المحدد</span>'
                 : '<span style="font-size:0.86rem;font-weight:800;color:var(--slate-500);">الدرجة قيد المراجعة</span>'
@@ -328,7 +328,7 @@ function renderExamsList() {
 
 function renderAttemptDetail(attempt) {
   const detailEl = el('dash-detail');
-  const items = attempt.items ?? [];
+  const items = attempt.items != null ? attempt.items : [];
   const rightCount = items.filter((i) => i.outcome === 'correct').length;
   const partialCount = items.filter((i) => i.outcome === 'partial').length;
   const wrongCount = items.filter((i) => i.outcome === 'wrong').length;
@@ -342,9 +342,9 @@ function renderAttemptDetail(attempt) {
     <div class="exam-card">
       <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
         <button id="btn-back-dash" type="button" class="btn-secondary" style="padding:8px 14px;">→ رجوع لامتحاناتي</button>
-        <div class="math-ltr" style="font-size:1.4rem;font-weight:900;color:var(--primary);">${escapeHtml(attempt.total_score ?? 0)} / ${escapeHtml(attempt.max_total_score)}</div>
+        <div class="math-ltr" style="font-size:1.4rem;font-weight:900;color:var(--primary);">${escapeHtml(attempt.total_score != null ? attempt.total_score : 0)} / ${escapeHtml(attempt.max_total_score)}</div>
       </div>
-      <h2 style="font-size:1.1rem;font-weight:900;margin-top:10px;">${escapeHtml(attempt.exam?.title || '')}</h2>
+      <h2 style="font-size:1.1rem;font-weight:900;margin-top:10px;">${escapeHtml((attempt.exam && attempt.exam.title) || '')}</h2>
       <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">
         <span class="badge badge-ok">صحيح: ${rightCount}</span>
         ${partialCount > 0 ? `<span class="badge badge-warn">درجة جزئية: ${partialCount}</span>` : ''}
@@ -357,7 +357,7 @@ function renderAttemptDetail(attempt) {
         !attempt.model_answers_unlocked
           ? `<div style="margin-top:12px;background:#fffbeb;border:1.5px solid #fcd34d;color:#92400e;border-radius:10px;padding:10px 12px;font-size:0.88rem;font-weight:800;">
                🔒 الامتحان ما زال مفتوحاً لباقي الطلاب — سيظهر نموذج الإجابة والخطوات الصحيحة تلقائياً بعد انتهاء الموعد في
-               <span class="math-ltr">${escapeHtml(formatArDate(attempt.exam?.close_at))}</span>.
+               <span class="math-ltr">${escapeHtml(formatArDate(attempt.exam ? attempt.exam.close_at : ''))}</span>.
              </div>`
           : ''
       }
@@ -487,7 +487,7 @@ function renderDashboard() {
   el('btn-dash-logout').classList.remove('hidden');
 
   const selected = state.selectedAttemptId
-    ? (state.data?.attempts ?? []).find((a) => a.attempt_id === state.selectedAttemptId)
+    ? ((state.data && state.data.attempts != null ? state.data.attempts : [])).find((a) => a.attempt_id === state.selectedAttemptId)
     : null;
 
   if (selected && selected.status === 'confirmed') {
@@ -512,7 +512,7 @@ async function refreshDashboard() {
   renderDashboard();
 }
 
-const savedPhone = localStorage.getItem('exam_student_phone');
+const savedPhone = safeStorageGet(localStorage, 'exam_student_phone');
 if (savedPhone) el('dash-phone').value = savedPhone;
 
 el('dash-login-form').onsubmit = async (e) => {
@@ -532,8 +532,8 @@ el('dash-login-form').onsubmit = async (e) => {
     state.phone = phone;
     state.pin = pinCheck.pin;
     state.data = await callDashboard({ student_phone: phone, pin_code: pinCheck.pin });
-    localStorage.setItem('exam_student_phone', phone);
-    sessionStorage.setItem(STUDENT_SESSION_KEY, JSON.stringify({ phone, pin: pinCheck.pin }));
+    safeStorageSet(localStorage, 'exam_student_phone', phone);
+    safeStorageSet(sessionStorage, STUDENT_SESSION_KEY, JSON.stringify({ phone, pin: pinCheck.pin }));
     renderDashboard();
   } catch (err) {
     el('dash-login-error').textContent = err.message;
@@ -543,32 +543,60 @@ el('dash-login-form').onsubmit = async (e) => {
   }
 };
 
-el('btn-dash-refresh').onclick = () => refreshDashboard().catch((err) => alert(err.message));
+el('btn-dash-refresh').onclick = async () => {
+  const btn = el('btn-dash-refresh');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  const origText = btn.textContent;
+  btn.textContent = '⏳ جاري التحديث...';
+  try {
+    await refreshDashboard();
+  } catch (err) {
+    const listEl = el('dash-exams-list');
+    if (listEl) {
+      let errBanner = el('dash-refresh-err');
+      if (!errBanner) {
+        errBanner = document.createElement('p');
+        errBanner.id = 'dash-refresh-err';
+        errBanner.style.cssText = 'color:var(--rose);font-size:0.84rem;font-weight:800;margin-bottom:8px;';
+        listEl.prepend(errBanner);
+      }
+      errBanner.textContent = err.message || NETWORK_ERR_AR;
+    }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = origText;
+  }
+};
 el('btn-dash-logout').onclick = () => {
   state.phone = '';
   state.pin = '';
   state.data = null;
   state.selectedAttemptId = null;
-  sessionStorage.removeItem(STUDENT_SESSION_KEY);
+  safeStorageRemove(sessionStorage, STUDENT_SESSION_KEY);
   window.location.href = 'index.html?logout=1';
 };
 
 (async function autoLoginFromPortal() {
-  const raw = sessionStorage.getItem(STUDENT_SESSION_KEY);
+  const raw = safeStorageGet(sessionStorage, STUDENT_SESSION_KEY);
   if (!raw) return;
   try {
     const parsed = JSON.parse(raw);
-    if (!parsed?.phone || !parsed?.pin) {
-      sessionStorage.removeItem(STUDENT_SESSION_KEY);
+    if (!parsed || !parsed.phone || !parsed.pin) {
+      safeStorageRemove(sessionStorage, STUDENT_SESSION_KEY);
       return;
     }
     state.phone = parsed.phone;
     state.pin = parsed.pin;
     state.data = await callDashboard({ student_phone: parsed.phone, pin_code: parsed.pin });
     renderDashboard();
-  } catch {
+  } catch (err) {
+    if (err && err.message === NETWORK_ERR_AR) {
+      el('dash-login-error').textContent = err.message;
+      return;
+    }
     state.phone = '';
     state.pin = '';
-    sessionStorage.removeItem(STUDENT_SESSION_KEY);
+    safeStorageRemove(sessionStorage, STUDENT_SESSION_KEY);
   }
 })();

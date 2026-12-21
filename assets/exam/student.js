@@ -11,11 +11,15 @@ import {
   sanitizeMathInput,
   parseFractionChoice,
   isArabicMathChoice,
-  splitInlineFractions,
   isInAppBrowser,
   buildChromeIntentUrl,
   filterQuestionsUnified,
-  parseExamLinkParams
+  parseExamLinkParams,
+  generateIdempotencyKey,
+  fetchWithTimeout,
+  safeStorageGet,
+  safeStorageSet,
+  safeStorageRemove
 } from '../core/exam-core.js';
 import { renderQuestionCanvas, prefetchExamDiagrams } from './canvas.js';
 import { openCameraCropModal } from './camera.js';
@@ -64,58 +68,62 @@ const state = {
 const el = (id) => document.getElementById(id);
 
 function saveLocalDraft() {
-  if (!state.attempt?.id || state.previewMode) return;
+  if (!state.attempt || !state.attempt.id || state.previewMode) return;
   try {
     const draft = {};
     for (const [qid, a] of Object.entries(state.answers)) {
       if (a.selected_choice || Object.keys(a.template_values || {}).length > 0 || a.dirty) {
         draft[qid] = {
-          selected_choice: a.selected_choice ?? null,
-          template_values: a.template_values ?? {},
+          selected_choice: a.selected_choice != null ? a.selected_choice : null,
+          template_values: a.template_values != null ? a.template_values : {},
           dirty: Boolean(a.dirty)
         };
       }
     }
-    localStorage.setItem(`exam_draft_${state.attempt.id}`, JSON.stringify(draft));
-  } catch {
+    safeStorageSet(localStorage, `exam_draft_${state.attempt.id}`, JSON.stringify(draft));
+  } catch (_e) {
     // ignore storage quota errors
   }
 }
 
 function loadLocalDraft(attemptId) {
   try {
-    const raw = localStorage.getItem(`exam_draft_${attemptId}`);
+    const raw = safeStorageGet(localStorage, `exam_draft_${attemptId}`);
     return raw ? JSON.parse(raw) : {};
-  } catch {
+  } catch (_e) {
     return {};
   }
 }
 
 function clearLocalDraft(attemptId) {
   if (!attemptId) return;
-  localStorage.removeItem(`exam_draft_${attemptId}`);
-  localStorage.removeItem(`exam_peeks_${attemptId}`);
+  safeStorageRemove(localStorage, `exam_draft_${attemptId}`);
+  safeStorageRemove(localStorage, `exam_peeks_${attemptId}`);
 }
 
 let wakeLockSentinel = null;
 
 async function acquireWakeLock() {
-  if (!('wakeLock' in navigator) || !navigator.wakeLock?.request) return;
+  if (!('wakeLock' in navigator) || !navigator.wakeLock || !navigator.wakeLock.request) return;
   try {
     if (wakeLockSentinel && !wakeLockSentinel.released) return;
     wakeLockSentinel = await navigator.wakeLock.request('screen');
-    wakeLockSentinel.addEventListener?.('release', () => {
-      wakeLockSentinel = null;
-    });
-  } catch {
+    if (wakeLockSentinel && typeof wakeLockSentinel.addEventListener === 'function') {
+      wakeLockSentinel.addEventListener('release', () => {
+        wakeLockSentinel = null;
+      });
+    }
+  } catch (_e) {
     // ignore unsupported/battery-saver wake lock errors
   }
 }
 
 function releaseWakeLock() {
   try {
-    wakeLockSentinel?.release?.();
-  } catch {
+    if (wakeLockSentinel && typeof wakeLockSentinel.release === 'function') {
+      wakeLockSentinel.release();
+    }
+  } catch (_e) {
     // ignore release errors
   }
   wakeLockSentinel = null;
@@ -128,7 +136,7 @@ function lockOutReplacedSession(message) {
   clearInterval(state.timerHandle);
   clearInterval(state.syncHandle);
   clearTimeout(state.syncDebounceHandle);
-  clearLocalDraft(state.attempt?.id);
+  clearLocalDraft(state.attempt ? state.attempt.id : null);
   el('screen-exam').classList.add('hidden');
   el('timer-pill').classList.add('hidden');
   el('cheat-banner').classList.add('hidden');
@@ -142,29 +150,27 @@ const NETWORK_ERR_AR =
 
 async function callEdge(fnName, payload, { retries = 2, timeoutMs = 15000 } = {}) {
   const url = `${EXAM_CONFIG.SUPABASE_URL}/functions/v1/${fnName}`;
-  const headers = {
-    'Content-Type': 'application/json',
-    apikey: EXAM_CONFIG.SUPABASE_ANON_KEY,
-    Authorization: `Bearer ${EXAM_CONFIG.SUPABASE_ANON_KEY}`,
-    ...(state.attempt?.session_token ? { 'x-session-token': state.attempt.session_token } : {})
-  };
+  const headers = Object.assign(
+    {
+      'Content-Type': 'application/json',
+      apikey: EXAM_CONFIG.SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${EXAM_CONFIG.SUPABASE_ANON_KEY}`
+    },
+    state.attempt && state.attempt.session_token ? { 'x-session-token': state.attempt.session_token } : {}
+  );
   const body = JSON.stringify(payload);
 
   for (let attempt = 0; attempt <= retries; attempt++) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
     let res;
     try {
-      res = await fetch(url, { method: 'POST', headers, body, signal: controller.signal });
-    } catch {
-      clearTimeout(timer);
+      res = await fetchWithTimeout(url, { method: 'POST', headers, body }, timeoutMs);
+    } catch (_e) {
       if (attempt < retries) {
         await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
         continue;
       }
       throw new Error(NETWORK_ERR_AR);
     }
-    clearTimeout(timer);
 
     if (res.status >= 500 && attempt < retries) {
       await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
@@ -174,11 +180,11 @@ async function callEdge(fnName, payload, { retries = 2, timeoutMs = 15000 } = {}
     let data = {};
     try {
       data = await res.json();
-    } catch {
+    } catch (_e) {
       if (res.status >= 500) throw new Error(NETWORK_ERR_AR);
     }
     if (!res.ok) {
-      if (data?.code === 'SESSION_REPLACED') lockOutReplacedSession(data.error);
+      if (data && data.code === 'SESSION_REPLACED') lockOutReplacedSession(data.error);
       throw new Error(data.error || 'حدث خطأ في الاتصال بالخادم.');
     }
     return data;
@@ -207,8 +213,8 @@ function scheduleDebouncedSync() {
 
 function hasQuestionStarted(ans) {
   if (!ans) return false;
-  if (String(ans.selected_choice ?? '').trim()) return true;
-  if (Object.values(ans.template_values || {}).some((v) => String(v ?? '').trim() !== '')) return true;
+  if (String(ans.selected_choice != null ? ans.selected_choice : '').trim()) return true;
+  if (Object.values(ans.template_values || {}).some((v) => String(v != null ? v : '').trim() !== '')) return true;
   return Boolean(ans.photo_path || ans.has_local_photo);
 }
 
@@ -269,21 +275,8 @@ document.querySelectorAll('[data-sfilter]').forEach((btn) => {
   };
 });
 
-function createMathFracEl(numText, denText) {
-  const wrap = document.createElement('span');
-  wrap.className = 'math-frac';
-  const num = document.createElement('span');
-  num.className = 'math-frac-num';
-  num.textContent = numText;
-  const den = document.createElement('span');
-  den.className = 'math-frac-den';
-  den.textContent = denText;
-  wrap.append(num, den);
-  return wrap;
-}
-
 function buildChoiceContent(btn, text) {
-  const raw = String(text ?? '');
+  const raw = String(text != null ? text : '');
   const isLtrInterval = /^[\[\]0-9٠-٩.,٫\s−\-+∞π°/]+$/.test(raw) && /[\[\]∞]/.test(raw);
   if (isLtrInterval) {
     const sp = document.createElement('span');
@@ -338,7 +331,7 @@ async function renderActiveQuestionCanvas() {
   const seq = ++state.renderSeq;
   const canvas = el('q-canvas');
   const ctx = canvas.getContext('2d');
-  ctx?.clearRect(0, 0, canvas.width, canvas.height);
+  if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
 
   const card = canvas.parentElement;
   if (card) state.lastCardWidth = card.clientWidth;
@@ -347,7 +340,8 @@ async function renderActiveQuestionCanvas() {
     promptText: q.prompt_text,
     diagramUrl: q.diagram_url,
     watermarkText: `${state.student.full_name} • ${state.student.student_phone}`,
-    examNotice: 'اختبار رسمي — يُمنع الحل الخارجي'
+    examNotice: 'اختبار رسمي — يُمنع الحل الخارجي',
+    isStale: () => seq !== state.renderSeq
   });
   if (seq !== state.renderSeq) return;
 }
@@ -416,7 +410,7 @@ async function renderCurrentQuestion() {
         boxIdx += 1;
         inp.className = 'template-box';
         inp.placeholder = part.placeholder || '';
-        inp.value = ans.template_values?.[part.id] ?? '';
+        inp.value = ans.template_values && ans.template_values[part.id] != null ? ans.template_values[part.id] : '';
         if (!state.activeTemplateInput) state.activeTemplateInput = inp;
         inp.onfocus = () => {
           state.activeTemplateInput = inp;
@@ -453,11 +447,13 @@ async function renderCurrentQuestion() {
       kBtn.onclick = () => {
         const target = state.activeTemplateInput;
         if (!target) return;
-        const start = target.selectionStart ?? target.value.length;
-        const end = target.selectionEnd ?? target.value.length;
+        const start = target.selectionStart != null ? target.selectionStart : target.value.length;
+        const end = target.selectionEnd != null ? target.selectionEnd : target.value.length;
         target.value = target.value.slice(0, start) + sym + target.value.slice(end);
         target.focus();
-        target.setSelectionRange?.(start + sym.length, start + sym.length);
+        if (typeof target.setSelectionRange === 'function') {
+          target.setSelectionRange(start + sym.length, start + sym.length);
+        }
         target.dispatchEvent(new Event('input', { bubbles: true }));
       };
       keypadEl.appendChild(kBtn);
@@ -510,7 +506,7 @@ async function syncProgress({ force = false, all = false } = {}) {
     }
     try {
       await state.syncPromise;
-    } catch {
+    } catch (_e) {
       // continue with forced final sync
     }
   }
@@ -556,12 +552,12 @@ async function syncProgress({ force = false, all = false } = {}) {
         }
       }
       if (clearedAny) saveLocalDraft();
-      if (typeof res?.cheat_exit_count === 'number') {
+      if (res && typeof res.cheat_exit_count === 'number') {
         state.cheatExitCount = res.cheat_exit_count;
         state.warningShown = state.cheatExitCount > 0;
         showViolationBanner();
       }
-    } catch {
+    } catch (_e) {
       if (events.length && !state.sessionReplaced) state.pendingEvents.unshift(...events);
     } finally {
       state.syncInFlight = false;
@@ -578,6 +574,7 @@ async function syncProgress({ force = false, all = false } = {}) {
 }
 
 function handleCameraCapture() {
+  if (state.cameraModalOpen) return;
   const q = state.questions[state.currentIndex];
   const ans = state.answers[q.id];
   const camBtn = el('btn-camera');
@@ -617,18 +614,22 @@ function handleCameraCapture() {
         let putRes = null;
         for (let attempt = 0; attempt <= 1; attempt++) {
           try {
-            putRes = await fetch(up.signedUrl, {
-              method: 'PUT',
-              headers: { 'Content-Type': 'image/jpeg' },
-              body: blob
-            });
+            putRes = await fetchWithTimeout(
+              up.signedUrl,
+              {
+                method: 'PUT',
+                headers: { 'Content-Type': 'image/jpeg' },
+                body: blob
+              },
+              25000
+            );
             if (putRes.ok || putRes.status < 500) break;
-          } catch {
+          } catch (_e) {
             if (attempt === 1) throw new Error('فشل رفع صورة الحل بسبب ضعف الاتصال — حاول مرة أخرى.');
           }
           if (attempt === 0) await new Promise((r) => setTimeout(r, 700));
         }
-        if (!putRes?.ok) throw new Error('فشل رفع صورة الحل، حاول مرة أخرى.');
+        if (!putRes || !putRes.ok) throw new Error('فشل رفع صورة الحل، حاول مرة أخرى.');
         ans.local_preview_url = dataUrl;
         ans.has_local_photo = true;
         ans.photo_size_kb = sizeKB;
@@ -659,8 +660,8 @@ function showViolationBanner() {
 function setupAntiCheatListeners() {
   if (state.previewMode) return;
   const persistPeeks = () => {
-    if (state.attempt?.id) {
-      localStorage.setItem(`exam_peeks_${state.attempt.id}`, String(state.rapidPeekCount));
+    if (state.attempt && state.attempt.id) {
+      safeStorageSet(localStorage, `exam_peeks_${state.attempt.id}`, String(state.rapidPeekCount));
     }
   };
 
@@ -668,7 +669,8 @@ function setupAntiCheatListeners() {
     if (!state.attempt || state.submitting || state.sessionReplaced) return;
     if (!state.hiddenAtMs) {
       state.hiddenAtMs = Date.now();
-      state.hiddenQuestionId = state.questions[state.currentIndex]?.id ?? null;
+      const curQ = state.questions[state.currentIndex];
+      state.hiddenQuestionId = curQ && curQ.id != null ? curQ.id : null;
       state.hiddenUsedPicker = state.cameraFallbackAtMs !== null;
     }
   };
@@ -789,7 +791,8 @@ async function submitExam(isCutoff = false) {
     el('screen-done').classList.remove('hidden');
     el('done-title').textContent = 'اكتملت معاينة المعلم';
     el('done-msg').textContent = 'تمت تجربة جميع الأسئلة بنجاح (وضع المعاينة لا يحفظ أي بيانات).';
-    el('btn-go-dashboard')?.classList.add('hidden');
+    const dashBtn = el('btn-go-dashboard');
+    if (dashBtn) dashBtn.classList.add('hidden');
     return;
   }
   el('submit-error').textContent = '';
@@ -804,12 +807,21 @@ async function submitExam(isCutoff = false) {
     state.submitting = false;
     el('btn-submit').disabled = false;
     el('btn-submit').textContent = 'تسليم الامتحان وإنهاء المحاولة ✓';
-    el('submit-error').textContent = err.message || 'حدث خطأ أثناء التسليم — حاول مرة أخرى.';
-    if (!isCutoff) startCountdownTimer();
+    if (isCutoff) {
+      el('submit-error').textContent = 'انتهى الوقت وانقطع الاتصال — سيتم التسليم تلقائياً فور عودة الإنترنت أو اضغط تسليم.';
+      const retryCutoff = () => {
+        window.removeEventListener('online', retryCutoff);
+        submitExam(true);
+      };
+      window.addEventListener('online', retryCutoff);
+    } else {
+      el('submit-error').textContent = err.message || 'حدث خطأ أثناء التسليم — حاول مرة أخرى.';
+      startCountdownTimer();
+    }
     return;
   }
 
-  clearLocalDraft(state.attempt?.id);
+  clearLocalDraft(state.attempt ? state.attempt.id : null);
   el('screen-exam').classList.add('hidden');
   el('timer-pill').classList.add('hidden');
   el('cheat-banner').classList.add('hidden');
@@ -844,7 +856,7 @@ if (gradeSelect) {
   }
 }
 
-const savedPhone = localStorage.getItem('exam_student_phone');
+const savedPhone = safeStorageGet(localStorage, 'exam_student_phone');
 if (savedPhone) {
   el('inp-login-phone').value = savedPhone;
   setAuthMode('login');
@@ -873,24 +885,26 @@ async function copyExamLink() {
   try {
     await navigator.clipboard.writeText(window.location.href);
     showInAppCopyFeedback('✓ تم نسخ الرابط — افتح متصفح Chrome والصقه هناك.');
-  } catch {
+  } catch (_e) {
     showInAppCopyFeedback('اضغط على قائمة ⋮ بالأعلى واختر (فتح في كروم / Open in Chrome).');
   }
 }
 
 state.inAppBrowser = isInAppBrowser(navigator.userAgent, document.referrer);
-if (state.inAppBrowser) {
-  el('inapp-banner')?.classList.remove('hidden');
+if (state.inAppBrowser && el('inapp-banner')) {
+  el('inapp-banner').classList.remove('hidden');
 }
-el('btn-open-chrome')?.addEventListener('click', openExamInChrome);
-el('btn-copy-link')?.addEventListener('click', copyExamLink);
-el('btn-confirm-open-chrome')?.addEventListener('click', openExamInChrome);
-el('btn-confirm-copy')?.addEventListener('click', copyExamLink);
-el('btn-continue-inapp')?.addEventListener('click', () => {
-  state.inAppAcknowledged = true;
-  el('inapp-confirm-box')?.classList.add('hidden');
-  startExamFlow();
-});
+if (el('btn-open-chrome')) el('btn-open-chrome').addEventListener('click', openExamInChrome);
+if (el('btn-copy-link')) el('btn-copy-link').addEventListener('click', copyExamLink);
+if (el('btn-confirm-open-chrome')) el('btn-confirm-open-chrome').addEventListener('click', openExamInChrome);
+if (el('btn-confirm-copy')) el('btn-confirm-copy').addEventListener('click', copyExamLink);
+if (el('btn-continue-inapp')) {
+  el('btn-continue-inapp').addEventListener('click', () => {
+    state.inAppAcknowledged = true;
+    if (el('inapp-confirm-box')) el('inapp-confirm-box').classList.add('hidden');
+    startExamFlow();
+  });
+}
 
 async function startExamFlow() {
   el('login-error').textContent = '';
@@ -899,7 +913,7 @@ async function startExamFlow() {
     return;
   }
   if (state.inAppBrowser && !state.inAppAcknowledged) {
-    el('inapp-confirm-box')?.classList.remove('hidden');
+    if (el('inapp-confirm-box')) el('inapp-confirm-box').classList.remove('hidden');
     return;
   }
 
@@ -931,7 +945,7 @@ async function startExamFlow() {
       exam_id: examId,
       exam_code: examCode,
       full_name: fullName,
-      grade_level: el('inp-grade')?.value || '',
+      grade_level: (el('inp-grade') && el('inp-grade').value) || '',
       student_phone: phone,
       guardian_phone: guardian,
       pin_code: pinCheck.pin,
@@ -959,19 +973,19 @@ async function startExamFlow() {
 
   try {
     const res = await callEdge('student-auth-start', payload);
-    localStorage.setItem('exam_student_phone', res.student.student_phone);
+    safeStorageSet(localStorage, 'exam_student_phone', res.student.student_phone);
 
     state.student = res.student;
     state.exam = res.exam;
     state.attempt = res.attempt;
-    state.submitIdempotencyKey = crypto.randomUUID();
+    state.submitIdempotencyKey = generateIdempotencyKey();
     state.questions = res.questions;
     state.serverOffsetMs = Date.parse(res.server_now) - Date.now();
     state.cheatExitCount = res.attempt.cheat_exit_count || 0;
     state.warningShown = state.cheatExitCount > 0;
     state.rapidPeekCount = Math.max(
       0,
-      Number(localStorage.getItem(`exam_peeks_${res.attempt.id}`) || 0) || 0
+      Number(safeStorageGet(localStorage, `exam_peeks_${res.attempt.id}`, '0') || 0) || 0
     );
 
     el('hdr-title').textContent = res.exam.title;
@@ -1001,16 +1015,16 @@ async function startExamFlow() {
       state.answers[q.id] = {
         selected_choice: merged.selected_choice,
         template_values: merged.template_values,
-        dirty: Boolean(draft?.dirty),
+        dirty: Boolean(draft && draft.dirty),
         timeDirty: false,
         editRev: 0,
-        photo_path: prev?.photo_path ?? null,
-        local_preview_url: prev?.photo_preview_url ?? null,
-        first_opened_at: prev?.first_opened_at ?? null,
-        last_closed_at: prev?.last_closed_at ?? null,
-        total_seconds: prev?.total_seconds ?? 0,
-        reopen_count: prev?.reopen_count ?? 0,
-        has_local_photo: Boolean(prev?.photo_path)
+        photo_path: prev && prev.photo_path != null ? prev.photo_path : null,
+        local_preview_url: prev && prev.photo_preview_url != null ? prev.photo_preview_url : null,
+        first_opened_at: prev && prev.first_opened_at != null ? prev.first_opened_at : null,
+        last_closed_at: prev && prev.last_closed_at != null ? prev.last_closed_at : null,
+        total_seconds: prev && prev.total_seconds != null ? prev.total_seconds : 0,
+        reopen_count: prev && prev.reopen_count != null ? prev.reopen_count : 0,
+        has_local_photo: Boolean(prev && prev.photo_path)
       };
     }
 
@@ -1024,7 +1038,7 @@ async function startExamFlow() {
     prefetchExamDiagrams(state.questions.map((q) => q.diagram_url));
     openQuestionAt(0);
     if (needsDraftSync) syncProgress();
-    state.syncHandle = setInterval(() => syncProgress(), 30_000);
+    state.syncHandle = setInterval(() => syncProgress(), 30000);
   } catch (err) {
     el('login-error').textContent = err.message;
     startBtn.disabled = false;
@@ -1037,11 +1051,15 @@ el('btn-prev').onclick = () => openQuestionAt(state.currentIndex - 1);
 el('btn-next').onclick = () => openQuestionAt(state.currentIndex + 1);
 el('btn-camera').onclick = handleCameraCapture;
 el('btn-submit').onclick = () => submitExam(false);
+window.addEventListener('online', () => {
+  if (state.attempt && !state.previewMode && !state.sessionReplaced) syncProgress();
+});
 
 let resizeTimer = null;
 const scheduleCanvasResize = () => {
   if (!state.attempt || el('screen-exam').classList.contains('hidden')) return;
-  const card = el('q-canvas')?.parentElement;
+  const qCanvas = el('q-canvas');
+  const card = qCanvas ? qCanvas.parentElement : null;
   if (!card) return;
   if (Math.abs(card.clientWidth - state.lastCardWidth) < 4) return;
   clearTimeout(resizeTimer);
@@ -1051,7 +1069,8 @@ const scheduleCanvasResize = () => {
 };
 
 if (typeof ResizeObserver !== 'undefined') {
-  const cardEl = el('q-canvas')?.parentElement;
+  const qCanvasEl = el('q-canvas');
+  const cardEl = qCanvasEl ? qCanvasEl.parentElement : null;
   if (cardEl) new ResizeObserver(scheduleCanvasResize).observe(cardEl);
 }
 window.addEventListener('orientationchange', () => setTimeout(scheduleCanvasResize, 120));
@@ -1062,7 +1081,7 @@ async function initTeacherPreview() {
     const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2');
     const sb = createClient(EXAM_CONFIG.SUPABASE_URL, EXAM_CONFIG.SUPABASE_ANON_KEY);
     const { data: { session } } = await sb.auth.getSession();
-    if (!session?.access_token) {
+    if (!session || !session.access_token) {
       el('login-error').textContent = 'يرجى تسجيل الدخول في لوحة المعلم أولاً لاستخدام المعاينة الفورية.';
       return;
     }
@@ -1103,7 +1122,7 @@ async function initTeacherPreview() {
 
     el('hdr-title').textContent = data.exam.title;
     el('hdr-student').textContent = data.student.full_name;
-    el('preview-banner')?.classList.remove('hidden');
+    if (el('preview-banner')) el('preview-banner').classList.remove('hidden');
     el('screen-login').classList.add('hidden');
     el('screen-exam').classList.remove('hidden');
     startCountdownTimer();
