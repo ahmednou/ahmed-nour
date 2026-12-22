@@ -252,6 +252,8 @@ el('login-form').onsubmit = async (e) => {
     el('auth-error').textContent = 'تعذر الاتصال بالخادم — أعد تحميل الصفحة والمحاولة مرة أخرى.';
     return;
   }
+  const btn = el('btn-pass-login');
+  if (btn && btn.disabled) return;
   el('auth-error').textContent = '';
   const email = el('inp-teacher-email').value.trim().toLowerCase();
   const password = el('inp-teacher-pass').value;
@@ -259,9 +261,21 @@ el('login-form').onsubmit = async (e) => {
     el('auth-error').textContent = 'اكتب البريد الإلكتروني وكلمة المرور.';
     return;
   }
-  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-  if (error) el('auth-error').textContent = error.message;
-  else if (data?.user) await handleSignedInUser(data.user);
+  const origText = btn ? btn.textContent : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'جاري الدخول...';
+  }
+  try {
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) el('auth-error').textContent = error.message;
+    else if (data?.user) await handleSignedInUser(data.user);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = origText;
+    }
+  }
 };
 
 el('btn-logout').onclick = async () => {

@@ -24,16 +24,12 @@
         </div>
 
         <div style="display: flex; align-items: center; gap: 8px;">
-          <a href="student.html" class="teacher-mode-pill" style="text-decoration:none;" title="لوحة درجات الطالب">
+          <a href="student.html" class="student-dash-pill teacher-mode-pill" style="text-decoration:none;" title="لوحة درجات الطالب">
             <span>📊</span>
-            <span class="teacher-mode-label">درجاتي</span>
+            <span class="student-dash-label">درجاتي</span>
           </a>
           <button id="home-sound-btn" class="sound-toggle-btn" title="كتم/تشغيل الصوت" aria-label="الصوت">🔊</button>
           <span class="app-xp-counter" title="طاقة الفهم المكتسبة">0 XP ⚡</span>
-          <button id="teacher-pin-btn" class="teacher-mode-pill" title="لوحة المعلم">
-            <span>👨‍🏫</span>
-            <span class="teacher-mode-label">وضع المعلم</span>
-          </button>
         </div>
       </div>
     </header>
@@ -231,26 +227,6 @@
     if (soundBtn) {
       soundBtn.onclick = () => App.toggleSound();
     }
-
-    // Teacher PIN Prompt
-    document.getElementById('teacher-pin-btn').addEventListener('click', () => {
-      if (App.isTeacherMode()) {
-        if (confirm('هل تريد الخروج من وضع المعلم؟')) {
-          App.setTeacherMode(false);
-          renderPath();
-        }
-      } else {
-        const pin = prompt('أدخل الرقم السري للمعلم (PIN):');
-        if (pin !== null) {
-          if (App.verifyTeacherPin(pin)) {
-            App.showToast('تم تفعيل وضع المعلم وفتح جميع المراحل! 👨‍🏫');
-            renderPath();
-          } else {
-            alert('الرقم السري غير صحيح!');
-          }
-        }
-      }
-    });
 
     document.getElementById('reset-progress-btn').addEventListener('click', () => {
       if (confirm('تأكيد مسح التقدّم والنقاط؟')) {

@@ -471,6 +471,7 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
     const img = new Image();
     img.onload = () => {
       URL.revokeObjectURL(objUrl);
+      if (closed) return;
       const w = img.naturalWidth || img.width;
       const h = img.naturalHeight || img.height;
       if (!w || !h) {
@@ -481,6 +482,7 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
     };
     img.onerror = () => {
       URL.revokeObjectURL(objUrl);
+      if (closed) return;
       setCamError('تعذر قراءة هذه الصورة (صيغة غير مدعومة مثل HEIC) — التقط الصورة بالكاميرا أو اختر صورة JPG/PNG.');
     };
     img.src = objUrl;

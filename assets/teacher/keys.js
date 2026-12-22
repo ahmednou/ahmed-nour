@@ -1,6 +1,7 @@
 import { escapeHtml, validateApiKeyFormInput } from '../core/exam-core.js';
 
 const el = (id) => document.getElementById(id);
+let keysLoadSeq = 0;
 
 async function callKeysFn(supabase, body) {
   const { data, error } = await supabase.functions.invoke('teacher-api-keys', { body });
@@ -101,22 +102,30 @@ export function renderApiKeysPanel(state, ctx) {
       };
     }
 
-    card.querySelector('.reset-key-btn').onclick = async () => {
+    const resetBtn = card.querySelector('.reset-key-btn');
+    resetBtn.onclick = async () => {
+      if (resetBtn.disabled) return;
+      resetBtn.disabled = true;
       try {
         state.apiKeysData = await callKeysFn(supabase, { action: 'reset', id: k.id });
         renderApiKeysPanel(state, ctx);
       } catch (err) {
         alert(err.message);
+        resetBtn.disabled = false;
       }
     };
 
-    card.querySelector('.delete-key-btn').onclick = async () => {
+    const deleteBtn = card.querySelector('.delete-key-btn');
+    deleteBtn.onclick = async () => {
+      if (deleteBtn.disabled) return;
       if (!confirm(`هل تريد حذف المفتاح "${k.label}"؟`)) return;
+      deleteBtn.disabled = true;
       try {
         state.apiKeysData = await callKeysFn(supabase, { action: 'delete', id: k.id });
         renderApiKeysPanel(state, ctx);
       } catch (err) {
         alert(err.message);
+        deleteBtn.disabled = false;
       }
     };
 
@@ -127,10 +136,14 @@ export function renderApiKeysPanel(state, ctx) {
 export async function loadApiKeysPanel(state, ctx) {
   const supabase = ctx.getSupabase();
   if (!supabase) return;
+  const seq = ++keysLoadSeq;
   try {
-    state.apiKeysData = await callKeysFn(supabase, { action: 'list' });
+    const data = await callKeysFn(supabase, { action: 'list' });
+    if (seq !== keysLoadSeq) return;
+    state.apiKeysData = data;
     renderApiKeysPanel(state, ctx);
   } catch (err) {
+    if (seq !== keysLoadSeq) return;
     const msgEl = el('keys-msg');
     if (msgEl) {
       msgEl.style.color = 'var(--rose)';
@@ -152,7 +165,15 @@ export function wireApiKeyEvents(state, ctx) {
     };
   }
   if (refreshBtn) {
-    refreshBtn.onclick = () => loadApiKeysPanel(state, ctx);
+    refreshBtn.onclick = async () => {
+      if (refreshBtn.disabled) return;
+      refreshBtn.disabled = true;
+      try {
+        await loadApiKeysPanel(state, ctx);
+      } finally {
+        refreshBtn.disabled = false;
+      }
+    };
   }
   if (addBtn) {
     addBtn.onclick = async () => {

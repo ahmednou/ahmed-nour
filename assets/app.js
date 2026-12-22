@@ -535,14 +535,14 @@
     },
 
     updateTeacherModeUI: function () {
+      const pill = document.getElementById('teacher-pin-btn');
+      if (!pill) return;
       const isTeacher = this.isTeacherMode();
-      document.querySelectorAll('.teacher-mode-pill').forEach(pill => {
-        pill.classList.toggle('active', isTeacher);
-        const label = pill.querySelector('.teacher-mode-label');
-        if (label) {
-          label.textContent = isTeacher ? 'وضع المعلم (مفتوح)' : 'وضع المعلم';
-        }
-      });
+      pill.classList.toggle('active', isTeacher);
+      const label = pill.querySelector('.teacher-mode-label');
+      if (label) {
+        label.textContent = isTeacher ? 'وضع المعلم (مفتوح)' : 'وضع المعلم';
+      }
     },
 
     init: function () {

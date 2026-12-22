@@ -63,7 +63,9 @@ import {
   summarizeAttemptQuestionOutcomes,
   buildWhatsAppPhoneUrl,
   buildWhatsAppExamReport,
-  isFrameMostlyBlack
+  isFrameMostlyBlack,
+  normalizeRotationDeg,
+  computeRotatedBoxSize
 } from '../assets/core/exam-core.js';
 import {
   renderMathInlineHtml,
@@ -942,4 +944,18 @@ test('isFrameMostlyBlack detects solid black and dark sensor noise while allowin
 
   assert.equal(isFrameMostlyBlack([]), false);
   assert.equal(isFrameMostlyBlack(null), false);
+});
+
+test('normalizeRotationDeg and computeRotatedBoxSize snap angles and swap 90/270 dimensions', () => {
+  assert.equal(normalizeRotationDeg(0), 0);
+  assert.equal(normalizeRotationDeg(90), 90);
+  assert.equal(normalizeRotationDeg(-90), 270);
+  assert.equal(normalizeRotationDeg(360), 0);
+  assert.equal(normalizeRotationDeg(450), 90);
+  assert.equal(normalizeRotationDeg(null), 0);
+
+  assert.deepEqual(computeRotatedBoxSize(1000, 600, 0), { width: 1000, height: 600 });
+  assert.deepEqual(computeRotatedBoxSize(1000, 600, 90), { width: 600, height: 1000 });
+  assert.deepEqual(computeRotatedBoxSize(1000, 600, 180), { width: 1000, height: 600 });
+  assert.deepEqual(computeRotatedBoxSize(1000, 600, 270), { width: 600, height: 1000 });
 });

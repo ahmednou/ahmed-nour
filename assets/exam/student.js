@@ -27,6 +27,40 @@ import { EGYPT_GRADES } from '../core/grades.js';
 import { renderMathInlineHtml } from '../core/math-html.js';
 
 const { examId, examCode, isTeacherPreview } = parseExamLinkParams(window.location.search);
+const EXAM_RESUME_KEY = 'exam_active_session_v1';
+const currentExamKey = examId ? ('id:' + examId) : (examCode ? ('code:' + examCode) : '');
+
+function monotonicNowMs() {
+  if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
+    return performance.now();
+  }
+  return Date.now();
+}
+
+function syncServerClock(serverNowIso) {
+  if (!serverNowIso) return;
+  const srvMs = Date.parse(serverNowIso);
+  if (Number.isFinite(srvMs)) {
+    state.serverAnchorMs = srvMs;
+    state.monoAnchorMs = monotonicNowMs();
+  }
+}
+
+function getApproxServerNowMs() {
+  if (state.serverAnchorMs) {
+    return state.serverAnchorMs + Math.max(0, monotonicNowMs() - state.monoAnchorMs);
+  }
+  return Date.now();
+}
+
+function saveActiveExamResume(phone, pin) {
+  if (!currentExamKey || !phone || !pin || state.previewMode) return;
+  safeStorageSet(sessionStorage, EXAM_RESUME_KEY, JSON.stringify({ examKey: currentExamKey, phone, pin }));
+}
+
+function clearActiveExamResume() {
+  safeStorageRemove(sessionStorage, EXAM_RESUME_KEY);
+}
 
 const state = {
   authMode: 'register',
@@ -37,7 +71,8 @@ const state = {
   questions: [],
   answers: {},
   currentIndex: 0,
-  serverOffsetMs: 0,
+  serverAnchorMs: 0,
+  monoAnchorMs: 0,
   pendingEvents: [],
   cheatExitCount: 0,
   warningShown: false,
@@ -215,6 +250,7 @@ function lockOutReplacedSession(message) {
   clearInterval(state.syncHandle);
   clearTimeout(state.syncDebounceHandle);
   clearLocalDraft(state.attempt ? state.attempt.id : null);
+  clearActiveExamResume();
   el('screen-exam').classList.add('hidden');
   el('timer-pill').classList.add('hidden');
   el('cheat-banner').classList.add('hidden');
@@ -708,8 +744,7 @@ async function syncProgress({ force = false, all = false } = {}) {
         { retries: force ? 2 : 1 }
       );
       if (res && res.server_now) {
-        const srvMs = Date.parse(res.server_now);
-        if (Number.isFinite(srvMs)) state.serverOffsetMs = srvMs - Date.now();
+        syncServerClock(res.server_now);
       }
       let clearedAny = false;
       for (const [qid, meta] of sentMeta.entries()) {
@@ -995,7 +1030,7 @@ function startCountdownTimer() {
   const deadlineMs = Date.parse(state.attempt.effective_deadline);
 
   const tick = () => {
-    const approxServerNow = Date.now() + state.serverOffsetMs;
+    const approxServerNow = getApproxServerNowMs();
     const remSec = Math.max(0, Math.floor((deadlineMs - approxServerNow) / 1000));
     const mm = String(Math.floor(remSec / 60)).padStart(2, '0');
     const ss = String(remSec % 60).padStart(2, '0');
@@ -1098,6 +1133,7 @@ async function submitExam(isCutoff = false) {
   teardownSessionListeners();
   setSyncBanner('');
   clearLocalDraft(state.attempt ? state.attempt.id : null);
+  clearActiveExamResume();
   el('screen-exam').classList.add('hidden');
   el('timer-pill').classList.add('hidden');
   el('cheat-banner').classList.add('hidden');
@@ -1191,13 +1227,14 @@ if (el('btn-continue-inapp')) {
   });
 }
 
-async function startExamFlow() {
+async function startExamFlow(opts) {
+  const autoResume = Boolean(opts && opts.autoResume);
   el('login-error').textContent = '';
   if (!examId && !examCode) {
     el('login-error').textContent = 'رابط الامتحان غير مكتمل. افتح الرابط المرسل من المعلم.';
     return;
   }
-  if (state.inAppBrowser && !state.inAppAcknowledged) {
+  if (!autoResume && state.inAppBrowser && !state.inAppAcknowledged) {
     if (el('inapp-confirm-box')) el('inapp-confirm-box').classList.remove('hidden');
     return;
   }
@@ -1267,7 +1304,9 @@ async function startExamFlow() {
     state.attempt = res.attempt;
     state.submitIdempotencyKey = generateIdempotencyKey();
     state.questions = res.questions;
-    state.serverOffsetMs = Date.parse(res.server_now) - Date.now();
+    state.serverAnchorMs = 0;
+    state.monoAnchorMs = 0;
+    syncServerClock(res.server_now);
     state.cheatExitCount = res.attempt.cheat_exit_count || 0;
     state.warningShown = state.cheatExitCount > 0;
     state.rapidPeekCount = Math.max(
@@ -1279,6 +1318,7 @@ async function startExamFlow() {
     el('hdr-student').textContent = `${res.student.full_name} — ${res.student.student_phone}`;
 
     if (res.attempt.status !== 'in_progress') {
+      clearActiveExamResume();
       el('screen-login').classList.add('hidden');
       el('cheat-banner').classList.add('hidden');
       el('screen-done').classList.remove('hidden');
@@ -1315,6 +1355,7 @@ async function startExamFlow() {
       };
     }
 
+    saveActiveExamResume(res.student.student_phone, payload.pin_code);
     el('screen-login').classList.add('hidden');
     el('screen-exam').classList.remove('hidden');
     showViolationBanner();
@@ -1327,13 +1368,18 @@ async function startExamFlow() {
     if (needsDraftSync) syncProgress();
     state.syncHandle = setInterval(() => syncProgress(), 30000);
   } catch (err) {
-    el('login-error').textContent = err.message;
+    if (autoResume) {
+      clearActiveExamResume();
+      el('login-error').textContent = '';
+    } else {
+      el('login-error').textContent = err.message;
+    }
     startBtn.disabled = false;
     startBtn.textContent = 'بدء الامتحان الآن';
   }
 }
 
-el('btn-start').onclick = startExamFlow;
+el('btn-start').onclick = () => startExamFlow();
 el('btn-prev').onclick = () => openQuestionAt(state.currentIndex - 1);
 el('btn-next').onclick = () => openQuestionAt(state.currentIndex + 1);
 el('btn-camera').onclick = handleCameraCapture;
@@ -1394,7 +1440,7 @@ async function initTeacherPreview() {
     state.exam = data.exam;
     state.attempt = data.attempt;
     state.questions = data.questions || [];
-    state.serverOffsetMs = Date.parse(data.server_now) - Date.now();
+    syncServerClock(data.server_now);
     for (const q of state.questions) {
       state.answers[q.id] = {
         selected_choice: null,
@@ -1424,4 +1470,26 @@ async function initTeacherPreview() {
   }
 }
 
+function tryAutoResumeExam() {
+  if (isTeacherPreview || !currentExamKey) return;
+  const raw = safeStorageGet(sessionStorage, EXAM_RESUME_KEY);
+  if (!raw) return;
+  let parsed = null;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (_e) {
+    clearActiveExamResume();
+    return;
+  }
+  if (!parsed || parsed.examKey !== currentExamKey || !parsed.phone || !parsed.pin) {
+    return;
+  }
+  el('inp-login-phone').value = parsed.phone;
+  el('inp-login-pin').value = parsed.pin;
+  setAuthMode('login');
+  state.inAppAcknowledged = true;
+  startExamFlow({ autoResume: true });
+}
+
 initTeacherPreview();
+tryAutoResumeExam();

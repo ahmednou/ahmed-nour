@@ -11,7 +11,9 @@ import {
   computeAttemptDurationSeconds,
   buildWhatsAppPhoneUrl,
   buildWhatsAppExamReport,
-  isModelAnswerUnlocked
+  isModelAnswerUnlocked,
+  normalizeRotationDeg,
+  computeRotatedBoxSize
 } from '../core/exam-core.js';
 import { renderMathInlineHtml, renderModelAnswerBlocksHtml } from '../core/math-html.js';
 
@@ -20,6 +22,28 @@ let reviewRenderSeq = 0;
 let liveAutoTimer = null;
 let liveControlsWired = false;
 let activeRecorderCleanup = null;
+const photoRotationMap = new Map();
+
+function drawRotatedImageToCanvas(canvas, img, angleDeg, scale = 1) {
+  const natW = img.naturalWidth || img.width;
+  const natH = img.naturalHeight || img.height;
+  if (!natW || !natH) return;
+  const deg = normalizeRotationDeg(angleDeg);
+  const dims = computeRotatedBoxSize(natW, natH, deg);
+  const drawW = Math.max(1, Math.round(natW * scale));
+  const drawH = Math.max(1, Math.round(natH * scale));
+  canvas.width = Math.max(1, Math.round(dims.width * scale));
+  canvas.height = Math.max(1, Math.round(dims.height * scale));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.save();
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  ctx.rotate((deg * Math.PI) / 180);
+  ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
+  ctx.restore();
+}
 
 function stopActiveRecorder() {
   if (typeof activeRecorderCleanup === 'function') {
@@ -143,19 +167,103 @@ function formatModelAnswerHtml(ans) {
   return renderModelAnswerBlocksHtml(ans.correct_answer, ans.reference_steps);
 }
 
-function openPhotoLightbox(url) {
+function openPhotoLightbox(url, opts = {}) {
   if (!url) return;
+  const onRotate = typeof opts.onRotate === 'function' ? opts.onRotate : null;
+  let angle = normalizeRotationDeg(opts.initialAngle || 0);
+  let zoom = 1;
+  let sourceImg = null;
+  let closed = false;
+
   const overlay = document.createElement('div');
   overlay.className = 'photo-lightbox';
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
   overlay.innerHTML = `
-    <button type="button" class="photo-lightbox-close" aria-label="إغلاق">✕ إغلاق</button>
-    <img src="${escapeHtml(url)}" alt="صورة حل الطالب" />
+    <div class="lightbox-bar">
+      <div class="lightbox-controls">
+        <button type="button" class="lb-btn" id="lb-rot-ccw">↺ يسار ٩٠°</button>
+        <button type="button" class="lb-btn" id="lb-rot-cw">↻ يمين ٩٠°</button>
+        <button type="button" class="lb-btn" id="lb-zoom-out">🔍−</button>
+        <span class="lb-zoom-label" id="lb-zoom-val">100%</span>
+        <button type="button" class="lb-btn" id="lb-zoom-in">🔍+</button>
+        <button type="button" class="lb-btn" id="lb-zoom-fit">ملاءمة</button>
+      </div>
+      <button type="button" class="lb-btn close" id="lb-close">✕ إغلاق</button>
+    </div>
+    <div class="lightbox-stage" id="lb-stage">
+      <canvas id="lb-canvas"></canvas>
+    </div>
   `;
-  const close = () => overlay.remove();
-  overlay.onclick = (e) => {
-    if (e.target === overlay || e.target.classList.contains('photo-lightbox-close')) close();
+
+  const stage = overlay.querySelector('#lb-stage');
+  const canvas = overlay.querySelector('#lb-canvas');
+  const zoomLabel = overlay.querySelector('#lb-zoom-val');
+
+  const computeFitScale = () => {
+    if (!sourceImg) return 1;
+    const natW = sourceImg.naturalWidth || sourceImg.width;
+    const natH = sourceImg.naturalHeight || sourceImg.height;
+    const dims = computeRotatedBoxSize(natW, natH, angle);
+    const stageW = Math.max(200, (stage.clientWidth || window.innerWidth) - 24);
+    const stageH = Math.max(200, (stage.clientHeight || window.innerHeight - 90) - 24);
+    return Math.min(stageW / Math.max(1, dims.width), stageH / Math.max(1, dims.height), 1);
   };
+
+  const renderLightbox = () => {
+    if (closed || !sourceImg) return;
+    zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+    const baseFit = computeFitScale();
+    drawRotatedImageToCanvas(canvas, sourceImg, angle, baseFit * zoom);
+  };
+
+  const rotateBy = (delta) => {
+    angle = normalizeRotationDeg(angle + delta);
+    if (onRotate) onRotate(angle);
+    renderLightbox();
+  };
+
+  const setZoom = (nextZoom) => {
+    zoom = Math.max(0.25, Math.min(3, Math.round(nextZoom * 4) / 4));
+    renderLightbox();
+  };
+
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape') close();
+    else if (e.key === 'r' || e.key === 'R') rotateBy(90);
+    else if (e.key === '+' || e.key === '=') setZoom(zoom + 0.25);
+    else if (e.key === '-') setZoom(zoom - 0.25);
+  };
+
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    window.removeEventListener('keydown', onKeyDown);
+    canvas.width = 0;
+    canvas.height = 0;
+    sourceImg = null;
+    overlay.remove();
+  };
+
+  overlay.querySelector('#lb-rot-ccw').onclick = () => rotateBy(-90);
+  overlay.querySelector('#lb-rot-cw').onclick = () => rotateBy(90);
+  overlay.querySelector('#lb-zoom-out').onclick = () => setZoom(zoom - 0.25);
+  overlay.querySelector('#lb-zoom-in').onclick = () => setZoom(zoom + 0.25);
+  overlay.querySelector('#lb-zoom-fit').onclick = () => setZoom(1);
+  overlay.querySelector('#lb-close').onclick = close;
+  overlay.onclick = (e) => {
+    if (e.target === overlay || e.target === stage) close();
+  };
+  window.addEventListener('keydown', onKeyDown);
   document.body.appendChild(overlay);
+
+  const img = new Image();
+  img.onload = () => {
+    if (closed) return;
+    sourceImg = img;
+    renderLightbox();
+  };
+  img.src = url;
 }
 
 function loadTeacherGradedIds(attemptId) {
@@ -987,7 +1095,15 @@ async function buildQuestionCardElement(
         <div class="tinder-answer-box">
           <div style="font-size:0.86rem;color:var(--slate-600);font-weight:800;margin-bottom:4px;">إجابة الطالب:</div>
           <div style="font-size:1.1rem;font-weight:800;">${formatStudentAnswerText(ans)}</div>
-          ${photoUrl ? `<img src="${escapeHtml(photoUrl)}" loading="lazy" class="tinder-photo student-ans-photo" alt="صورة حل الطالب" title="اضغط للتكبير" />` : ''}
+          ${photoUrl ? `
+            <img src="${escapeHtml(photoUrl)}" loading="lazy" class="tinder-photo student-ans-photo" alt="صورة حل الطالب" title="اضغط للتكبير" />
+            <canvas class="tinder-photo student-ans-photo-canvas hidden" title="اضغط للتكبير"></canvas>
+            <div class="photo-inline-tools">
+              <button type="button" class="btn-secondary photo-rot-ccw" title="تدوير يسار ٩٠°">↺ يسار ٩٠°</button>
+              <button type="button" class="btn-secondary photo-rot-cw" title="تدوير يمين ٩٠°">↻ يمين ٩٠°</button>
+              <button type="button" class="btn-secondary photo-zoom-btn" title="تكبير الصورة">🔍 تكبير</button>
+            </div>
+          ` : ''}
         </div>
 
         <div class="tinder-model-wrap">
@@ -1023,7 +1139,63 @@ async function buildQuestionCardElement(
   }
 
   const photoImg = card.querySelector('.student-ans-photo');
-  if (photoImg) photoImg.onclick = () => openPhotoLightbox(photoUrl);
+  const photoCanvas = card.querySelector('.student-ans-photo-canvas');
+  if (photoImg && photoCanvas) {
+    const syncInlinePhotoRotation = () => {
+      const deg = normalizeRotationDeg(photoRotationMap.get(ans.id) || 0);
+      if (deg === 0) {
+        photoCanvas.classList.add('hidden');
+        photoCanvas.width = 0;
+        photoCanvas.height = 0;
+        photoImg.classList.remove('hidden');
+        return;
+      }
+      if (!photoImg.complete || !photoImg.naturalWidth) {
+        return;
+      }
+      const dims = computeRotatedBoxSize(photoImg.naturalWidth, photoImg.naturalHeight, deg);
+      const scale = Math.min(1, 900 / Math.max(1, dims.width, dims.height));
+      drawRotatedImageToCanvas(photoCanvas, photoImg, deg, scale);
+      photoImg.classList.add('hidden');
+      photoCanvas.classList.remove('hidden');
+    };
+
+    photoImg.addEventListener('load', syncInlinePhotoRotation);
+    syncInlinePhotoRotation();
+
+    const openRotatedLightbox = () => {
+      openPhotoLightbox(photoUrl, {
+        initialAngle: photoRotationMap.get(ans.id) || 0,
+        onRotate: (nextDeg) => {
+          photoRotationMap.set(ans.id, nextDeg);
+          syncInlinePhotoRotation();
+        }
+      });
+    };
+
+    photoImg.onclick = openRotatedLightbox;
+    photoCanvas.onclick = openRotatedLightbox;
+    const zoomBtn = card.querySelector('.photo-zoom-btn');
+    if (zoomBtn) zoomBtn.onclick = openRotatedLightbox;
+
+    const rotCcwBtn = card.querySelector('.photo-rot-ccw');
+    if (rotCcwBtn) {
+      rotCcwBtn.onclick = () => {
+        const cur = normalizeRotationDeg(photoRotationMap.get(ans.id) || 0);
+        photoRotationMap.set(ans.id, normalizeRotationDeg(cur - 90));
+        syncInlinePhotoRotation();
+      };
+    }
+
+    const rotCwBtn = card.querySelector('.photo-rot-cw');
+    if (rotCwBtn) {
+      rotCwBtn.onclick = () => {
+        const cur = normalizeRotationDeg(photoRotationMap.get(ans.id) || 0);
+        photoRotationMap.set(ans.id, normalizeRotationDeg(cur + 90));
+        syncInlinePhotoRotation();
+      };
+    }
+  }
 
   const notePanel = card.querySelector('.teacher-note-panel');
   if (notePanel) attachTeacherNoteControls(notePanel, supabase, ans, audioUrl, { readOnly });

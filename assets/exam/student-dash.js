@@ -328,6 +328,10 @@ function renderExamsList() {
     if (detailBtn) {
       detailBtn.onclick = () => {
         state.selectedAttemptId = a.attempt_id;
+        const targetHash = '#attempt=' + encodeURIComponent(a.attempt_id);
+        if (window.location.hash !== targetHash) {
+          window.location.hash = targetHash;
+        }
         renderDashboard();
       };
     }
@@ -404,6 +408,9 @@ function renderAttemptDetail(attempt) {
     state.detailTypeFilter = 'all';
     state.detailStatusFilter = 'all';
     state.detailExpandedIds.clear();
+    if (window.location.hash.indexOf('#attempt=') === 0) {
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
     renderDashboard();
   };
 
@@ -491,9 +498,38 @@ function renderAttemptDetail(attempt) {
   }
 }
 
+function readAttemptIdFromHash() {
+  const m = String(window.location.hash || '').match(/^#attempt=(.+)$/);
+  if (!m) return null;
+  try {
+    return decodeURIComponent(m[1]);
+  } catch (_e) {
+    return m[1];
+  }
+}
+
+window.addEventListener('hashchange', () => {
+  if (!state.data) return;
+  const hashAttemptId = readAttemptIdFromHash();
+  if (hashAttemptId !== state.selectedAttemptId) {
+    state.selectedAttemptId = hashAttemptId;
+    if (!hashAttemptId) {
+      state.detailTypeFilter = 'all';
+      state.detailStatusFilter = 'all';
+      state.detailExpandedIds.clear();
+    }
+    renderDashboard();
+  }
+});
+
 function renderDashboard() {
   el('dash-login').classList.add('hidden');
   el('btn-dash-logout').classList.remove('hidden');
+
+  if (!state.selectedAttemptId) {
+    const hashAttemptId = readAttemptIdFromHash();
+    if (hashAttemptId) state.selectedAttemptId = hashAttemptId;
+  }
 
   const selected = state.selectedAttemptId
     ? ((state.data && state.data.attempts != null ? state.data.attempts : [])).find((a) => a.attempt_id === state.selectedAttemptId)

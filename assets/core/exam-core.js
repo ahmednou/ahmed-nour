@@ -1141,3 +1141,18 @@ export function isFrameMostlyBlack(rgbaData, opts) {
   if (pixelCount === 0) return false;
   return (sumLuma / pixelCount) < maxAvgLuma && (brightCount / pixelCount) < maxBrightRatio;
 }
+
+export function normalizeRotationDeg(deg) {
+  const n = Math.round((Number(deg) || 0) / 90) * 90;
+  return ((n % 360) + 360) % 360;
+}
+
+export function computeRotatedBoxSize(width, height, angleDeg) {
+  const w = Math.max(0, Number(width) || 0);
+  const h = Math.max(0, Number(height) || 0);
+  const deg = normalizeRotationDeg(angleDeg);
+  if (deg === 90 || deg === 270) {
+    return { width: h, height: w };
+  }
+  return { width: w, height: h };
+}
