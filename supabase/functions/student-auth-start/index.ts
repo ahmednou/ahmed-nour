@@ -14,7 +14,7 @@ import {
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function resolveExamRow(client: any, rawId: string, rawCode: string) {
-  const cols = 'id, short_code, title, grade_level, duration_minutes, open_at, close_at, is_published';
+  const cols = 'id, short_code, title, grade_level, duration_minutes, max_cheat_exits, open_at, close_at, is_published';
   if (rawId && UUID_RE.test(rawId)) {
     const { data } = await client.from('exams').select(cols).eq('id', rawId).maybeSingle();
     return data;
@@ -39,6 +39,42 @@ serve(async (req) => {
     }
 
     const nowIso = new Date().toISOString();
+
+    if (body.action === 'exam_meta') {
+      const admin = getAdminClient();
+      const exam = await resolveExamRow(admin, rawExamId, rawExamCode);
+      if (!exam || !exam.is_published) {
+        return jsonResponse({ error: 'هذا الامتحان غير متاح حالياً.' }, 404);
+      }
+      const { data: firstVer } = await admin
+        .from('exam_versions')
+        .select('id')
+        .eq('exam_id', exam.id)
+        .order('version_number')
+        .limit(1)
+        .maybeSingle();
+      let questionCount = 0;
+      if (firstVer?.id) {
+        const { count } = await admin
+          .from('questions')
+          .select('id', { count: 'exact', head: true })
+          .eq('exam_version_id', firstVer.id);
+        questionCount = Number(count ?? 0);
+      }
+      return jsonResponse({
+        ok: true,
+        exam: {
+          id: exam.id,
+          title: exam.title,
+          grade_level: exam.grade_level,
+          duration_minutes: exam.duration_minutes,
+          max_cheat_exits: Number(exam.max_cheat_exits ?? 0),
+          question_count: questionCount,
+          open_at: exam.open_at,
+          close_at: exam.close_at
+        }
+      });
+    }
 
     if (body.teacher_preview === true) {
       const auth = await verifyTeacherJwt(req);
@@ -75,6 +111,7 @@ serve(async (req) => {
           title: exam.title,
           grade_level: exam.grade_level,
           duration_minutes: exam.duration_minutes,
+          max_cheat_exits: Number(exam.max_cheat_exits ?? 0),
           open_at: exam.open_at,
           close_at: exam.close_at
         },
@@ -306,6 +343,7 @@ serve(async (req) => {
         title: exam.title,
         grade_level: exam.grade_level,
         duration_minutes: exam.duration_minutes,
+        max_cheat_exits: Number(exam.max_cheat_exits ?? 0),
         open_at: exam.open_at,
         close_at: exam.close_at
       },

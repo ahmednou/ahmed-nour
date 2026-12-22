@@ -19,7 +19,10 @@ import {
   fetchWithTimeout,
   safeStorageGet,
   safeStorageSet,
-  safeStorageRemove
+  safeStorageRemove,
+  normalizeMaxCheatExits,
+  shouldAutoSubmitForCheating,
+  isLikelySplitScreen
 } from '../core/exam-core.js';
 import { renderQuestionCanvas, prefetchExamDiagrams } from './canvas.js';
 import { openCameraCropModal } from './camera.js';
@@ -75,6 +78,17 @@ const state = {
   monoAnchorMs: 0,
   pendingEvents: [],
   cheatExitCount: 0,
+  maxCheatExits: 0,
+  examMeta: null,
+  pendingStartPayload: null,
+  gateTimerHandle: null,
+  gateCountdownSec: 0,
+  examDurationSec: 3600,
+  autoSubmitReason: '',
+  baselineViewport: { w: 0, h: 0 },
+  wasFullscreen: false,
+  lastSplitStrikeMs: 0,
+  lastWarnEventMs: 0,
   warningShown: false,
   hiddenAtMs: null,
   hiddenQuestionId: null,
@@ -185,11 +199,89 @@ function detachRetryCutoffListener() {
   }
 }
 
+function hideExamHud() {
+  const hud = el('exam-hud');
+  const track = el('time-track');
+  const fsBadge = el('fs-status-badge');
+  if (hud) hud.classList.add('hidden');
+  if (track) track.classList.add('hidden');
+  if (fsBadge) fsBadge.classList.add('hidden');
+  const pill = el('timer-pill');
+  if (pill) pill.classList.add('hidden');
+}
+
+function showExamHud() {
+  const hud = el('exam-hud');
+  const track = el('time-track');
+  const fsBadge = el('fs-status-badge');
+  if (hud) hud.classList.remove('hidden');
+  if (track) track.classList.remove('hidden');
+  if (fsBadge && !state.previewMode) fsBadge.classList.remove('hidden');
+  const pill = el('timer-pill');
+  if (pill) pill.classList.remove('hidden');
+  updateStrikesHud();
+}
+
+function toArabicDigits(val) {
+  return String(val).replace(/\d/g, function (d) {
+    return '٠١٢٣٤٥٦٧٨٩'[Number(d)];
+  });
+}
+
+function updateStrikesHud() {
+  const box = el('hud-strikes');
+  const pill = el('strikes-pill');
+  if (!box || !pill) return;
+  const count = Math.max(0, Number(state.cheatExitCount) || 0);
+  const limit = normalizeMaxCheatExits(state.maxCheatExits);
+  pill.textContent = limit > 0
+    ? (toArabicDigits(count) + ' / ' + toArabicDigits(limit))
+    : toArabicDigits(count);
+  box.classList.remove('warn', 'danger');
+  if (limit > 0 && count >= Math.max(1, limit - 1)) {
+    box.classList.add('danger');
+  } else if (count >= 1) {
+    box.classList.add('warn');
+  }
+}
+
+function requestFullscreenSafe() {
+  try {
+    const docEl = document.documentElement;
+    if (docEl && typeof docEl.requestFullscreen === 'function') {
+      const p = docEl.requestFullscreen();
+      if (p && typeof p.catch === 'function') p.catch(function () {});
+    } else if (docEl && typeof docEl.webkitRequestFullscreen === 'function') {
+      docEl.webkitRequestFullscreen();
+    }
+  } catch (_e) {
+    // ignore unsupported browsers (e.g. iOS Safari)
+  }
+}
+
+function exitFullscreenSafe() {
+  try {
+    if (document.fullscreenElement && typeof document.exitFullscreen === 'function') {
+      const p = document.exitFullscreen();
+      if (p && typeof p.catch === 'function') p.catch(function () {});
+    }
+  } catch (_e) {
+    // ignore exit errors
+  }
+}
+
 function teardownSessionListeners() {
   if (antiCheatHandlers) {
     document.removeEventListener('visibilitychange', antiCheatHandlers.onVisibilityChange);
     window.removeEventListener('blur', antiCheatHandlers.onLeave);
     window.removeEventListener('focus', antiCheatHandlers.onReturn);
+    document.removeEventListener('fullscreenchange', antiCheatHandlers.onFullscreenChange);
+    document.removeEventListener('webkitfullscreenchange', antiCheatHandlers.onFullscreenChange);
+    window.removeEventListener('resize', antiCheatHandlers.onResize);
+    document.removeEventListener('paste', antiCheatHandlers.onPaste, true);
+    document.removeEventListener('contextmenu', antiCheatHandlers.onContextMenu, true);
+    document.removeEventListener('keydown', antiCheatHandlers.onKeyDown, true);
+    if (antiCheatHandlers.resizeTimer) clearTimeout(antiCheatHandlers.resizeTimer);
     antiCheatHandlers = null;
   }
   if (beforeUnloadHandler) {
@@ -252,7 +344,9 @@ function lockOutReplacedSession(message) {
   clearLocalDraft(state.attempt ? state.attempt.id : null);
   clearActiveExamResume();
   el('screen-exam').classList.add('hidden');
-  el('timer-pill').classList.add('hidden');
+  const gateEl = el('screen-gate');
+  if (gateEl) gateEl.classList.add('hidden');
+  hideExamHud();
   el('cheat-banner').classList.add('hidden');
   el('screen-done').classList.remove('hidden');
   el('done-title').textContent = 'تم إيقاف هذه الجلسة';
@@ -760,10 +854,17 @@ async function syncProgress({ force = false, all = false } = {}) {
       }
       if (clearedAny) saveLocalDraft();
       setSyncBanner('');
+      if (res && typeof res.max_cheat_exits === 'number') {
+        state.maxCheatExits = normalizeMaxCheatExits(res.max_cheat_exits);
+      }
       if (res && typeof res.cheat_exit_count === 'number') {
         state.cheatExitCount = res.cheat_exit_count;
         state.warningShown = state.cheatExitCount > 0;
         showViolationBanner();
+        updateStrikesHud();
+      }
+      if (res && res.force_submit === true && !state.submitting) {
+        triggerCheatAutoSubmit();
       }
       return { ok: true };
     } catch (err) {
@@ -915,17 +1016,104 @@ function handleCameraCapture() {
   });
 }
 
-function showViolationBanner() {
+function showViolationBanner(customMsg) {
+  const banner = el('cheat-banner');
+  if (!banner) return;
+  if (customMsg) {
+    banner.textContent = customMsg;
+    banner.classList.remove('hidden');
+    return;
+  }
   if (state.cheatExitCount <= 0) return;
-  el('cheat-banner').textContent =
-    state.cheatExitCount === 1
-      ? '⚠️ تحذير أول: تم تسجيل خروجك من شاشة الامتحان. التكرار يُحتسب مخالفة — العداد مستمر.'
-      : `🚨 تم تسجيل خروج رقم ${state.cheatExitCount} وسيظهر في تقرير المعلم.`;
-  el('cheat-banner').classList.remove('hidden');
+  const limit = normalizeMaxCheatExits(state.maxCheatExits);
+  if (limit > 0) {
+    const rem = Math.max(0, limit - state.cheatExitCount);
+    if (rem === 0) {
+      banner.textContent = '🚨 تم بلوغ الحد الأقصى لمخالفات الخروج (' + toArabicDigits(limit) + ') — جاري تسليم الامتحان تلقائياً.';
+    } else if (rem === 1) {
+      banner.textContent = '🚨 تحذير أخير (' + toArabicDigits(state.cheatExitCount) + ' من ' + toArabicDigits(limit) + '): الخروج القادم سيُسلّم الامتحان تلقائياً فوراً!';
+    } else {
+      banner.textContent = '⚠️ مخالفة خروج ' + toArabicDigits(state.cheatExitCount) + ' من ' + toArabicDigits(limit) + ' — تبقّى ' + toArabicDigits(rem) + ' محاولات قبل التسليم التلقائي.';
+    }
+  } else {
+    banner.textContent =
+      state.cheatExitCount === 1
+        ? '⚠️ تحذير أول: تم تسجيل خروجك من شاشة الامتحان. التكرار يُحتسب مخالفة — العداد مستمر.'
+        : ('🚨 تم تسجيل خروج رقم ' + toArabicDigits(state.cheatExitCount) + ' وسيظهر في تقرير المعلم.');
+  }
+  banner.classList.remove('hidden');
+}
+
+function triggerCheatAutoSubmit() {
+  if (state.submitting || state.sessionReplaced || state.previewMode) return;
+  state.autoSubmitReason = 'cheat';
+  state.pendingEvents.push({
+    question_id: (state.questions[state.currentIndex] && state.questions[state.currentIndex].id) || null,
+    event_type: 'auto_submit_cheat',
+    occurred_at: new Date().toISOString()
+  });
+  showViolationBanner();
+  submitExam(true, 'cheat');
+}
+
+function recordStrikeEvent(eventType, qid, extra) {
+  if (!state.attempt || state.submitting || state.sessionReplaced || state.previewMode) return;
+  state.cheatExitCount += 1;
+  if (!state.warningShown) {
+    state.warningShown = true;
+    state.pendingEvents.push({
+      question_id: qid != null ? qid : null,
+      event_type: 'warning_shown',
+      occurred_at: new Date().toISOString()
+    });
+  }
+  const ev = {
+    question_id: qid != null ? qid : null,
+    event_type: eventType,
+    occurred_at: (extra && extra.occurred_at) || new Date().toISOString()
+  };
+  if (extra && extra.duration_away_seconds != null) {
+    ev.duration_away_seconds = extra.duration_away_seconds;
+  }
+  state.pendingEvents.push(ev);
+  if (extra && extra.returnEvent) {
+    state.pendingEvents.push(extra.returnEvent);
+  }
+  updateStrikesHud();
+  showViolationBanner();
+  if (shouldAutoSubmitForCheating(state.cheatExitCount, state.maxCheatExits)) {
+    triggerCheatAutoSubmit();
+    return;
+  }
+  syncProgress();
+}
+
+function recordWarningEvent(eventType, msgAr) {
+  if (!state.attempt || state.submitting || state.sessionReplaced || state.previewMode) return;
+  const now = Date.now();
+  if (now - state.lastWarnEventMs < 2000) {
+    if (msgAr) showViolationBanner(msgAr);
+    return;
+  }
+  state.lastWarnEventMs = now;
+  const curQ = state.questions[state.currentIndex];
+  state.pendingEvents.push({
+    question_id: curQ && curQ.id != null ? curQ.id : null,
+    event_type: eventType,
+    occurred_at: new Date().toISOString()
+  });
+  if (msgAr) showViolationBanner(msgAr);
+  syncProgress();
 }
 
 function setupAntiCheatListeners() {
   if (state.previewMode) return;
+  state.baselineViewport = {
+    w: window.innerWidth || 0,
+    h: window.innerHeight || 0
+  };
+  state.wasFullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+
   const persistPeeks = () => {
     if (state.attempt && state.attempt.id) {
       safeStorageSet(localStorage, `exam_peeks_${state.attempt.id}`, String(state.rapidPeekCount));
@@ -963,41 +1151,25 @@ function setupAntiCheatListeners() {
 
     const awaySec = Math.max(1, Math.round(awayMs / 1000));
 
-    if (shouldCountLeaveEvent(awayMs, { minAwayMs: 1500, usedPicker, pickerGraceMs: 60000 })) {
-      state.cheatExitCount += 1;
-      if (!state.warningShown) {
-        state.warningShown = true;
-        state.pendingEvents.push({
-          question_id: qid,
-          event_type: 'warning_shown',
-          occurred_at: hiddenAtIso
-        });
-      }
-      showViolationBanner();
-      state.pendingEvents.push(
-        { question_id: qid, event_type: 'tab_hidden', occurred_at: hiddenAtIso },
-        {
+    if (shouldCountLeaveEvent(awayMs, { minAwayMs: 800, usedPicker, pickerGraceMs: 60000 })) {
+      recordStrikeEvent('tab_hidden', qid, {
+        occurred_at: hiddenAtIso,
+        returnEvent: {
           question_id: qid,
           event_type: 'tab_visible',
           occurred_at: new Date().toISOString(),
           duration_away_seconds: awaySec
         }
-      );
-      syncProgress();
-    } else if (wasDocumentHidden && !usedPicker && awayMs >= 300) {
+      });
+    } else if (wasDocumentHidden && !usedPicker && awayMs >= 250) {
       state.rapidPeekCount += 1;
-      if (state.rapidPeekCount >= 3) {
+      if (state.rapidPeekCount >= 2) {
         state.rapidPeekCount = 0;
         persistPeeks();
-        state.cheatExitCount += 1;
-        showViolationBanner();
-        state.pendingEvents.push({
-          question_id: qid,
-          event_type: 'rapid_exits',
+        recordStrikeEvent('rapid_exits', qid, {
           occurred_at: hiddenAtIso,
           duration_away_seconds: awaySec
         });
-        syncProgress();
       } else {
         persistPeeks();
       }
@@ -1016,15 +1188,130 @@ function setupAntiCheatListeners() {
     }
   };
 
+  const onFullscreenChange = () => {
+    if (!state.attempt || state.submitting || state.sessionReplaced || state.cameraModalOpen) return;
+    const isNowFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+    if (isNowFs) {
+      state.wasFullscreen = true;
+      return;
+    }
+    if (state.wasFullscreen) {
+      state.wasFullscreen = false;
+      const curQ = state.questions[state.currentIndex];
+      recordStrikeEvent('fullscreen_exit', curQ && curQ.id != null ? curQ.id : null);
+    }
+  };
+
+  let splitResizeTimer = null;
+  const onResize = () => {
+    if (!state.attempt || state.submitting || state.sessionReplaced || state.cameraModalOpen) return;
+    if (splitResizeTimer) clearTimeout(splitResizeTimer);
+    splitResizeTimer = setTimeout(function () {
+      if (!state.attempt || state.submitting || state.sessionReplaced || state.cameraModalOpen) return;
+      const curW = window.innerWidth || 0;
+      const curH = window.innerHeight || 0;
+      const baseW = state.baselineViewport.w;
+      const baseH = state.baselineViewport.h;
+      const wasPortrait = baseH >= baseW;
+      const nowPortrait = curH >= curW;
+      if (baseW && baseH && wasPortrait !== nowPortrait) {
+        state.baselineViewport = { w: curW, h: curH };
+        return;
+      }
+      const activeEl = document.activeElement;
+      const tag = activeEl && activeEl.tagName ? String(activeEl.tagName).toLowerCase() : '';
+      const isInputFocused = tag === 'input' || tag === 'textarea' || Boolean(activeEl && activeEl.isContentEditable);
+      if (
+        isLikelySplitScreen({
+          innerWidth: curW,
+          innerHeight: curH,
+          baselineWidth: baseW,
+          baselineHeight: baseH,
+          isInputFocused: isInputFocused
+        })
+      ) {
+        const now = Date.now();
+        if (now - state.lastSplitStrikeMs >= 4000) {
+          state.lastSplitStrikeMs = now;
+          const curQ = state.questions[state.currentIndex];
+          recordStrikeEvent('split_screen', curQ && curQ.id != null ? curQ.id : null);
+        }
+      }
+    }, 250);
+    if (antiCheatHandlers) antiCheatHandlers.resizeTimer = splitResizeTimer;
+  };
+
+  const isInsideExam = (target) => {
+    const examScreen = el('screen-exam');
+    return Boolean(examScreen && !examScreen.classList.contains('hidden') && (!target || examScreen.contains(target)));
+  };
+
+  const onPaste = (e) => {
+    if (!state.attempt || state.submitting || state.sessionReplaced) return;
+    if (!isInsideExam(e.target)) return;
+    e.preventDefault();
+    recordWarningEvent('copy_paste', '⚠️ اللصق ممنوع أثناء الامتحان — تم تسجيل المحاولة في سجل المعلم.');
+  };
+
+  const onContextMenu = (e) => {
+    if (!state.attempt || state.submitting || state.sessionReplaced) return;
+    if (!isInsideExam(e.target)) return;
+    e.preventDefault();
+    recordWarningEvent('copy_paste', '⚠️ القائمة اليمنى والنسخ ممنوعان أثناء الامتحان — تم تسجيل المحاولة.');
+  };
+
+  const onKeyDown = (e) => {
+    if (!state.attempt || state.submitting || state.sessionReplaced) return;
+    if (!isInsideExam(e.target)) return;
+    const key = String(e.key || '').toLowerCase();
+    if (key === 'printscreen') {
+      e.preventDefault();
+      recordWarningEvent('screenshot_key', '⚠️ تم رصد محاولة لقطة شاشة (PrintScreen) وتسجيلها للمعلم.');
+      return;
+    }
+    if (key === 'f12' || ((e.ctrlKey || e.metaKey) && e.shiftKey && (key === 'i' || key === 'j' || key === 'c'))) {
+      e.preventDefault();
+      recordWarningEvent('devtools_key', '⚠️ أدوات المطور ممنوعة أثناء الامتحان — تم تسجيل المحاولة.');
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && (key === 'c' || key === 'v')) {
+      e.preventDefault();
+      recordWarningEvent('copy_paste', '⚠️ النسخ واللصق ممنوعان أثناء الامتحان — تم تسجيل المحاولة.');
+    }
+  };
+
   if (antiCheatHandlers) {
     document.removeEventListener('visibilitychange', antiCheatHandlers.onVisibilityChange);
     window.removeEventListener('blur', antiCheatHandlers.onLeave);
     window.removeEventListener('focus', antiCheatHandlers.onReturn);
+    document.removeEventListener('fullscreenchange', antiCheatHandlers.onFullscreenChange);
+    document.removeEventListener('webkitfullscreenchange', antiCheatHandlers.onFullscreenChange);
+    window.removeEventListener('resize', antiCheatHandlers.onResize);
+    document.removeEventListener('paste', antiCheatHandlers.onPaste, true);
+    document.removeEventListener('contextmenu', antiCheatHandlers.onContextMenu, true);
+    document.removeEventListener('keydown', antiCheatHandlers.onKeyDown, true);
+    if (antiCheatHandlers.resizeTimer) clearTimeout(antiCheatHandlers.resizeTimer);
   }
-  antiCheatHandlers = { onVisibilityChange, onLeave: onBlur, onReturn };
+  antiCheatHandlers = {
+    onVisibilityChange,
+    onLeave: onBlur,
+    onReturn,
+    onFullscreenChange,
+    onResize,
+    onPaste,
+    onContextMenu,
+    onKeyDown,
+    resizeTimer: null
+  };
   document.addEventListener('visibilitychange', onVisibilityChange);
   window.addEventListener('blur', onBlur);
   window.addEventListener('focus', onReturn);
+  document.addEventListener('fullscreenchange', onFullscreenChange);
+  document.addEventListener('webkitfullscreenchange', onFullscreenChange);
+  window.addEventListener('resize', onResize);
+  document.addEventListener('paste', onPaste, true);
+  document.addEventListener('contextmenu', onContextMenu, true);
+  document.addEventListener('keydown', onKeyDown, true);
 
   if (!beforeUnloadHandler) {
     beforeUnloadHandler = (e) => {
@@ -1037,9 +1324,12 @@ function setupAntiCheatListeners() {
 }
 
 function startCountdownTimer() {
+  showExamHud();
   const pill = el('timer-pill');
-  pill.classList.remove('hidden');
+  const hudTimer = el('hud-timer');
+  const timeFill = el('time-fill');
   const deadlineMs = Date.parse(state.attempt.effective_deadline);
+  const totalSec = Math.max(60, Number(state.examDurationSec) || 3600);
 
   const tick = () => {
     const approxServerNow = getApproxServerNowMs();
@@ -1048,12 +1338,25 @@ function startCountdownTimer() {
     const ss = String(remSec % 60).padStart(2, '0');
     pill.textContent = `${mm}:${ss}`;
 
-    pill.classList.toggle('warn', remSec <= 300 && remSec > 60);
-    pill.classList.toggle('danger', remSec <= 60);
+    const pct = Math.max(0, Math.min(100, Math.round((remSec / totalSec) * 100)));
+    const isDanger = remSec <= 300 || pct <= 10;
+    const isWarn = !isDanger && (remSec <= 900 || pct <= 25);
+
+    pill.classList.toggle('warn', isWarn);
+    pill.classList.toggle('danger', isDanger);
+    if (hudTimer) {
+      hudTimer.classList.toggle('warn', isWarn);
+      hudTimer.classList.toggle('danger', isDanger);
+    }
+    if (timeFill) {
+      timeFill.style.width = pct + '%';
+      timeFill.classList.toggle('warn', isWarn);
+      timeFill.classList.toggle('danger', isDanger);
+    }
 
     if (remSec <= 0) {
       clearInterval(state.timerHandle);
-      submitExam(true);
+      submitExam(true, 'time');
     }
   };
   state.timerTickFn = tick;
@@ -1061,7 +1364,7 @@ function startCountdownTimer() {
   state.timerHandle = setInterval(tick, 1000);
 }
 
-async function submitExam(isCutoff = false) {
+async function submitExam(isCutoff = false, reason = '') {
   if (state.submitting || state.sessionReplaced) return;
   if (state.uploadsInFlight > 0) {
     if (!isCutoff) {
@@ -1094,7 +1397,7 @@ async function submitExam(isCutoff = false) {
   clearTimeout(state.syncDebounceHandle);
   if (state.previewMode) {
     el('screen-exam').classList.add('hidden');
-    el('timer-pill').classList.add('hidden');
+    hideExamHud();
     el('screen-done').classList.remove('hidden');
     el('done-title').textContent = 'اكتملت معاينة المعلم';
     el('done-msg').textContent = 'تمت تجربة جميع الأسئلة بنجاح (وضع المعاينة لا يحفظ أي بيانات).';
@@ -1143,16 +1446,26 @@ async function submitExam(isCutoff = false) {
   }
 
   teardownSessionListeners();
+  exitFullscreenSafe();
   setSyncBanner('');
   clearLocalDraft(state.attempt ? state.attempt.id : null);
   clearActiveExamResume();
   el('screen-exam').classList.add('hidden');
-  el('timer-pill').classList.add('hidden');
+  hideExamHud();
   el('cheat-banner').classList.add('hidden');
   el('screen-done').classList.remove('hidden');
-  el('done-msg').textContent = isCutoff
-    ? 'انتهى الوقت المحدد للامتحان وتم تسليم الأسئلة التي قمت بحلها تلقائياً — جاري التصحيح وفي انتظار تأكيد المعلم.'
-    : 'تم استلام إجاباتك وصور الخطوات بنجاح — جاري التصحيح وستظهر النتيجة بعد تأكيد المعلم.';
+  const autoReason = reason || state.autoSubmitReason;
+  if (autoReason === 'cheat') {
+    el('done-title').textContent = '🚨 تم تسليم الامتحان تلقائياً';
+    el('done-msg').textContent =
+      'تم تسجيل الحد الأقصى لمخالفات الخروج من شاشة الامتحان (' +
+      toArabicDigits(normalizeMaxCheatExits(state.maxCheatExits)) +
+      ')، وتم حفظ وتسليم إجاباتك الحالية للمعلم تلقائياً.';
+  } else {
+    el('done-msg').textContent = isCutoff
+      ? 'انتهى الوقت المحدد للامتحان وتم تسليم الأسئلة التي قمت بحلها تلقائياً — جاري التصحيح وفي انتظار تأكيد المعلم.'
+      : 'تم استلام إجاباتك وصور الخطوات بنجاح — جاري التصحيح وستظهر النتيجة بعد تأكيد المعلم.';
+  }
 }
 
 function setAuthMode(mode) {
@@ -1239,6 +1552,223 @@ if (el('btn-continue-inapp')) {
   });
 }
 
+function populateGateFacts() {
+  const meta = state.examMeta || state.exam || {};
+  const dur = Number(meta.duration_minutes) || 0;
+  const qCount = Number(meta.question_count) || 0;
+  const maxExits = normalizeMaxCheatExits(meta.max_cheat_exits);
+
+  const durEl = el('gate-duration');
+  const qEl = el('gate-qcount');
+  const maxEl = el('gate-max-exits');
+  const r1Title = el('gate-rule-1-title');
+  const r3Title = el('gate-rule-3-title');
+  const r3Desc = el('gate-rule-3-desc');
+
+  if (durEl) durEl.textContent = dur > 0 ? (toArabicDigits(dur) + ' دقيقة') : 'حسب الإعداد';
+  if (qEl) qEl.textContent = qCount > 0 ? (toArabicDigits(qCount) + ' سؤال') : 'متعدد';
+  if (maxEl) maxEl.textContent = maxExits > 0 ? (toArabicDigits(maxExits) + ' مخالفات') : 'تسجيل فقط';
+  if (r1Title) {
+    r1Title.textContent = dur > 0
+      ? ('١) وقت الامتحان ' + toArabicDigits(dur) + ' دقيقة متصلة')
+      : '١) وقت الامتحان متصل ولا يتوقف';
+  }
+  if (r3Title && r3Desc) {
+    if (maxExits > 0) {
+      r3Title.textContent = '٣) ' + toArabicDigits(maxExits) + ' مخالفات = تسليم تلقائي فوري';
+      r3Desc.textContent = 'فعّل وضع «عدم الإزعاج» الآن. عند تسجيل ' + toArabicDigits(maxExits) + ' مخالفات خروج سيُسلَّم امتحانك تلقائياً فوراً.';
+    } else {
+      r3Title.textContent = '٣) فعّل وضع «عدم الإزعاج» الآن';
+      r3Desc.textContent = 'يتم تسجيل كل خروج وتنبيه المعلم بتوقيته ورقم السؤال.';
+    }
+  }
+}
+
+function updateGateStartButton() {
+  const startBtn = el('btn-gate-start');
+  if (!startBtn) return;
+  const checks = Array.prototype.slice.call(document.querySelectorAll('#screen-gate .rule-chk'));
+  let done = 0;
+  for (let i = 0; i < checks.length; i++) {
+    const item = checks[i].closest('.rule-item');
+    if (item) item.classList.toggle('checked', checks[i].checked);
+    if (checks[i].checked) done += 1;
+  }
+  if (state.gateCountdownSec > 0) {
+    startBtn.disabled = true;
+    startBtn.textContent = 'اقرأ التعليمات (' + toArabicDigits(state.gateCountdownSec) + ' ث) — تم تأكيد ' + toArabicDigits(done) + ' / ' + toArabicDigits(checks.length);
+  } else if (done < checks.length) {
+    startBtn.disabled = true;
+    startBtn.textContent = 'علّم على جميع القواعد أولاً (' + toArabicDigits(done) + ' / ' + toArabicDigits(checks.length) + ')';
+  } else {
+    startBtn.disabled = false;
+    startBtn.textContent = 'أوافق — ابدأ الامتحان الآن 🔒';
+  }
+}
+
+function stopGateTimer() {
+  if (state.gateTimerHandle) {
+    clearInterval(state.gateTimerHandle);
+    state.gateTimerHandle = null;
+  }
+}
+
+function openRulesGate() {
+  populateGateFacts();
+  const gateErr = el('gate-error');
+  if (gateErr) {
+    gateErr.textContent = '';
+    gateErr.classList.add('hidden');
+  }
+  const checks = document.querySelectorAll('#screen-gate .rule-chk');
+  for (let i = 0; i < checks.length; i++) {
+    checks[i].checked = false;
+  }
+  stopGateTimer();
+  state.gateCountdownSec = 5;
+  updateGateStartButton();
+  state.gateTimerHandle = setInterval(function () {
+    if (state.gateCountdownSec > 0) {
+      state.gateCountdownSec -= 1;
+      updateGateStartButton();
+    } else {
+      stopGateTimer();
+    }
+  }, 1000);
+  el('screen-login').classList.add('hidden');
+  el('screen-gate').classList.remove('hidden');
+}
+
+async function loadExamMeta() {
+  if (isTeacherPreview || (!examId && !examCode)) return;
+  try {
+    const res = await callEdge(
+      'student-auth-start',
+      { action: 'exam_meta', exam_id: examId, exam_code: examCode },
+      { retries: 0, timeoutMs: 8000 }
+    );
+    if (res && res.exam) {
+      state.examMeta = res.exam;
+      state.maxCheatExits = normalizeMaxCheatExits(res.exam.max_cheat_exits);
+      if (res.exam.title && el('hdr-title')) el('hdr-title').textContent = res.exam.title;
+      populateGateFacts();
+    }
+  } catch (_e) {
+    // non-fatal; facts update once login completes
+  }
+}
+
+async function executeExamStart(payload, autoResume) {
+  const startBtn = el('btn-start');
+  const gateBtn = el('btn-gate-start');
+  if (startBtn) {
+    startBtn.disabled = true;
+    startBtn.textContent = 'جاري الدخول...';
+  }
+  if (gateBtn) {
+    gateBtn.disabled = true;
+    gateBtn.textContent = 'جاري فتح الامتحان...';
+  }
+
+  try {
+    const res = await callEdge('student-auth-start', payload, {
+      retries: state.authMode === 'register' ? 0 : 2
+    });
+    safeStorageSet(localStorage, 'exam_student_phone', res.student.student_phone);
+
+    state.student = res.student;
+    state.exam = res.exam;
+    state.attempt = res.attempt;
+    state.maxCheatExits = normalizeMaxCheatExits(res.exam && res.exam.max_cheat_exits);
+    state.examDurationSec = Math.max(60, (Number(res.exam && res.exam.duration_minutes) || 60) * 60);
+    state.autoSubmitReason = '';
+    state.submitIdempotencyKey = generateIdempotencyKey();
+    state.questions = res.questions;
+    state.serverAnchorMs = 0;
+    state.monoAnchorMs = 0;
+    syncServerClock(res.server_now);
+    state.cheatExitCount = res.attempt.cheat_exit_count || 0;
+    state.warningShown = state.cheatExitCount > 0;
+    state.rapidPeekCount = Math.max(
+      0,
+      Number(safeStorageGet(localStorage, `exam_peeks_${res.attempt.id}`, '0') || 0) || 0
+    );
+
+    el('hdr-title').textContent = res.exam.title;
+    el('hdr-student').textContent = `${res.student.full_name} — ${res.student.student_phone}`;
+
+    if (res.attempt.status !== 'in_progress') {
+      clearActiveExamResume();
+      el('screen-login').classList.add('hidden');
+      if (el('screen-gate')) el('screen-gate').classList.add('hidden');
+      hideExamHud();
+      el('cheat-banner').classList.add('hidden');
+      el('screen-done').classList.remove('hidden');
+      el('done-msg').textContent =
+        res.attempt.status === 'confirmed'
+          ? `درجتك المعتمدة: ${res.attempt.teacher_total_score} — اضغط بالأسفل لعرض تفاصيل إجاباتك ونموذج الإجابة.`
+          : 'تم تسليم هذا الامتحان مسبقاً — في انتظار مراجعة وتأكيد المعلم.';
+      return;
+    }
+
+    const savedMap = new Map((res.saved_answers || []).map((a) => [a.question_id, a]));
+    const localDraft = loadLocalDraft(res.attempt.id);
+    let needsDraftSync = false;
+
+    for (const q of state.questions) {
+      const prev = savedMap.get(q.id);
+      const draft = localDraft[q.id];
+      const merged = mergeAnswerWithDraft(prev, draft);
+      if (merged.needsSync) needsDraftSync = true;
+
+      state.answers[q.id] = {
+        selected_choice: merged.selected_choice,
+        template_values: merged.template_values,
+        dirty: Boolean(draft && draft.dirty),
+        timeDirty: false,
+        editRev: 0,
+        photo_path: prev && prev.photo_path != null ? prev.photo_path : null,
+        local_preview_url: prev && prev.photo_preview_url != null ? prev.photo_preview_url : null,
+        first_opened_at: prev && prev.first_opened_at != null ? prev.first_opened_at : null,
+        last_closed_at: prev && prev.last_closed_at != null ? prev.last_closed_at : null,
+        total_seconds: prev && prev.total_seconds != null ? prev.total_seconds : 0,
+        reopen_count: prev && prev.reopen_count != null ? prev.reopen_count : 0,
+        has_local_photo: Boolean(prev && prev.photo_path)
+      };
+    }
+
+    saveActiveExamResume(res.student.student_phone, payload.pin_code);
+    stopGateTimer();
+    el('screen-login').classList.add('hidden');
+    if (el('screen-gate')) el('screen-gate').classList.add('hidden');
+    el('screen-exam').classList.remove('hidden');
+    showViolationBanner();
+
+    setupAntiCheatListeners();
+    acquireWakeLock();
+    startCountdownTimer();
+    prefetchExamDiagrams(state.questions.map((q) => q.diagram_url));
+    openQuestionAt(0);
+    if (needsDraftSync) syncProgress();
+    state.syncHandle = setInterval(() => syncProgress(), 30000);
+  } catch (err) {
+    stopGateTimer();
+    if (el('screen-gate')) el('screen-gate').classList.add('hidden');
+    el('screen-login').classList.remove('hidden');
+    if (autoResume) {
+      clearActiveExamResume();
+      el('login-error').textContent = '';
+    } else {
+      el('login-error').textContent = err.message;
+    }
+    if (startBtn) {
+      startBtn.disabled = false;
+      startBtn.textContent = 'متابعة لقراءة التعليمات ←';
+    }
+    updateGateStartButton();
+  }
+}
+
 async function startExamFlow(opts) {
   const autoResume = Boolean(opts && opts.autoResume);
   el('login-error').textContent = '';
@@ -1301,94 +1831,32 @@ async function startExamFlow(opts) {
     };
   }
 
-  const startBtn = el('btn-start');
-  startBtn.disabled = true;
-  startBtn.textContent = 'جاري الدخول...';
-
-  try {
-    const res = await callEdge('student-auth-start', payload, {
-      retries: state.authMode === 'register' ? 0 : 2
-    });
-    safeStorageSet(localStorage, 'exam_student_phone', res.student.student_phone);
-
-    state.student = res.student;
-    state.exam = res.exam;
-    state.attempt = res.attempt;
-    state.submitIdempotencyKey = generateIdempotencyKey();
-    state.questions = res.questions;
-    state.serverAnchorMs = 0;
-    state.monoAnchorMs = 0;
-    syncServerClock(res.server_now);
-    state.cheatExitCount = res.attempt.cheat_exit_count || 0;
-    state.warningShown = state.cheatExitCount > 0;
-    state.rapidPeekCount = Math.max(
-      0,
-      Number(safeStorageGet(localStorage, `exam_peeks_${res.attempt.id}`, '0') || 0) || 0
-    );
-
-    el('hdr-title').textContent = res.exam.title;
-    el('hdr-student').textContent = `${res.student.full_name} — ${res.student.student_phone}`;
-
-    if (res.attempt.status !== 'in_progress') {
-      clearActiveExamResume();
-      el('screen-login').classList.add('hidden');
-      el('cheat-banner').classList.add('hidden');
-      el('screen-done').classList.remove('hidden');
-      el('done-msg').textContent =
-        res.attempt.status === 'confirmed'
-          ? `درجتك المعتمدة: ${res.attempt.teacher_total_score} — اضغط بالأسفل لعرض تفاصيل إجاباتك ونموذج الإجابة.`
-          : 'تم تسليم هذا الامتحان مسبقاً — في انتظار مراجعة وتأكيد المعلم.';
-      return;
-    }
-
-    const savedMap = new Map((res.saved_answers || []).map((a) => [a.question_id, a]));
-    const localDraft = loadLocalDraft(res.attempt.id);
-    let needsDraftSync = false;
-
-    for (const q of state.questions) {
-      const prev = savedMap.get(q.id);
-      const draft = localDraft[q.id];
-      const merged = mergeAnswerWithDraft(prev, draft);
-      if (merged.needsSync) needsDraftSync = true;
-
-      state.answers[q.id] = {
-        selected_choice: merged.selected_choice,
-        template_values: merged.template_values,
-        dirty: Boolean(draft && draft.dirty),
-        timeDirty: false,
-        editRev: 0,
-        photo_path: prev && prev.photo_path != null ? prev.photo_path : null,
-        local_preview_url: prev && prev.photo_preview_url != null ? prev.photo_preview_url : null,
-        first_opened_at: prev && prev.first_opened_at != null ? prev.first_opened_at : null,
-        last_closed_at: prev && prev.last_closed_at != null ? prev.last_closed_at : null,
-        total_seconds: prev && prev.total_seconds != null ? prev.total_seconds : 0,
-        reopen_count: prev && prev.reopen_count != null ? prev.reopen_count : 0,
-        has_local_photo: Boolean(prev && prev.photo_path)
-      };
-    }
-
-    saveActiveExamResume(res.student.student_phone, payload.pin_code);
-    el('screen-login').classList.add('hidden');
-    el('screen-exam').classList.remove('hidden');
-    showViolationBanner();
-
-    setupAntiCheatListeners();
-    acquireWakeLock();
-    startCountdownTimer();
-    prefetchExamDiagrams(state.questions.map((q) => q.diagram_url));
-    openQuestionAt(0);
-    if (needsDraftSync) syncProgress();
-    state.syncHandle = setInterval(() => syncProgress(), 30000);
-  } catch (err) {
-    if (autoResume) {
-      clearActiveExamResume();
-      el('login-error').textContent = '';
-    } else {
-      el('login-error').textContent = err.message;
-    }
-    startBtn.disabled = false;
-    startBtn.textContent = 'بدء الامتحان الآن';
+  if (autoResume) {
+    await executeExamStart(payload, true);
+    return;
   }
+
+  state.pendingStartPayload = payload;
+  openRulesGate();
+}
+
+const gateChecks = document.querySelectorAll('#screen-gate .rule-chk');
+for (let i = 0; i < gateChecks.length; i++) {
+  gateChecks[i].addEventListener('change', updateGateStartButton);
+}
+if (el('btn-gate-back')) {
+  el('btn-gate-back').addEventListener('click', () => {
+    stopGateTimer();
+    if (el('screen-gate')) el('screen-gate').classList.add('hidden');
+    el('screen-login').classList.remove('hidden');
+  });
+}
+if (el('btn-gate-start')) {
+  el('btn-gate-start').addEventListener('click', () => {
+    if (!state.pendingStartPayload) return;
+    requestFullscreenSafe();
+    executeExamStart(state.pendingStartPayload, false);
+  });
 }
 
 el('btn-start').onclick = () => startExamFlow();
@@ -1450,6 +1918,8 @@ async function initTeacherPreview() {
     state.previewMode = true;
     state.student = data.student;
     state.exam = data.exam;
+    state.examDurationSec = Math.max(60, (Number(data.exam && data.exam.duration_minutes) || 60) * 60);
+    state.maxCheatExits = normalizeMaxCheatExits(data.exam && data.exam.max_cheat_exits);
     state.attempt = data.attempt;
     state.questions = data.questions || [];
     syncServerClock(data.server_now);
@@ -1504,4 +1974,5 @@ function tryAutoResumeExam() {
 }
 
 initTeacherPreview();
+loadExamMeta();
 tryAutoResumeExam();

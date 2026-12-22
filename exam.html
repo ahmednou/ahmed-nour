@@ -16,15 +16,31 @@
   <div class="exam-shell">
     <div id="exam-chrome" class="exam-chrome">
       <header class="exam-topbar">
-        <div style="display:flex;align-items:center;gap:10px;">
-          <img src="assets/logo.png" alt="شعار أ/ أحمد نورالدين" class="topbar-logo">
-          <div>
-            <div id="hdr-title" style="font-weight:900;font-size:0.95rem;">امتحان الرياضيات</div>
-            <div id="hdr-student" style="font-size:0.75rem;color:#cbd5e1;">أ/ أحمد نورالدين</div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;">
+          <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+            <img src="assets/logo.png" alt="شعار أ/ أحمد نورالدين" class="topbar-logo">
+            <div style="min-width:0;">
+              <div id="hdr-title" style="font-weight:900;font-size:0.92rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">امتحان الرياضيات</div>
+              <div id="hdr-student" style="font-size:0.74rem;color:#cbd5e1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">أ/ أحمد نورالدين</div>
+            </div>
+          </div>
+          <span id="fs-status-badge" class="fs-badge hidden">🔒 مراقَب</span>
+        </div>
+
+        <div id="exam-hud" class="hud-strip hidden">
+          <div id="hud-timer" class="hud-box hud-timer">
+            <div class="hud-label">⏱️ الوقت المتبقي</div>
+            <div id="timer-pill" class="hud-val timer-pill hidden">--:--</div>
+          </div>
+          <div id="hud-strikes" class="hud-box hud-strikes">
+            <div class="hud-label">🚨 مخالفات الخروج</div>
+            <div id="strikes-pill" class="hud-val">٠</div>
           </div>
         </div>
-        <div id="timer-pill" class="timer-pill hidden">--:--</div>
       </header>
+      <div id="time-track" class="time-track hidden">
+        <div id="time-fill" class="time-fill"></div>
+      </div>
 
       <div id="cheat-banner" class="cheat-banner hidden"></div>
       <div id="sync-banner" class="sync-banner hidden" role="status" aria-live="polite"></div>
@@ -101,7 +117,65 @@
         <p id="inapp-confirm-copy-status" class="inapp-copy-status hidden"></p>
       </div>
 
-      <button id="btn-start" type="button" class="btn-primary" style="margin-top:12px;">بدء الامتحان الآن</button>
+      <button id="btn-start" type="button" class="btn-primary" style="margin-top:12px;">متابعة لقراءة التعليمات ←</button>
+    </section>
+
+    <!-- Screen 1.5: Mandatory Rules & Time Gate (Before Timer Starts) -->
+    <section id="screen-gate" class="exam-card hidden" aria-labelledby="gate-heading">
+      <div class="gate-hero">
+        <h2 id="gate-heading">📋 اقرأ التعليمات قبل بدء العداد</h2>
+        <div class="gate-facts-grid">
+          <div class="gate-fact-pill">
+            <div class="k">مدة الامتحان</div>
+            <div id="gate-duration" class="v">--</div>
+          </div>
+          <div class="gate-fact-pill">
+            <div class="k">عدد الأسئلة</div>
+            <div id="gate-qcount" class="v">--</div>
+          </div>
+          <div class="gate-fact-pill">
+            <div class="k">حد الخروج</div>
+            <div id="gate-max-exits" class="v">--</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="gate-sub">
+        ⚠️ ضع علامة (✓) على كل قاعدة بعد قراءتها لتفعيل زر بدء الامتحان.
+      </div>
+
+      <label class="rule-item">
+        <input type="checkbox" class="rule-chk">
+        <div>
+          <div id="gate-rule-1-title" class="rule-title">١) وقت الامتحان متصل ولا يتوقف</div>
+          <div class="rule-desc">العداد يبدأ فور الضغط على «أوافق — ابدأ الامتحان الآن» ولا يتوقف عند المكالمات أو ضعف الإنترنت.</div>
+        </div>
+      </label>
+
+      <label class="rule-item">
+        <input type="checkbox" class="rule-chk">
+        <div>
+          <div class="rule-title">٢) لا تقفل الشاشة ولا تخرج من الصفحة</div>
+          <div class="rule-desc">الشاشة ستبقى مضاءة تلقائياً أثناء الحل في الكراسة. الضغط على زر القفل (الباور) أو الخروج لأي تطبيق أو تقسيم الشاشة أو الخروج من ملء الشاشة يُحتسب مخالفة.</div>
+        </div>
+      </label>
+
+      <label class="rule-item">
+        <input type="checkbox" class="rule-chk">
+        <div>
+          <div id="gate-rule-3-title" class="rule-title">٣) فعّل وضع «عدم الإزعاج» الآن</div>
+          <div id="gate-rule-3-desc" class="rule-desc">يتم تسجيل كل خروج وتنبيه المعلم بتوقيته ورقم السؤال.</div>
+        </div>
+      </label>
+
+      <p id="gate-error" class="inline-error hidden"></p>
+      <button id="btn-gate-start" type="button" class="btn-primary" disabled>
+        اقرأ التعليمات (٥ ث) — تم تأكيد ٠ / ٣
+      </button>
+      <button id="btn-gate-back" type="button" class="btn-secondary" style="width:100%;margin-top:8px;">
+        ← رجوع لتعديل البيانات
+      </button>
+      <div class="gate-hint">العدّاد لن يبدأ إلا بعد ضغطك على زر البدء بالأعلى</div>
     </section>
 
     <!-- Screen 2: Active Exam -->

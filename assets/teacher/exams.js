@@ -1,4 +1,4 @@
-import { escapeHtml, normalizeExamShortCode } from '../core/exam-core.js';
+import { escapeHtml, normalizeExamShortCode, normalizeMaxCheatExits } from '../core/exam-core.js';
 import { renderMathInlineHtml, renderModelAnswerBlocksHtml } from '../core/math-html.js';
 import { EGYPT_GRADES } from '../core/grades.js';
 
@@ -161,6 +161,7 @@ export function renderExams(state, { getSupabase, refreshAll }) {
           <strong style="font-size:0.96rem;">${escapeHtml(ex.title)}</strong>
           <div style="font-size:0.8rem;color:var(--slate-600);margin-top:2px;">
             ${escapeHtml(ex.grade_level || '')} • المدة: <strong>${escapeHtml(ex.duration_minutes)} دقيقة</strong>
+            • حد الخروج: <strong>${Number(ex.max_cheat_exits) > 0 ? `${escapeHtml(ex.max_cheat_exits)} مخالفات` : 'تحذير فقط'}</strong>
             ${shortCode ? ` • كود: <span class="badge badge-info math-ltr">e/?c=${escapeHtml(shortCode)}</span>` : ''}
           </div>
           <div style="font-size:0.78rem;color:var(--slate-700);margin-top:4px;">
@@ -185,6 +186,10 @@ export function renderExams(state, { getSupabase, refreshAll }) {
           <div>
             <label class="field-label" style="margin-top:0;">مدة الامتحان (بالدقائق)</label>
             <input type="number" min="5" max="300" class="exam-input math-ltr inp-dur" value="${escapeHtml(ex.duration_minutes)}">
+          </div>
+          <div>
+            <label class="field-label" style="margin-top:0;">حد مخالفات التسليم التلقائي (0 = إيقاف)</label>
+            <input type="number" min="0" max="20" class="exam-input math-ltr inp-max-exits" value="${escapeHtml(ex.max_cheat_exits ?? 0)}">
           </div>
           <div>
             <label class="field-label" style="margin-top:0;">كود مختصر للرابط (اختياري)</label>
@@ -214,6 +219,7 @@ export function renderExams(state, { getSupabase, refreshAll }) {
       if (saveTimeBtn.disabled) return;
       const msg = card.querySelector('.time-msg');
       const dur = Number(card.querySelector('.inp-dur').value);
+      const maxExitsVal = normalizeMaxCheatExits(card.querySelector('.inp-max-exits')?.value);
       const rawCode = card.querySelector('.inp-short-code').value.trim();
       const shortCodeVal = rawCode ? normalizeExamShortCode(rawCode) : null;
       const openVal = card.querySelector('.inp-open').value;
@@ -234,6 +240,7 @@ export function renderExams(state, { getSupabase, refreshAll }) {
           .from('exams')
           .update({
             duration_minutes: dur,
+            max_cheat_exits: maxExitsVal,
             short_code: shortCodeVal,
             open_at: new Date(openVal).toISOString(),
             close_at: new Date(closeVal).toISOString()

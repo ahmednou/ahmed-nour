@@ -61,7 +61,20 @@ serve(async (req) => {
     if (body.action === 'sync') {
       const answers = Array.isArray(body.answers) ? body.answers : [];
       const events = Array.isArray(body.events) ? body.events : [];
-      const CHEAT_EVENTS = new Set(['tab_hidden', 'tab_visible', 'rapid_exits', 'warning_shown', 'session_resume']);
+      const CHEAT_EVENTS = new Set([
+        'tab_hidden',
+        'tab_visible',
+        'window_blur',
+        'rapid_exits',
+        'warning_shown',
+        'session_resume',
+        'fullscreen_exit',
+        'split_screen',
+        'copy_paste',
+        'screenshot_key',
+        'devtools_key',
+        'auto_submit_cheat'
+      ]);
 
       const validRows = [];
       if (answers.length > 0) {
@@ -151,10 +164,20 @@ serve(async (req) => {
         }
       }
 
+      const { data: examMeta } = await admin
+        .from('exams')
+        .select('max_cheat_exits')
+        .eq('id', attempt.exam_id)
+        .maybeSingle();
+      const maxCheatExits = Math.max(0, Number(examMeta?.max_cheat_exits ?? 0));
+      const forceSubmit = maxCheatExits > 0 && cheatExitCount >= maxCheatExits;
+
       return jsonResponse({
         ok: true,
         server_now: new Date().toISOString(),
-        cheat_exit_count: cheatExitCount
+        cheat_exit_count: cheatExitCount,
+        max_cheat_exits: maxCheatExits,
+        force_submit: forceSubmit
       });
     }
 

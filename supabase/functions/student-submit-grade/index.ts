@@ -1,7 +1,7 @@
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
 import { encodeBase64 } from 'https://deno.land/std@0.224.0/encoding/base64.ts';
 import { createCorsResponder } from '../_shared/cors.ts';
-import { getAdminClient } from '../_shared/supabase.ts';
+import { getAdminClient, verifyTeacherJwt } from '../_shared/supabase.ts';
 import {
   getPacificDayKey,
   pickAvailableGeminiKeys,
@@ -243,6 +243,43 @@ serve(async (req) => {
 
   try {
     const body = await req.json();
+
+    if (body.action === 'regrade') {
+      const auth = await verifyTeacherJwt(req);
+      if (!auth.ok) return jsonResponse({ error: auth.error }, 401);
+
+      const attemptId = String(body.attempt_id ?? '').trim();
+      if (!attemptId) return jsonResponse({ error: 'attempt_id مطلوب.' }, 400);
+
+      const { data: existingAttempt } = await auth.admin
+        .from('exam_attempts')
+        .select('*')
+        .eq('id', attemptId)
+        .maybeSingle();
+
+      if (!existingAttempt) {
+        return jsonResponse({ error: 'المحاولة غير موجودة.' }, 404);
+      }
+      if (existingAttempt.status === 'in_progress') {
+        return jsonResponse({ error: 'لا يمكن إعادة تصحيح محاولة ما زالت قيد الحل.' }, 409);
+      }
+
+      const { error: upErr } = await auth.admin
+        .from('exam_attempts')
+        .update({ status: 'grading' })
+        .eq('id', attemptId);
+      if (upErr) throw upErr;
+
+      const task = gradeAttemptInBackground({ ...existingAttempt, status: 'grading' });
+      if (typeof EdgeRuntime !== 'undefined' && EdgeRuntime?.waitUntil) {
+        EdgeRuntime.waitUntil(task);
+      } else {
+        await task;
+      }
+
+      return jsonResponse({ ok: true, status: 'grading', attempt_id: attemptId });
+    }
+
     const token = req.headers.get('x-session-token') || body.session_token;
     if (!token) return jsonResponse({ error: 'Missing session_token' }, 401);
 

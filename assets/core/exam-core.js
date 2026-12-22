@@ -938,7 +938,13 @@ const ATTEMPT_EVENT_LABELS_AR = {
   session_resume: '🔄 أعاد فتح الامتحان (تحديث صفحة أو دخول من جهاز آخر)',
   camera_fallback_open: '📷 فتح الكاميرا أو معرض الصور لرفع خطوات الحل',
   window_blur: '🚪 خرج من نافذة الامتحان',
-  window_focus: '↩️ رجع لنافذة الامتحان'
+  window_focus: '↩️ رجع لنافذة الامتحان',
+  fullscreen_exit: '⛶ خرج من وضع ملء الشاشة',
+  split_screen: '🪟 فتح تقسيم الشاشة أو نافذة عائمة',
+  copy_paste: '📋 محاولة نسخ أو لصق أو قائمة يمنى',
+  screenshot_key: '📸 محاولة لقطة شاشة (PrintScreen)',
+  devtools_key: '🛠️ محاولة فتح أدوات المطور',
+  auto_submit_cheat: '🚨 تم التسليم التلقائي الإجباري بسبب تجاوز حد مخالفات الخروج'
 };
 
 export function formatAttemptEventAr(eventType) {
@@ -1159,4 +1165,31 @@ export function computeRotatedBoxSize(width, height, angleDeg) {
     return { width: h, height: w };
   }
   return { width: w, height: h };
+}
+
+export function normalizeMaxCheatExits(raw) {
+  const s = toAsciiDigits(raw).trim();
+  if (!s) return 0;
+  const n = Math.floor(Number(s));
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return n > 20 ? 20 : n;
+}
+
+export function shouldAutoSubmitForCheating(cheatExitCount, maxCheatExits) {
+  const limit = normalizeMaxCheatExits(maxCheatExits);
+  if (limit <= 0) return false;
+  const count = Math.max(0, Math.floor(Number(cheatExitCount) || 0));
+  return count >= limit;
+}
+
+export function isLikelySplitScreen(metrics) {
+  const m = metrics || {};
+  const innerW = Number(m.innerWidth) || 0;
+  const innerH = Number(m.innerHeight) || 0;
+  const baseW = Number(m.baselineWidth) || 0;
+  const baseH = Number(m.baselineHeight) || 0;
+  if (!innerW || !innerH || !baseW || !baseH) return false;
+  if (innerW < baseW * 0.75) return true;
+  if (innerH < baseH * 0.70) return !Boolean(m.isInputFocused);
+  return false;
 }

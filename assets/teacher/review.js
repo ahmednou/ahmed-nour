@@ -386,6 +386,47 @@ async function deleteAttemptOnly(state, attempt, ctx) {
   }
 }
 
+async function regradeAttemptWithAi(state, attempt, ctx, btnEl) {
+  const name = attempt.student?.full_name || 'الطالب';
+  if (!confirm(`هل تريد إعادة تصحيح محاولة "${name}" بالذكاء الاصطناعي الآن؟ (سيُحدَّث تقييم الأسئلة الكتابية والصور بالمفتاح النشط حالياً)`)) {
+    return;
+  }
+  const supabase = ctx.getSupabase();
+  if (!supabase) return;
+  const origText = btnEl ? btnEl.textContent : '';
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.textContent = '⏳ جاري إعادة التصحيح...';
+  }
+  try {
+    const { data, error } = await supabase.functions.invoke('student-submit-grade', {
+      body: { action: 'regrade', attempt_id: attempt.id }
+    });
+    if (error) {
+      let msg = error.message || 'تعذر بدء إعادة التصحيح.';
+      try {
+        const errCtx = await error.context?.json?.();
+        if (errCtx?.error) msg = errCtx.error;
+      } catch {
+        // ignore parse fallback
+      }
+      throw new Error(msg);
+    }
+    if (!data?.ok) throw new Error(data?.error || 'تعذر بدء إعادة التصحيح.');
+    alert('تم بدء إعادة التصحيح بالذكاء الاصطناعي. سيتم تحديث النتائج خلال ثوانٍ.');
+    setTimeout(() => {
+      if (typeof ctx.refreshAll === 'function') ctx.refreshAll();
+    }, 6000);
+  } catch (err) {
+    alert(`تعذر إعادة التصحيح: ${err.message}`);
+  } finally {
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.textContent = origText || '🔄 إعادة التصحيح بالـ AI';
+    }
+  }
+}
+
 function renderStudentQueue(wrap, state, ctx) {
   const attempts = state.attempts ?? [];
   const nowMs = Date.now();
@@ -458,6 +499,7 @@ function renderStudentQueue(wrap, state, ctx) {
           <span class="math-ltr">${escapeHtml(totalScore)} / ${escapeHtml(maxTotal)}</span>
         </div>
         ${!isLive ? '<button type="button" class="btn-secondary wa-queue-btn" style="padding:7px 11px;border-color:#16a34a;color:#15803d;">💬 واتس</button>' : ''}
+        ${!isLive ? '<button type="button" class="btn-secondary regrade-queue-btn" style="padding:8px 12px;border-color:var(--primary);color:var(--primary);">🔄 إعادة التصحيح بالـ AI</button>' : ''}
         <button type="button" class="btn-warn retake-attempt-btn" style="padding:8px 12px;">🔄 إعادة الامتحان</button>
         <button type="button" class="btn-danger delete-attempt-btn" style="padding:8px 12px;">🗑️ حذف المحاولة</button>
         <button type="button" class="${isLive ? 'btn-secondary' : 'btn-primary'} open-attempt-btn" style="padding:10px 18px;">
@@ -467,6 +509,10 @@ function renderStudentQueue(wrap, state, ctx) {
     `;
     const waQueueBtn = card.querySelector('.wa-queue-btn');
     if (waQueueBtn) waQueueBtn.onclick = () => openWhatsAppShareModal(state, a);
+    const regradeQueueBtn = card.querySelector('.regrade-queue-btn');
+    if (regradeQueueBtn) {
+      regradeQueueBtn.onclick = () => regradeAttemptWithAi(state, a, ctx, regradeQueueBtn);
+    }
     card.querySelector('.open-attempt-btn').onclick = () => openStudentAttempt(state, a.id, ctx);
     const retakeQueueBtn = card.querySelector('.retake-attempt-btn');
     retakeQueueBtn.onclick = async () => {
@@ -1274,6 +1320,7 @@ async function renderStudentGradingView(wrap, state, attempt, ctx, seq) {
       <button type="button" class="btn-primary view-mode-btn" style="padding:8px 12px;">
         ${viewMode === 'list' ? '🃏 التبديل لسؤال بسؤال' : '📋 التبديل لوضع القائمة'}
       </button>
+      ${!readOnly ? '<button type="button" class="btn-secondary regrade-top-btn" style="padding:8px 12px;border-color:var(--primary);color:var(--primary);">🔄 إعادة التصحيح بالـ AI</button>' : ''}
       <button type="button" class="btn-warn retake-top-btn" style="padding:8px 12px;">🔄 إعادة الامتحان</button>
     </div>
   `;
@@ -1284,6 +1331,10 @@ async function renderStudentGradingView(wrap, state, attempt, ctx, seq) {
     state.activeQuestionIndex = 0;
     renderReviewWorkspace(state, ctx);
   };
+  const regradeTopBtn = topbar.querySelector('.regrade-top-btn');
+  if (regradeTopBtn) {
+    regradeTopBtn.onclick = () => regradeAttemptWithAi(state, attempt, ctx, regradeTopBtn);
+  }
   const retakeTopBtn = topbar.querySelector('.retake-top-btn');
   retakeTopBtn.onclick = async () => {
     if (retakeTopBtn.disabled) return;

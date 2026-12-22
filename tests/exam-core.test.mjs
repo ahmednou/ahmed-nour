@@ -65,7 +65,10 @@ import {
   buildWhatsAppExamReport,
   isFrameMostlyBlack,
   normalizeRotationDeg,
-  computeRotatedBoxSize
+  computeRotatedBoxSize,
+  normalizeMaxCheatExits,
+  shouldAutoSubmitForCheating,
+  isLikelySplitScreen
 } from '../assets/core/exam-core.js';
 import {
   renderMathInlineHtml,
@@ -962,4 +965,84 @@ test('normalizeRotationDeg and computeRotatedBoxSize snap angles and swap 90/270
   assert.deepEqual(computeRotatedBoxSize(1000, 600, 90), { width: 600, height: 1000 });
   assert.deepEqual(computeRotatedBoxSize(1000, 600, 180), { width: 1000, height: 600 });
   assert.deepEqual(computeRotatedBoxSize(1000, 600, 270), { width: 600, height: 1000 });
+});
+
+test('normalizeMaxCheatExits handles Arabic digits, bounds 0..20, and defaults invalid to 0', () => {
+  assert.equal(normalizeMaxCheatExits('٣'), 3);
+  assert.equal(normalizeMaxCheatExits('5'), 5);
+  assert.equal(normalizeMaxCheatExits(-2), 0);
+  assert.equal(normalizeMaxCheatExits(99), 20);
+  assert.equal(normalizeMaxCheatExits(''), 0);
+  assert.equal(normalizeMaxCheatExits(null), 0);
+  assert.equal(normalizeMaxCheatExits('abc'), 0);
+});
+
+test('shouldAutoSubmitForCheating enforces positive limit and disables when limit is 0', () => {
+  assert.equal(shouldAutoSubmitForCheating(3, 3), true);
+  assert.equal(shouldAutoSubmitForCheating(4, 3), true);
+  assert.equal(shouldAutoSubmitForCheating(2, 3), false);
+  assert.equal(shouldAutoSubmitForCheating(5, 0), false);
+  assert.equal(shouldAutoSubmitForCheating(10, -1), false);
+});
+
+test('isLikelySplitScreen ignores soft keyboard height shrink and flags real split-screen', () => {
+  assert.equal(
+    isLikelySplitScreen({
+      innerWidth: 390,
+      innerHeight: 460,
+      baselineWidth: 390,
+      baselineHeight: 800,
+      isInputFocused: true
+    }),
+    false
+  );
+  assert.equal(
+    isLikelySplitScreen({
+      innerWidth: 390,
+      innerHeight: 780,
+      baselineWidth: 390,
+      baselineHeight: 800,
+      isInputFocused: false
+    }),
+    false
+  );
+  assert.equal(
+    isLikelySplitScreen({
+      innerWidth: 260,
+      innerHeight: 800,
+      baselineWidth: 390,
+      baselineHeight: 800,
+      isInputFocused: false
+    }),
+    true
+  );
+  assert.equal(
+    isLikelySplitScreen({
+      innerWidth: 390,
+      innerHeight: 500,
+      baselineWidth: 390,
+      baselineHeight: 800,
+      isInputFocused: false
+    }),
+    true
+  );
+  assert.equal(
+    isLikelySplitScreen({ innerWidth: 390, innerHeight: 500, baselineWidth: 0, baselineHeight: 0 }),
+    false
+  );
+});
+
+test('formatAttemptEventAr translates hardened anti-cheat event types', () => {
+  for (const ev of [
+    'fullscreen_exit',
+    'split_screen',
+    'copy_paste',
+    'screenshot_key',
+    'devtools_key',
+    'auto_submit_cheat'
+  ]) {
+    const label = formatAttemptEventAr(ev);
+    assert.notEqual(label, ev, `Missing Arabic label for ${ev}`);
+    assert.match(label, /[\u0600-\u06FF]/);
+  }
 });
