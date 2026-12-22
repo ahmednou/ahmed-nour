@@ -60,6 +60,11 @@ test.describe('Static ES2019 & Syntax Compatibility', () => {
     }
     expect(violations, `ES2020+ syntax found:\n${violations.join('\n')}`).toEqual([]);
   });
+
+  test('exam.html has no type="password" inputs that trigger browser Save Password popups', () => {
+    const html = fs.readFileSync(path.join(REPO_ROOT, 'exam.html'), 'utf8');
+    expect(html).not.toMatch(/<input[^>]*type=["']password["']/i);
+  });
 });
 
 test.describe('Device Matrix Page Health & Overflow', () => {
@@ -76,11 +81,28 @@ test.describe('Device Matrix Page Health & Overflow', () => {
   }
 
   test('active exam runner (MCQ, written template, diagram) has 0 overflow & 0 errors', async ({ page }) => {
+    await page.addInitScript(() => {
+      window.__canvasFillViolations = [];
+      const origFillText = CanvasRenderingContext2D.prototype.fillText;
+      CanvasRenderingContext2D.prototype.fillText = function (text, ...rest) {
+        const s = String(text != null ? text : '');
+        if (/[\u2066\u2069]|\[frac\(|\[sqrt\(|\[v:/.test(s)) {
+          window.__canvasFillViolations.push(s);
+        }
+        return origFillText.call(this, text, ...rest);
+      };
+    });
     const monitors = attachPageMonitors(page);
     await installExamMocks(page);
     await startMockExam(page);
 
-    // Q1: MCQ with interval notation
+    // Brief window.blur while page stays visible (e.g. browser popup) must NOT count as a cheat strike
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await page.waitForTimeout(600);
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(page.locator('#strikes-pill')).toContainText('٠');
+
+    // Q1: MCQ with LRI/PDI Latin math + interval notation
     await assertNoBrokenImages(page);
     await assertNoHorizontalOverflow(page, 'active-exam Q1');
     await page.locator('#q-choices .choice-btn').first().click();
@@ -96,6 +118,9 @@ test.describe('Device Matrix Page Health & Overflow', () => {
     await page.waitForTimeout(350);
     await assertNoBrokenImages(page);
     await assertNoHorizontalOverflow(page, 'active-exam Q3');
+
+    const canvasViolations = await page.evaluate(() => window.__canvasFillViolations || []);
+    expect(canvasViolations, `Unsafe Canvas fillText BiDi/shortcode strings: ${JSON.stringify(canvasViolations)}`).toEqual([]);
 
     monitors.assertClean();
   });

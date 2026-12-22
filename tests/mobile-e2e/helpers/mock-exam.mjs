@@ -13,7 +13,7 @@ export const MOCK_QUESTIONS = [
     question_type: 'mcq',
     max_points: 1,
     require_photo: false,
-    prompt_text: 'أوجد قيمة س إذا كان ٢س + ٣ = ١١ و كان الناتج ينتمي إلى ]−∞ ، ٥[',
+    prompt_text: 'ما معادلة محور تماثل الدالة التربيعية \u2066f\u2069 حيث \u2066f(x) = (x - 5)^2 + 2\u2069 وينتمي إلى ]−∞ ، ٥[ ؟',
     choices: ['٢', '٣', '٤', '٥'],
     diagram_url: null,
     answer_template: null
