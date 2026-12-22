@@ -351,8 +351,26 @@ function renderStudentQueue(wrap, state, ctx) {
     const waQueueBtn = card.querySelector('.wa-queue-btn');
     if (waQueueBtn) waQueueBtn.onclick = () => openWhatsAppShareModal(state, a);
     card.querySelector('.open-attempt-btn').onclick = () => openStudentAttempt(state, a.id, ctx);
-    card.querySelector('.retake-attempt-btn').onclick = () => resetAttemptForRetake(state, a, ctx);
-    card.querySelector('.delete-attempt-btn').onclick = () => deleteAttemptOnly(state, a, ctx);
+    const retakeQueueBtn = card.querySelector('.retake-attempt-btn');
+    retakeQueueBtn.onclick = async () => {
+      if (retakeQueueBtn.disabled) return;
+      retakeQueueBtn.disabled = true;
+      try {
+        await resetAttemptForRetake(state, a, ctx);
+      } finally {
+        retakeQueueBtn.disabled = false;
+      }
+    };
+    const deleteQueueBtn = card.querySelector('.delete-attempt-btn');
+    deleteQueueBtn.onclick = async () => {
+      if (deleteQueueBtn.disabled) return;
+      deleteQueueBtn.disabled = true;
+      try {
+        await deleteAttemptOnly(state, a, ctx);
+      } finally {
+        deleteQueueBtn.disabled = false;
+      }
+    };
     wrap.appendChild(card);
   }
 }
@@ -516,7 +534,7 @@ function renderFinalConfirmCard(wrap, state, attempt, deckLength, ctx, { readOnl
   card.innerHTML = `
     <div style="text-align:center;padding:12px 0;">
       <div style="font-size:0.95rem;color:var(--slate-600);font-weight:800;">النتيجة النهائية للطالب</div>
-      <div class="math-ltr" style="font-size:2.4rem;font-weight:900;color:var(--primary);margin:8px 0;">
+      <div class="math-ltr final-total-val" style="font-size:2.4rem;font-weight:900;color:var(--primary);margin:8px 0;">
         ${escapeHtml(totalScore)} / ${escapeHtml(maxTotal)}
       </div>
       ${readOnly
@@ -751,26 +769,33 @@ function attachTeacherNoteControls(panelHost, supabase, ans, audioUrl, { readOnl
         <button type="button" class="btn-danger delete-audio-btn" style="padding:6px 10px;font-size:0.8rem;">🗑️ حذف الصوت</button>
       </div>
     `;
-    playerWrap.querySelector('.delete-audio-btn').onclick = async () => {
+    const delAudioBtn = playerWrap.querySelector('.delete-audio-btn');
+    delAudioBtn.onclick = async () => {
+      if (delAudioBtn.disabled) return;
       if (!confirm('هل تريد حذف الملاحظة الصوتية لهذا السؤال؟')) return;
-      const oldPath = ans.teacher_audio_path;
-      const { error } = await supabase
-        .from('attempt_answers')
-        .update({ teacher_audio_path: null })
-        .eq('id', ans.id);
-      if (error) {
-        voiceStatus.style.color = '#991b1b';
-        voiceStatus.textContent = `تعذر حذف الصوت: ${error.message}`;
-        return;
+      delAudioBtn.disabled = true;
+      try {
+        const oldPath = ans.teacher_audio_path;
+        const { error } = await supabase
+          .from('attempt_answers')
+          .update({ teacher_audio_path: null })
+          .eq('id', ans.id);
+        if (error) {
+          voiceStatus.style.color = '#991b1b';
+          voiceStatus.textContent = `تعذر حذف الصوت: ${error.message}`;
+          return;
+        }
+        if (oldPath) {
+          await supabase.storage.from('exam-uploads').remove([oldPath]);
+        }
+        ans.teacher_audio_path = null;
+        currentAudioUrl = '';
+        voiceStatus.style.color = '#065f46';
+        voiceStatus.textContent = 'تم حذف الملاحظة الصوتية';
+        renderAudioPlayer();
+      } finally {
+        delAudioBtn.disabled = false;
       }
-      if (oldPath) {
-        await supabase.storage.from('exam-uploads').remove([oldPath]);
-      }
-      ans.teacher_audio_path = null;
-      currentAudioUrl = '';
-      voiceStatus.style.color = '#065f46';
-      voiceStatus.textContent = 'تم حذف الملاحظة الصوتية';
-      renderAudioPlayer();
     };
   };
 
@@ -941,10 +966,10 @@ async function buildQuestionCardElement(
       <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
         <span class="badge">سؤال ${escapeHtml(ans.order_index)}</span>
         <span class="badge badge-info">${ans.question_type === 'mcq' ? 'اختيار من متعدد' : 'مقالي / خطوات'}</span>
-        <span class="badge ${ans.ai_uncertain ? 'badge-warn' : 'badge-ok'}">
+        <span class="badge ai-status-badge ${ans.ai_uncertain ? 'badge-warn' : 'badge-ok'}">
           ${ans.ai_uncertain ? 'غير مؤكد AI' : 'واضح'}
         </span>
-        <span class="badge ${outcomeCls} math-ltr">${escapeHtml(activeScore)} / ${escapeHtml(ans.max_points)} (${outcomeLabel})</span>
+        <span class="badge score-outcome-badge ${outcomeCls} math-ltr">${escapeHtml(activeScore)} / ${escapeHtml(ans.max_points)} (${outcomeLabel})</span>
       </div>
       ${collapsible ? `
         <button type="button" class="btn-secondary q-expand-btn" style="padding:5px 12px;font-size:0.82rem;">
@@ -956,13 +981,13 @@ async function buildQuestionCardElement(
     <div class="tinder-prompt">${renderBiDiPromptHtml(ans.prompt)}</div>
 
     <div class="q-collapsible-body${collapsible && !expanded ? ' hidden' : ''}">
-      ${ans.diagram_url ? `<img src="${escapeHtml(ans.diagram_url)}" class="tinder-photo" style="margin-bottom:14px;" alt="رسمة السؤال" />` : ''}
+      ${ans.diagram_url ? `<img src="${escapeHtml(ans.diagram_url)}" loading="lazy" class="tinder-photo" style="margin-bottom:14px;" alt="رسمة السؤال" />` : ''}
 
       <div class="tinder-compare-grid">
         <div class="tinder-answer-box">
           <div style="font-size:0.86rem;color:var(--slate-600);font-weight:800;margin-bottom:4px;">إجابة الطالب:</div>
           <div style="font-size:1.1rem;font-weight:800;">${formatStudentAnswerText(ans)}</div>
-          ${photoUrl ? `<img src="${escapeHtml(photoUrl)}" class="tinder-photo student-ans-photo" alt="صورة حل الطالب" title="اضغط للتكبير" />` : ''}
+          ${photoUrl ? `<img src="${escapeHtml(photoUrl)}" loading="lazy" class="tinder-photo student-ans-photo" alt="صورة حل الطالب" title="اضغط للتكبير" />` : ''}
         </div>
 
         <div class="tinder-model-wrap">
@@ -1004,7 +1029,7 @@ async function buildQuestionCardElement(
   if (notePanel) attachTeacherNoteControls(notePanel, supabase, ans, audioUrl, { readOnly });
 
   const scoreSection = card.querySelector('.tinder-score-section');
-  attachScoreControls(scoreSection, supabase, ans, onScored, { readOnly });
+  attachScoreControls(scoreSection, supabase, ans, (val) => onScored(val, card), { readOnly });
 
   if (showNav) {
     card.querySelector('.prev-card-btn').onclick = onPrev;
@@ -1078,7 +1103,16 @@ async function renderStudentGradingView(wrap, state, attempt, ctx, seq) {
     state.activeQuestionIndex = 0;
     renderReviewWorkspace(state, ctx);
   };
-  topbar.querySelector('.retake-top-btn').onclick = () => resetAttemptForRetake(state, attempt, ctx);
+  const retakeTopBtn = topbar.querySelector('.retake-top-btn');
+  retakeTopBtn.onclick = async () => {
+    if (retakeTopBtn.disabled) return;
+    retakeTopBtn.disabled = true;
+    try {
+      await resetAttemptForRetake(state, attempt, ctx);
+    } finally {
+      retakeTopBtn.disabled = false;
+    }
+  };
   wrap.appendChild(topbar);
 
   if (readOnly) {
@@ -1142,27 +1176,60 @@ async function renderStudentGradingView(wrap, state, attempt, ctx, seq) {
   wrap.appendChild(filterPanel);
 
   if (viewMode === 'list') {
-    for (const ans of deck) {
-      const isExpanded = state.reviewExpandedIds.has(ans.id);
-      const card = await buildQuestionCardElement(supabase, ans, {
-        showNav: false,
-        isFirst: false,
-        collapsible: true,
-        expanded: isExpanded,
-        readOnly,
-        onToggleExpand: (next) => {
-          if (next) state.reviewExpandedIds.add(ans.id);
-          else state.reviewExpandedIds.delete(ans.id);
-        },
-        onPrev: () => {},
-        onNext: () => {},
-        onScored: () => renderReviewWorkspace(state, ctx)
-      });
-      if (seq !== reviewRenderSeq) return;
+    const updateCardInPlace = (ans, cardEl) => {
+      const nextScore = Number(ans.teacher_score ?? ans.ai_score ?? 0);
+      const nextOutcome = classifyAnswerOutcome(nextScore, ans.max_points);
+      const nextLabel = nextOutcome === 'correct' ? 'صحيح ✓' : nextOutcome === 'partial' ? 'درجة جزئية' : 'خطأ ✕';
+      const nextCls = nextOutcome === 'correct' ? 'badge-ok' : nextOutcome === 'partial' ? 'badge-warn' : 'badge-danger';
+
+      const aiBadge = cardEl.querySelector('.ai-status-badge');
+      if (aiBadge) {
+        aiBadge.className = `badge ai-status-badge ${ans.ai_uncertain ? 'badge-warn' : 'badge-ok'}`;
+        aiBadge.textContent = ans.ai_uncertain ? 'غير مؤكد AI' : 'واضح';
+      }
+      const scoreBadge = cardEl.querySelector('.score-outcome-badge');
+      if (scoreBadge) {
+        scoreBadge.className = `badge score-outcome-badge ${nextCls} math-ltr`;
+        scoreBadge.textContent = `${nextScore} / ${ans.max_points} (${nextLabel})`;
+      }
+      const scoreHost = cardEl.querySelector('.tinder-score-section');
+      if (scoreHost) {
+        attachScoreControls(scoreHost, supabase, ans, (_v, c) => updateCardInPlace(ans, c || cardEl), { readOnly });
+      }
+      const updatedTotal = computeAttemptTotalScore(attempt.answers);
+      const topBadge = topbar.querySelector('.live-total-badge');
+      if (topBadge) {
+        topBadge.innerHTML = `المجموع: <span class="math-ltr">${escapeHtml(updatedTotal)} / ${escapeHtml(maxTotal)}</span>`;
+      }
+      const finalVal = wrap.querySelector('.final-total-val');
+      if (finalVal) {
+        finalVal.textContent = `${updatedTotal} / ${maxTotal}`;
+      }
+    };
+
+    const cards = await Promise.all(
+      deck.map((ans) =>
+        buildQuestionCardElement(supabase, ans, {
+          showNav: false,
+          isFirst: false,
+          collapsible: true,
+          expanded: state.reviewExpandedIds.has(ans.id),
+          readOnly,
+          onToggleExpand: (next) => {
+            if (next) state.reviewExpandedIds.add(ans.id);
+            else state.reviewExpandedIds.delete(ans.id);
+          },
+          onPrev: () => {},
+          onNext: () => {},
+          onScored: (_val, cardEl) => updateCardInPlace(ans, cardEl)
+        })
+      )
+    );
+    if (seq !== reviewRenderSeq) return;
+    for (const card of cards) {
       card.style.marginBottom = '14px';
       wrap.appendChild(card);
     }
-    if (seq !== reviewRenderSeq) return;
     renderFinalConfirmCard(wrap, state, attempt, deck.length, ctx, { readOnly });
     return;
   }

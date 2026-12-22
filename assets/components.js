@@ -1218,8 +1218,8 @@
 
       const isLast = this.currentIndex === this.problems.length - 1;
       const solvedMsg = isLast
-        ? `<strong>${res.line}</strong><br><br>القاعدة اللي اكتشفتها وطبقتها:<br>«${this.ruleText}»`
-        : `<strong>${res.line}</strong>`;
+        ? `${res.line}\n\nالقاعدة اللي اكتشفتها وطبقتها:\n«${this.ruleText}»`
+        : `${res.line}`;
 
       App.showFeedback({
         isCorrect: true,
@@ -1457,11 +1457,14 @@
             ${cur.sentence}
           </div>
           <div class="choices-grid" id="notice-choices-grid">
-            ${shuffledChoices.map((c, i) => `
-              <button class="choice-btn" data-choice-idx="${i}">${c.text}</button>
+            ${shuffledChoices.map((_, i) => `
+              <button class="choice-btn" data-choice-idx="${i}"></button>
             `).join('')}
           </div>
         `;
+        card.querySelectorAll('.choice-btn').forEach((b, i) => {
+          b.textContent = String(shuffledChoices[i].text ?? '');
+        });
         container.appendChild(card);
 
         const sentenceEl = card.querySelector('#notice-sentence-text');
@@ -1477,7 +1480,16 @@
 
               // Visibly fill the blank before moving on
               if (sentenceEl) {
-                sentenceEl.innerHTML = cur.sentence.replace('____', `<span style="color:var(--success); border-bottom: 2px solid var(--success); padding: 0 4px; font-weight: 900;">${ch.text}</span>`);
+                sentenceEl.textContent = '';
+                const parts = String(cur.sentence || '').split('____');
+                sentenceEl.appendChild(document.createTextNode(parts[0] || ''));
+                const filled = document.createElement('span');
+                filled.style.cssText = 'color:var(--success); border-bottom: 2px solid var(--success); padding: 0 4px; font-weight: 900;';
+                filled.textContent = String(ch.text ?? '');
+                sentenceEl.appendChild(filled);
+                if (parts.length > 1) {
+                  sentenceEl.appendChild(document.createTextNode(parts.slice(1).join('____')));
+                }
               }
 
               choiceBtns.forEach(b => b.style.pointerEvents = 'none');

@@ -129,31 +129,35 @@
         <h2 style="font-size:1rem;font-weight:900;margin-bottom:8px;">سجل التوقيت والخروج التفصيلي</h2>
         <select id="timing-attempt-select" class="exam-input" style="max-width:340px;"></select>
         <h3 style="font-size:0.92rem;font-weight:800;margin-top:14px;">الوقت المستغرق لكل سؤال</h3>
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>السؤال</th>
-              <th>بداية الحل</th>
-              <th>نهاية الحل</th>
-              <th>المدة</th>
-              <th>مرات الفتح</th>
-            </tr>
-          </thead>
-          <tbody id="timing-q-tbody"></tbody>
-        </table>
+        <div style="overflow-x:auto;">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>السؤال</th>
+                <th>بداية الحل</th>
+                <th>نهاية الحل</th>
+                <th>المدة</th>
+                <th>مرات الفتح</th>
+              </tr>
+            </thead>
+            <tbody id="timing-q-tbody"></tbody>
+          </table>
+        </div>
 
         <h3 style="font-size:0.92rem;font-weight:800;margin-top:18px;">سجل الخروج من شاشة الامتحان</h3>
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>الوقت</th>
-              <th>الحدث</th>
-              <th>رقم السؤال</th>
-              <th>مدة الغياب</th>
-            </tr>
-          </thead>
-          <tbody id="timing-ev-tbody"></tbody>
-        </table>
+        <div style="overflow-x:auto;">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>الوقت</th>
+                <th>الحدث</th>
+                <th>رقم السؤال</th>
+                <th>مدة الغياب</th>
+              </tr>
+            </thead>
+            <tbody id="timing-ev-tbody"></tbody>
+          </table>
+        </div>
       </section>
 
       <!-- Tab 5: Multi-Teacher AI API Keys -->

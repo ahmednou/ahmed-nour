@@ -447,12 +447,12 @@ function renderAttemptDetail(attempt) {
       </div>
       <div style="font-weight:800;font-size:1.05rem;line-height:1.85;margin-top:8px;">${renderMultilineHtml(item.prompt_text)}</div>
       <div class="q-detail-body${isExpanded ? '' : ' hidden'}">
-        ${item.diagram_url ? `<img src="${escapeHtml(item.diagram_url)}" class="tinder-photo" style="margin-top:8px;" alt="رسمة السؤال" />` : ''}
+        ${item.diagram_url ? `<img src="${escapeHtml(item.diagram_url)}" loading="lazy" class="tinder-photo" style="margin-top:8px;" alt="رسمة السؤال" />` : ''}
         <div class="tinder-compare-grid" style="margin-top:10px;margin-bottom:0;">
           <div class="tinder-answer-box">
             <div style="font-size:0.82rem;color:var(--slate-600);font-weight:800;margin-bottom:4px;">إجابتك:</div>
             <div style="font-weight:900;font-size:1rem;">${formatAnswerText(item)}</div>
-            ${item.photo_preview_url ? `<img src="${escapeHtml(item.photo_preview_url)}" class="tinder-photo student-dash-photo" alt="صورة حلك" title="اضغط للتكبير" />` : ''}
+            ${item.photo_preview_url ? `<img src="${escapeHtml(item.photo_preview_url)}" loading="lazy" class="tinder-photo student-dash-photo" alt="صورة حلك" title="اضغط للتكبير" />` : ''}
             ${item.teacher_note ? `<div style="margin-top:6px;font-size:0.84rem;color:#3730a3;font-weight:800;">ملاحظة المعلم: ${renderMultilineHtml(item.teacher_note)}</div>` : ''}
             ${item.teacher_audio_url ? `<div style="margin-top:8px;"><div style="font-size:0.82rem;color:#3730a3;font-weight:800;margin-bottom:4px;">🎙️ ملاحظة صوتية من المعلم:</div><audio controls preload="none" src="${escapeHtml(item.teacher_audio_url)}" class="teacher-audio-player"></audio></div>` : ''}
           </div>

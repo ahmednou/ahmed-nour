@@ -3,6 +3,7 @@ import { renderMathInlineHtml, renderModelAnswerBlocksHtml } from '../core/math-
 import { EGYPT_GRADES } from '../core/grades.js';
 
 const el = (id) => document.getElementById(id);
+let previewSeq = 0;
 
 function canonicalGradeId(val) {
   const s = String(val ?? '').trim();
@@ -19,6 +20,7 @@ function toLocalInputValue(iso) {
 }
 
 async function openExamPreview(ex, supabase) {
+  const seq = ++previewSeq;
   const box = el('exam-preview-box');
   box.classList.remove('hidden');
   box.innerHTML = '<p style="font-weight:800;font-size:0.9rem;">جاري تحميل معاينة النسخ الخمس...</p>';
@@ -28,6 +30,8 @@ async function openExamPreview(ex, supabase) {
     .select('id, version_number, questions(*)')
     .eq('exam_id', ex.id)
     .order('version_number');
+
+  if (seq !== previewSeq) return;
 
   if (error || !versions?.length) {
     box.innerHTML = `<p style="color:var(--rose);font-weight:800;">تعذر تحميل المعاينة: ${escapeHtml(error?.message || 'لا توجد نسخ')}</p>`;
@@ -102,7 +106,7 @@ async function openExamPreview(ex, supabase) {
           <span class="badge badge-warn">${escapeHtml(q.max_points)} درجات</span>
         </div>
         <div style="font-size:0.95rem;font-weight:700;line-height:1.8;">${renderMathInlineHtml(q.prompt_text)}</div>
-        ${q.diagram_url ? `<img src="${escapeHtml(q.diagram_url)}" style="max-width:260px;max-height:180px;margin-top:6px;border:1px solid var(--slate-200);border-radius:6px;display:block;">` : ''}
+        ${q.diagram_url ? `<img src="${escapeHtml(q.diagram_url)}" loading="lazy" alt="رسمة السؤال" style="max-width:260px;max-height:180px;margin-top:6px;border:1px solid var(--slate-200);border-radius:6px;display:block;">` : ''}
         ${choicesHtml}
         ${tplHtml}
         ${showAnswers && q.reference_steps ? `<div style="margin-top:8px;">${renderModelAnswerBlocksHtml(q.correct_answer, q.reference_steps)}</div>` : ''}
@@ -205,7 +209,9 @@ export function renderExams(state, { getSupabase, refreshAll }) {
     const supabase = getSupabase();
     const panel = card.querySelector('.edit-time-panel');
     card.querySelector('.edit-time').onclick = () => panel.classList.toggle('hidden');
-    card.querySelector('.save-time').onclick = async () => {
+    const saveTimeBtn = card.querySelector('.save-time');
+    saveTimeBtn.onclick = async () => {
+      if (saveTimeBtn.disabled) return;
       const msg = card.querySelector('.time-msg');
       const dur = Number(card.querySelector('.inp-dur').value);
       const rawCode = card.querySelector('.inp-short-code').value.trim();
@@ -222,23 +228,28 @@ export function renderExams(state, { getSupabase, refreshAll }) {
         msg.textContent = 'تأكد أن وقت الإغلاق بعد وقت الفتح وأن المدة صحيحة.';
         return;
       }
-      const { error } = await supabase
-        .from('exams')
-        .update({
-          duration_minutes: dur,
-          short_code: shortCodeVal,
-          open_at: new Date(openVal).toISOString(),
-          close_at: new Date(closeVal).toISOString()
-        })
-        .eq('id', ex.id);
-      if (error) {
-        msg.style.color = 'var(--rose)';
-        msg.textContent = error.code === '23505'
-          ? 'هذا الكود المختصر مستخدم في امتحان آخر.'
-          : error.message;
-        return;
+      saveTimeBtn.disabled = true;
+      try {
+        const { error } = await supabase
+          .from('exams')
+          .update({
+            duration_minutes: dur,
+            short_code: shortCodeVal,
+            open_at: new Date(openVal).toISOString(),
+            close_at: new Date(closeVal).toISOString()
+          })
+          .eq('id', ex.id);
+        if (error) {
+          msg.style.color = 'var(--rose)';
+          msg.textContent = error.code === '23505'
+            ? 'هذا الكود المختصر مستخدم في امتحان آخر.'
+            : error.message;
+          return;
+        }
+        await refreshAll();
+      } finally {
+        saveTimeBtn.disabled = false;
       }
-      await refreshAll();
     };
 
     card.querySelector('.preview-exam').onclick = () => openExamPreview(ex, supabase);
@@ -249,20 +260,34 @@ export function renderExams(state, { getSupabase, refreshAll }) {
       copyBtn.textContent = 'تم النسخ ✓';
       setTimeout(() => { copyBtn.textContent = orig; }, 1500);
     };
-    card.querySelector('.toggle-pub').onclick = async () => {
-      const { error } = await supabase
-        .from('exams')
-        .update({ is_published: !ex.is_published })
-        .eq('id', ex.id);
-      if (error) return alert(`تعذر تحديث الحالة: ${error.message}`);
-      await refreshAll();
+    const togglePubBtn = card.querySelector('.toggle-pub');
+    togglePubBtn.onclick = async () => {
+      if (togglePubBtn.disabled) return;
+      togglePubBtn.disabled = true;
+      try {
+        const { error } = await supabase
+          .from('exams')
+          .update({ is_published: !ex.is_published })
+          .eq('id', ex.id);
+        if (error) return alert(`تعذر تحديث الحالة: ${error.message}`);
+        await refreshAll();
+      } finally {
+        togglePubBtn.disabled = false;
+      }
     };
-    card.querySelector('.del-photos').onclick = async () => {
+    const delPhotosBtn = card.querySelector('.del-photos');
+    delPhotosBtn.onclick = async () => {
+      if (delPhotosBtn.disabled) return;
       if (!confirm(`حذف جميع صور الحل المرفوعة لامتحان "${ex.title}" نهائياً لتوفير المساحة؟ الدرجات والسجلات ستبقى محفوظة.`)) return;
-      const { data, error } = await supabase.functions.invoke('teacher-cleanup-photos', {
-        body: { exam_id: ex.id }
-      });
-      alert(error ? `فشل الحذف: ${error.message}` : `تم حذف ${data.deleted_count} صورة بنجاح.`);
+      delPhotosBtn.disabled = true;
+      try {
+        const { data, error } = await supabase.functions.invoke('teacher-cleanup-photos', {
+          body: { exam_id: ex.id }
+        });
+        alert(error ? `فشل الحذف: ${error.message}` : `تم حذف ${data.deleted_count} صورة بنجاح.`);
+      } finally {
+        delPhotosBtn.disabled = false;
+      }
     };
     wrap.appendChild(card);
   }
@@ -286,7 +311,10 @@ export function wireExamEvents(state, ctx) {
 
   el('btn-toggle-import').onclick = () => el('import-box').classList.toggle('hidden');
 
-  el('btn-do-import').onclick = async () => {
+  const importBtn = el('btn-do-import');
+  importBtn.onclick = async () => {
+    if (importBtn.disabled) return;
+    importBtn.disabled = true;
     try {
       const supabase = getSupabase();
       const pkg = JSON.parse(el('import-json').value);
@@ -310,6 +338,8 @@ export function wireExamEvents(state, ctx) {
       await refreshAll();
     } catch (err) {
       alert(`خطأ في استيراد الامتحان: ${err.message}`);
+    } finally {
+      importBtn.disabled = false;
     }
   };
 }

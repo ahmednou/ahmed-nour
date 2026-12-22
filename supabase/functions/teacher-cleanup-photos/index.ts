@@ -1,5 +1,5 @@
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
-import { corsHeaders, jsonResponse } from '../_shared/cors.ts';
+import { createCorsResponder } from '../_shared/cors.ts';
 import { verifyTeacherJwt } from '../_shared/supabase.ts';
 
 async function listAllPaths(admin: ReturnType<typeof import('../_shared/supabase.ts').getAdminClient>, prefix: string) {
@@ -14,6 +14,7 @@ async function listAllPaths(admin: ReturnType<typeof import('../_shared/supabase
 }
 
 serve(async (req) => {
+  const { corsHeaders, jsonResponse } = createCorsResponder(req);
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') return jsonResponse({ error: 'Method not allowed' }, 405);
 

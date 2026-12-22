@@ -1,5 +1,5 @@
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
-import { corsHeaders, jsonResponse } from '../_shared/cors.ts';
+import { createCorsResponder } from '../_shared/cors.ts';
 import { getAdminClient, verifyTeacherJwt } from '../_shared/supabase.ts';
 import { verifyStudentCredentials } from '../_shared/student-auth.ts';
 import {
@@ -26,6 +26,7 @@ async function resolveExamRow(client: any, rawId: string, rawCode: string) {
 }
 
 serve(async (req) => {
+  const { corsHeaders, jsonResponse } = createCorsResponder(req);
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') return jsonResponse({ error: 'Method not allowed' }, 405);
 

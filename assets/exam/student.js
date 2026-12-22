@@ -102,6 +102,70 @@ function clearLocalDraft(attemptId) {
 }
 
 let wakeLockSentinel = null;
+let antiCheatHandlers = null;
+let beforeUnloadHandler = null;
+let retryCutoffHandler = null;
+
+function revokeBlobUrl(url) {
+  if (!url || typeof url !== 'string' || url.indexOf('blob:') !== 0) return;
+  try {
+    if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+      URL.revokeObjectURL(url);
+    }
+  } catch (_e) {
+    // ignore revoke errors
+  }
+}
+
+function revokeAllLocalPhotoUrls() {
+  const entries = Object.values(state.answers || {});
+  for (let i = 0; i < entries.length; i++) {
+    const a = entries[i];
+    if (a && a.local_preview_url) {
+      revokeBlobUrl(a.local_preview_url);
+      a.local_preview_url = null;
+    }
+  }
+}
+
+function onOnlineSync() {
+  if (state.attempt && !state.previewMode && !state.sessionReplaced) syncProgress();
+}
+
+function detachRetryCutoffListener() {
+  if (retryCutoffHandler) {
+    window.removeEventListener('online', retryCutoffHandler);
+    retryCutoffHandler = null;
+  }
+}
+
+function teardownSessionListeners() {
+  if (antiCheatHandlers) {
+    document.removeEventListener('visibilitychange', antiCheatHandlers.onVisibilityChange);
+    window.removeEventListener('blur', antiCheatHandlers.onLeave);
+    window.removeEventListener('focus', antiCheatHandlers.onReturn);
+    antiCheatHandlers = null;
+  }
+  if (beforeUnloadHandler) {
+    window.removeEventListener('beforeunload', beforeUnloadHandler);
+    beforeUnloadHandler = null;
+  }
+  window.removeEventListener('online', onOnlineSync);
+  detachRetryCutoffListener();
+  revokeAllLocalPhotoUrls();
+}
+
+function setSyncBanner(msg) {
+  const banner = el('sync-banner');
+  if (!banner) return;
+  if (msg) {
+    banner.textContent = msg;
+    banner.classList.remove('hidden');
+  } else {
+    banner.textContent = '';
+    banner.classList.add('hidden');
+  }
+}
 
 async function acquireWakeLock() {
   if (!('wakeLock' in navigator) || !navigator.wakeLock || !navigator.wakeLock.request) return;
@@ -133,6 +197,8 @@ function lockOutReplacedSession(message) {
   if (state.sessionReplaced) return;
   state.sessionReplaced = true;
   releaseWakeLock();
+  teardownSessionListeners();
+  setSyncBanner('');
   clearInterval(state.timerHandle);
   clearInterval(state.syncHandle);
   clearTimeout(state.syncDebounceHandle);
@@ -233,33 +299,51 @@ function updateQuestionStatusHint() {
   }
 }
 
-function renderStepper() {
-  const stepper = el('q-stepper');
-  stepper.innerHTML = '';
+function applyStepperButtonState(b, item, idx) {
   const f = state.stepperFilter || 'all';
   const typeFilter = f === 'mcq' ? 'mcq' : f === 'written' ? 'written' : 'all';
   const statusFilter = f === 'solved' ? 'solved' : f === 'unsolved' ? 'unsolved' : 'all';
+  const ans = state.answers[item.id];
+  const missingReason = getQuestionMissingReasonAr(item, ans);
+  b.classList.remove('active', 'done', 'partial', 'dimmed');
+  if (idx === state.currentIndex) b.classList.add('active');
+  else if (!missingReason) b.classList.add('done');
+  else if (hasQuestionStarted(ans)) b.classList.add('partial');
+  const matched = filterQuestionsUnified(
+    [Object.assign({}, item, ans, { question_type: item.question_type })],
+    { typeFilter, statusFilter }
+  ).length > 0;
+  if (!matched) b.classList.add('dimmed');
+  b.title = missingReason || 'مكتمل';
+  b.setAttribute(
+    'aria-label',
+    missingReason ? `سؤال ${idx + 1} — ${missingReason}` : `سؤال ${idx + 1} — مكتمل`
+  );
+}
+
+function updateStepperButtonAt(idx) {
+  const stepper = el('q-stepper');
+  const item = state.questions[idx];
+  if (!stepper || !item) return;
+  const b = stepper.querySelector(`[data-q-idx="${idx}"]`);
+  if (!b) {
+    renderStepper();
+    return;
+  }
+  applyStepperButtonState(b, item, idx);
+}
+
+function renderStepper() {
+  const stepper = el('q-stepper');
+  stepper.innerHTML = '';
 
   state.questions.forEach((item, idx) => {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'q-step-btn';
-    const ans = state.answers[item.id];
-    const missingReason = getQuestionMissingReasonAr(item, ans);
-    if (idx === state.currentIndex) b.classList.add('active');
-    else if (!missingReason) b.classList.add('done');
-    else if (hasQuestionStarted(ans)) b.classList.add('partial');
-    const matched = filterQuestionsUnified(
-      [{ ...item, ...ans, question_type: item.question_type }],
-      { typeFilter, statusFilter }
-    ).length > 0;
-    if (!matched) b.classList.add('dimmed');
+    b.dataset.qIdx = String(idx);
+    applyStepperButtonState(b, item, idx);
     b.textContent = String(idx + 1);
-    b.title = missingReason || 'مكتمل';
-    b.setAttribute(
-      'aria-label',
-      missingReason ? `سؤال ${idx + 1} — ${missingReason}` : `سؤال ${idx + 1} — مكتمل`
-    );
     b.onclick = () => openQuestionAt(idx);
     stepper.appendChild(b);
   });
@@ -372,7 +456,7 @@ async function renderCurrentQuestion() {
           b.classList.toggle('selected', b === btn);
         });
         saveLocalDraft();
-        renderStepper();
+        updateStepperButtonAt(state.currentIndex);
         updateQuestionStatusHint();
         scheduleDebouncedSync();
       };
@@ -430,7 +514,7 @@ async function renderCurrentQuestion() {
           ans.dirty = true;
           ans.editRev = (ans.editRev || 0) + 1;
           saveLocalDraft();
-          renderStepper();
+          updateStepperButtonAt(state.currentIndex);
           updateQuestionStatusHint();
           scheduleDebouncedSync();
         };
@@ -552,6 +636,7 @@ async function syncProgress({ force = false, all = false } = {}) {
         }
       }
       if (clearedAny) saveLocalDraft();
+      setSyncBanner('');
       if (res && typeof res.cheat_exit_count === 'number') {
         state.cheatExitCount = res.cheat_exit_count;
         state.warningShown = state.cheatExitCount > 0;
@@ -559,6 +644,9 @@ async function syncProgress({ force = false, all = false } = {}) {
       }
     } catch (_e) {
       if (events.length && !state.sessionReplaced) state.pendingEvents.unshift(...events);
+      if (!state.sessionReplaced) {
+        setSyncBanner('⚠️ تعذر حفظ إجاباتك على السيرفر — محفوظة مؤقتاً على جهازك وستتم المزامنة تلقائياً عند عودة الإنترنت.');
+      }
     } finally {
       state.syncInFlight = false;
       state.syncPromise = null;
@@ -601,6 +689,9 @@ function handleCameraCapture() {
     },
     onCropped: async ({ blob, dataUrl, sizeKB }) => {
       if (state.previewMode) {
+        if (ans.local_preview_url && ans.local_preview_url !== dataUrl) {
+          revokeBlobUrl(ans.local_preview_url);
+        }
         ans.local_preview_url = dataUrl;
         ans.has_local_photo = true;
         ans.photo_size_kb = sizeKB;
@@ -630,6 +721,9 @@ function handleCameraCapture() {
           if (attempt === 0) await new Promise((r) => setTimeout(r, 700));
         }
         if (!putRes || !putRes.ok) throw new Error('فشل رفع صورة الحل، حاول مرة أخرى.');
+        if (ans.local_preview_url && ans.local_preview_url !== dataUrl) {
+          revokeBlobUrl(ans.local_preview_url);
+        }
         ans.local_preview_url = dataUrl;
         ans.has_local_photo = true;
         ans.photo_size_kb = sizeKB;
@@ -638,6 +732,7 @@ function handleCameraCapture() {
         ans.editRev = (ans.editRev || 0) + 1;
         await syncProgress();
       } catch (err) {
+        revokeBlobUrl(dataUrl);
         photoErr.textContent = err.message || 'تعذر رفع صورة الحل، حاول مرة أخرى.';
         photoErr.classList.remove('hidden');
       } finally {
@@ -728,7 +823,7 @@ function setupAntiCheatListeners() {
     }
   };
 
-  document.addEventListener('visibilitychange', () => {
+  const onVisibilityChange = () => {
     if (document.hidden) {
       onLeave();
     } else {
@@ -737,9 +832,26 @@ function setupAntiCheatListeners() {
         acquireWakeLock();
       }
     }
-  });
+  };
+
+  if (antiCheatHandlers) {
+    document.removeEventListener('visibilitychange', antiCheatHandlers.onVisibilityChange);
+    window.removeEventListener('blur', antiCheatHandlers.onLeave);
+    window.removeEventListener('focus', antiCheatHandlers.onReturn);
+  }
+  antiCheatHandlers = { onVisibilityChange, onLeave, onReturn };
+  document.addEventListener('visibilitychange', onVisibilityChange);
   window.addEventListener('blur', onLeave);
   window.addEventListener('focus', onReturn);
+
+  if (!beforeUnloadHandler) {
+    beforeUnloadHandler = (e) => {
+      if (!state.attempt || state.previewMode || state.submitting || state.sessionReplaced) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', beforeUnloadHandler);
+  }
 }
 
 function startCountdownTimer() {
@@ -809,11 +921,13 @@ async function submitExam(isCutoff = false) {
     el('btn-submit').textContent = 'تسليم الامتحان وإنهاء المحاولة ✓';
     if (isCutoff) {
       el('submit-error').textContent = 'انتهى الوقت وانقطع الاتصال — سيتم التسليم تلقائياً فور عودة الإنترنت أو اضغط تسليم.';
-      const retryCutoff = () => {
-        window.removeEventListener('online', retryCutoff);
-        submitExam(true);
-      };
-      window.addEventListener('online', retryCutoff);
+      if (!retryCutoffHandler) {
+        retryCutoffHandler = () => {
+          detachRetryCutoffListener();
+          submitExam(true);
+        };
+        window.addEventListener('online', retryCutoffHandler);
+      }
     } else {
       el('submit-error').textContent = err.message || 'حدث خطأ أثناء التسليم — حاول مرة أخرى.';
       startCountdownTimer();
@@ -821,6 +935,8 @@ async function submitExam(isCutoff = false) {
     return;
   }
 
+  teardownSessionListeners();
+  setSyncBanner('');
   clearLocalDraft(state.attempt ? state.attempt.id : null);
   el('screen-exam').classList.add('hidden');
   el('timer-pill').classList.add('hidden');
@@ -1051,9 +1167,7 @@ el('btn-prev').onclick = () => openQuestionAt(state.currentIndex - 1);
 el('btn-next').onclick = () => openQuestionAt(state.currentIndex + 1);
 el('btn-camera').onclick = handleCameraCapture;
 el('btn-submit').onclick = () => submitExam(false);
-window.addEventListener('online', () => {
-  if (state.attempt && !state.previewMode && !state.sessionReplaced) syncProgress();
-});
+window.addEventListener('online', onOnlineSync);
 
 let resizeTimer = null;
 const scheduleCanvasResize = () => {

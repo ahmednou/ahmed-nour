@@ -279,16 +279,19 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
 
   modal.querySelector('#cam-rotate').onclick = () => {
     if (!sourceCanvas) return;
-    const oldW = sourceCanvas.width;
-    const oldH = sourceCanvas.height;
+    const oldCanvas = sourceCanvas;
+    const oldW = oldCanvas.width;
+    const oldH = oldCanvas.height;
     const rot = document.createElement('canvas');
     rot.width = oldH;
     rot.height = oldW;
     const rctx = rot.getContext('2d');
     rctx.translate(rot.width / 2, rot.height / 2);
     rctx.rotate(Math.PI / 2);
-    rctx.drawImage(sourceCanvas, -oldW / 2, -oldH / 2);
+    rctx.drawImage(oldCanvas, -oldW / 2, -oldH / 2);
     crop = rotateCropRect90CW(crop, oldW, oldH);
+    oldCanvas.width = 0;
+    oldCanvas.height = 0;
     sourceCanvas = rot;
     cropCanvas.width = sourceCanvas.width;
     cropCanvas.height = sourceCanvas.height;

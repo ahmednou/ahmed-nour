@@ -41,8 +41,7 @@
     SOUND_MUTED: 'eq_math_sound_muted'
   };
 
-  // PLACEHOLDER, replaced by real role-based auth in the backend stage; visible to anyone viewing source
-  const TEACHER_PIN = '7890';
+  // Client-side teacher PIN removed; use authenticated teacher dashboard (teacher.html)
 
   // Sound muted by default for classrooms
   const SOUND_DEFAULT = false;
@@ -86,11 +85,7 @@
       this.updateTeacherModeUI();
     },
 
-    verifyTeacherPin: function (pin) {
-      if (String(pin).trim() === TEACHER_PIN) {
-        this.setTeacherMode(true);
-        return true;
-      }
+    verifyTeacherPin: function () {
       return false;
     },
 
@@ -265,7 +260,14 @@
 
       toast.className = `app-toast ${type} show`;
       const icon = type === 'success' ? '✔' : '⚠️';
-      toast.innerHTML = `<span>${icon}</span> <span>${message}</span>`;
+      toast.textContent = '';
+      const iconEl = document.createElement('span');
+      iconEl.textContent = icon;
+      const msgEl = document.createElement('span');
+      msgEl.textContent = String(message == null ? '' : message);
+      toast.appendChild(iconEl);
+      toast.appendChild(document.createTextNode(' '));
+      toast.appendChild(msgEl);
 
       this._toastTimeout = setTimeout(() => {
         toast.classList.remove('show');
@@ -301,29 +303,43 @@
       this._activeFeedbackCallback = onContinue;
 
       drawer.className = `feedback-drawer ${isCorrect ? 'success' : 'wrong'} open`;
-      drawer.innerHTML = `
-        <div class="feedback-content">
-          <div class="feedback-title">
-            <span>${isCorrect ? '✔' : '⚠️'}</span>
-            <span>${title}</span>
-          </div>
-          <div class="feedback-desc">${message}</div>
-          <button id="feedback-continue-btn" class="btn-touch ${isCorrect ? 'btn-success' : 'btn-amber'} w-full" style="width: 100%;">
-            ${buttonText}
-          </button>
-        </div>
-      `;
+      drawer.textContent = '';
+      const content = document.createElement('div');
+      content.className = 'feedback-content';
 
-      const btn = document.getElementById('feedback-continue-btn');
-      if (btn) {
-        btn.focus();
-        btn.onclick = () => {
-          this.hideFeedback();
-          if (typeof this._activeFeedbackCallback === 'function') {
-            this._activeFeedbackCallback();
-          }
-        };
-      }
+      const titleWrap = document.createElement('div');
+      titleWrap.className = 'feedback-title';
+      const titleIcon = document.createElement('span');
+      titleIcon.textContent = isCorrect ? '✔' : '⚠️';
+      const titleText = document.createElement('span');
+      titleText.textContent = String(title == null ? '' : title);
+      titleWrap.appendChild(titleIcon);
+      titleWrap.appendChild(titleText);
+
+      const desc = document.createElement('div');
+      desc.className = 'feedback-desc';
+      desc.style.whiteSpace = 'pre-line';
+      desc.textContent = String(message == null ? '' : message);
+
+      const btn = document.createElement('button');
+      btn.id = 'feedback-continue-btn';
+      btn.type = 'button';
+      btn.className = `btn-touch ${isCorrect ? 'btn-success' : 'btn-amber'} w-full`;
+      btn.style.width = '100%';
+      btn.textContent = String(buttonText == null ? '' : buttonText);
+
+      content.appendChild(titleWrap);
+      content.appendChild(desc);
+      content.appendChild(btn);
+      drawer.appendChild(content);
+
+      btn.focus();
+      btn.onclick = () => {
+        this.hideFeedback();
+        if (typeof this._activeFeedbackCallback === 'function') {
+          this._activeFeedbackCallback();
+        }
+      };
     },
 
     hideFeedback: function () {

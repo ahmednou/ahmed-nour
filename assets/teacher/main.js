@@ -8,6 +8,7 @@ import { loadApiKeysPanel, wireApiKeyEvents } from './keys.js';
 let supabase = null;
 let authInitialized = false;
 let authInFlight = false;
+let attemptsLoadSeq = 0;
 
 const state = {
   students: [],
@@ -92,7 +93,27 @@ function populateReviewSelectors() {
   renderTimingsForAttempt(state, state.attempts[0]?.id);
 }
 
+function showDashError(msg) {
+  let banner = el('dash-network-error');
+  if (!banner) {
+    banner = document.createElement('div');
+    banner.id = 'dash-network-error';
+    banner.className = 'live-lock-banner';
+    banner.style.cssText = 'background:#fef2f2;border-color:#fca5a5;color:#991b1b;margin-bottom:10px;';
+    const main = el('dash-main');
+    if (main) main.prepend(banner);
+  }
+  if (msg) {
+    banner.textContent = msg;
+    banner.classList.remove('hidden');
+  } else {
+    banner.textContent = '';
+    banner.classList.add('hidden');
+  }
+}
+
 async function loadAttemptsForExam(examId, { preserveActive = false } = {}) {
+  const seq = ++attemptsLoadSeq;
   state.selectedExamId = examId;
   const prevActiveId = preserveActive ? state.activeAttemptId : null;
   if (!preserveActive) {
@@ -113,9 +134,12 @@ async function loadAttemptsForExam(examId, { preserveActive = false } = {}) {
     .eq('exam_id', examId)
     .order('started_at', { ascending: false });
 
+  if (seq !== attemptsLoadSeq) return;
+
   if (error) {
     console.error('loadAttemptsForExam error:', error);
     alert(`تعذر تحميل محاولات الامتحان: ${error.message}`);
+    return;
   }
 
   state.attempts = (attempts ?? []).map((a) => {
@@ -165,12 +189,16 @@ async function loadAttemptsForExam(examId, { preserveActive = false } = {}) {
 }
 
 async function refreshAll() {
-  const [{ data: students }, { data: exams }] = await Promise.all([
+  const [stuRes, exRes] = await Promise.all([
     supabase.from('students').select('*').order('created_at', { ascending: false }),
     supabase.from('exams').select('*').order('created_at', { ascending: false })
   ]);
-  state.students = students ?? [];
-  state.exams = exams ?? [];
+  const errs = [];
+  if (stuRes.error) errs.push(`تعذر تحميل الطلاب: ${stuRes.error.message}`);
+  else state.students = stuRes.data ?? [];
+  if (exRes.error) errs.push(`تعذر تحميل الامتحانات: ${exRes.error.message}`);
+  else state.exams = exRes.data ?? [];
+  showDashError(errs.join(' — '));
   if (!state.selectedExamId && state.exams[0]) state.selectedExamId = state.exams[0].id;
   renderStudents(state, ctx);
   renderExams(state, ctx);
@@ -202,20 +230,28 @@ async function init() {
     };
   });
 
-  const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2');
-  supabase = createClient(EXAM_CONFIG.SUPABASE_URL, EXAM_CONFIG.SUPABASE_ANON_KEY);
+  try {
+    const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2');
+    supabase = createClient(EXAM_CONFIG.SUPABASE_URL, EXAM_CONFIG.SUPABASE_ANON_KEY);
 
-  supabase.auth.onAuthStateChange((_event, session) => {
-    if (session?.user) handleSignedInUser(session.user);
-  });
+    supabase.auth.onAuthStateChange((_event, session) => {
+      if (session?.user) handleSignedInUser(session.user);
+    });
 
-  const { data: { session } } = await supabase.auth.getSession();
-  if (session?.user) await handleSignedInUser(session.user);
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session?.user) await handleSignedInUser(session.user);
+  } catch (_err) {
+    supabase = null;
+    el('auth-error').textContent = 'تعذر تحميل مكتبة الاتصال بالخادم — تأكد من الإنترنت وأعد تحميل الصفحة.';
+  }
 }
 
 el('login-form').onsubmit = async (e) => {
   e.preventDefault();
-  if (!supabase) return;
+  if (!supabase) {
+    el('auth-error').textContent = 'تعذر الاتصال بالخادم — أعد تحميل الصفحة والمحاولة مرة أخرى.';
+    return;
+  }
   el('auth-error').textContent = '';
   const email = el('inp-teacher-email').value.trim().toLowerCase();
   const password = el('inp-teacher-pass').value;

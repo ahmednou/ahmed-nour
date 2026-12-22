@@ -9,6 +9,7 @@ import {
 import { EGYPT_GRADES, getGradeLabel } from '../core/grades.js';
 
 const el = (id) => document.getElementById(id);
+let profileModalSeq = 0;
 
 function canonicalGradeId(val) {
   const s = String(val ?? '').trim();
@@ -44,6 +45,7 @@ function showModal(htmlContent) {
 }
 
 async function openStudentProfileModal(student, getSupabase) {
+  const seq = ++profileModalSeq;
   const supabase = getSupabase();
   const modal = showModal(`
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
@@ -59,6 +61,8 @@ async function openStudentProfileModal(student, getSupabase) {
     .select('id, exam_id, status, started_at, effective_deadline, confirmed_at, teacher_total_score, exam:exams(title, grade_level), version:exam_versions(questions(max_points)), answers:attempt_answers(teacher_score, ai_score, question:questions(max_points))')
     .eq('student_id', student.id)
     .order('started_at', { ascending: false });
+
+  if (seq !== profileModalSeq || !modal.isConnected) return;
 
   const box = modal.querySelector('.modal-box');
   if (error) {
@@ -149,7 +153,9 @@ function openEditStudentModal(student, state, { getSupabase, refreshAll }) {
   populateGradeOptions(modal.querySelector('#edit-stu-grade'), student.grade_level || '');
   modal.querySelectorAll('.close-modal-btn').forEach((b) => { b.onclick = () => modal.remove(); });
 
-  modal.querySelector('#btn-save-stu-edit').onclick = async () => {
+  const saveBtn = modal.querySelector('#btn-save-stu-edit');
+  saveBtn.onclick = async () => {
+    if (saveBtn.disabled) return;
     const errEl = modal.querySelector('#edit-stu-err');
     errEl.textContent = '';
     const fullName = modal.querySelector('#edit-stu-name').value.trim();
@@ -179,23 +185,28 @@ function openEditStudentModal(student, state, { getSupabase, refreshAll }) {
       return;
     }
 
-    const { error } = await getSupabase()
-      .from('students')
-      .update({
-        full_name: fullName.replace(/\s+/g, ' '),
-        grade_level: gradeLevel,
-        student_phone: studentPhone,
-        guardian_phone: guardianPhone,
-        pin_code: pinRes.pin
-      })
-      .eq('id', student.id);
+    saveBtn.disabled = true;
+    try {
+      const { error } = await getSupabase()
+        .from('students')
+        .update({
+          full_name: fullName.replace(/\s+/g, ' '),
+          grade_level: gradeLevel,
+          student_phone: studentPhone,
+          guardian_phone: guardianPhone,
+          pin_code: pinRes.pin
+        })
+        .eq('id', student.id);
 
-    if (error) {
-      errEl.textContent = error.code === '23505' ? 'هذا الاسم أو الرقم مسجّل بالفعل لطالب آخر.' : error.message;
-      return;
+      if (error) {
+        errEl.textContent = error.code === '23505' ? 'هذا الاسم أو الرقم مسجّل بالفعل لطالب آخر.' : error.message;
+        return;
+      }
+      modal.remove();
+      await refreshAll();
+    } finally {
+      saveBtn.disabled = false;
     }
-    modal.remove();
-    await refreshAll();
   };
 }
 
@@ -265,7 +276,16 @@ export function renderStudents(state, ctx = {}) {
     `;
     tr.querySelector('.view-stu-btn').onclick = () => openStudentProfileModal(s, ctx.getSupabase);
     tr.querySelector('.edit-stu-btn').onclick = () => openEditStudentModal(s, state, ctx);
-    tr.querySelector('.del-stu-btn').onclick = () => deleteStudentRecord(s, ctx);
+    const delStuBtn = tr.querySelector('.del-stu-btn');
+    delStuBtn.onclick = async () => {
+      if (delStuBtn.disabled) return;
+      delStuBtn.disabled = true;
+      try {
+        await deleteStudentRecord(s, ctx);
+      } finally {
+        delStuBtn.disabled = false;
+      }
+    };
     tbody.appendChild(tr);
   }
 }
@@ -276,7 +296,9 @@ export function wireStudentEvents(state, ctx) {
   el('stu-search').oninput = () => renderStudents(state, ctx);
   if (el('stu-grade-filter')) el('stu-grade-filter').onchange = () => renderStudents(state, ctx);
 
-  el('btn-add-stu').onclick = async () => {
+  const addStuBtn = el('btn-add-stu');
+  addStuBtn.onclick = async () => {
+    if (addStuBtn.disabled) return;
     el('stu-msg').textContent = '';
     const fullName = el('stu-name').value.trim().replace(/\s+/g, ' ');
     const gradeLevel = el('stu-grade')?.value ?? '';
@@ -297,25 +319,30 @@ export function wireStudentEvents(state, ctx) {
       return;
     }
 
-    const { error } = await ctx.getSupabase().from('students').insert({
-      full_name: fullName,
-      grade_level: gradeLevel,
-      student_phone: studentPhone,
-      guardian_phone: guardianPhone,
-      pin_code: '0000'
-    });
-    if (error) {
-      el('stu-msg').style.color = 'var(--rose)';
-      el('stu-msg').textContent = error.code === '23505' ? 'هذا الاسم أو الرقم مسجّل بالفعل لطالب آخر.' : error.message;
-      return;
-    }
+    addStuBtn.disabled = true;
+    try {
+      const { error } = await ctx.getSupabase().from('students').insert({
+        full_name: fullName,
+        grade_level: gradeLevel,
+        student_phone: studentPhone,
+        guardian_phone: guardianPhone,
+        pin_code: '0000'
+      });
+      if (error) {
+        el('stu-msg').style.color = 'var(--rose)';
+        el('stu-msg').textContent = error.code === '23505' ? 'هذا الاسم أو الرقم مسجّل بالفعل لطالب آخر.' : error.message;
+        return;
+      }
 
-    await ctx.refreshAll();
-    el('stu-msg').style.color = 'var(--success-dark)';
-    el('stu-msg').textContent = 'تم حفظ الطالب بنجاح.';
-    el('stu-name').value = '';
-    if (el('stu-grade')) el('stu-grade').value = '';
-    el('stu-phone').value = '';
-    el('stu-guardian').value = '';
+      await ctx.refreshAll();
+      el('stu-msg').style.color = 'var(--success-dark)';
+      el('stu-msg').textContent = 'تم حفظ الطالب بنجاح.';
+      el('stu-name').value = '';
+      if (el('stu-grade')) el('stu-grade').value = '';
+      el('stu-phone').value = '';
+      el('stu-guardian').value = '';
+    } finally {
+      addStuBtn.disabled = false;
+    }
   };
 }
