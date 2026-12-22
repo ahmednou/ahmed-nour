@@ -53,11 +53,20 @@ async function callStudentDashboard(payload, { retries = 1, timeoutMs = 15000 } 
       continue;
     }
 
-    let data = {};
+    let data = null;
+    let jsonOk = false;
     try {
       data = await res.json();
+      jsonOk = Boolean(data && typeof data === 'object');
     } catch (_e) {
-      if (res.status >= 500) throw new Error(NETWORK_ERR_AR);
+      jsonOk = false;
+    }
+    if (!jsonOk) {
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, 600));
+        continue;
+      }
+      throw new Error(NETWORK_ERR_AR);
     }
     if (!res.ok) throw new Error(data.error || 'تعذر تسجيل الدخول.');
     return data;
@@ -66,8 +75,9 @@ async function callStudentDashboard(payload, { retries = 1, timeoutMs = 15000 } 
 }
 
 function saveStudentSession(phone, pin) {
-  safeStorageSet(sessionStorage, STUDENT_SESSION_KEY, JSON.stringify({ phone, pin }));
+  const sessionSaved = safeStorageSet(sessionStorage, STUDENT_SESSION_KEY, JSON.stringify({ phone, pin }));
   safeStorageSet(localStorage, 'exam_student_phone', phone);
+  return sessionSaved;
 }
 
 function populateGradeSelect() {
@@ -224,7 +234,10 @@ function init() {
         throw new Error('اكتب رقم هاتفك المصري والكود السري (٤ إلى ٦ أرقام).');
       }
       await callStudentDashboard({ student_phone: phone, pin_code: pinCheck.pin });
-      saveStudentSession(phone, pinCheck.pin);
+      const saved = saveStudentSession(phone, pinCheck.pin);
+      if (!saved) {
+        throw new Error('متصفحك في وضع التصفح الخفي أو التخزين مقفول — افتح الموقع في نافذة متصفح عادية ثم سجّل الدخول.');
+      }
       window.location.href = 'student.html';
     } catch (err) {
       errEl.textContent = err.message || 'تعذر تسجيل الدخول.';
@@ -279,7 +292,10 @@ function init() {
         pin_code: pinCheck.pin,
         pin_confirm: el('reg-pin2').value
       });
-      saveStudentSession(phone, pinCheck.pin);
+      const saved = saveStudentSession(phone, pinCheck.pin);
+      if (!saved) {
+        throw new Error('متصفحك في وضع التصفح الخفي أو التخزين مقفول — افتح الموقع في نافذة متصفح عادية ثم سجّل الدخول.');
+      }
       window.location.href = 'student.html';
     } catch (err) {
       errEl.textContent = err.message || 'تعذر إنشاء الحساب.';

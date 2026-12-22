@@ -1,25 +1,39 @@
 import { computeOutputImageSize, rotateCropRect90CW, isFrameMostlyBlack } from '../core/exam-core.js';
 
-function isDrawRegionMostlyBlack(drawFn) {
-  let scratch = null;
+function isCanvasMostlyBlack(canvas) {
+  if (!canvas || !canvas.width || !canvas.height) return false;
+  var probe = null;
   try {
-    scratch = document.createElement('canvas');
-    scratch.width = 64;
-    scratch.height = 64;
-    const sctx = scratch.getContext('2d');
-    if (!sctx) return false;
-    sctx.fillStyle = '#000000';
-    sctx.fillRect(0, 0, 64, 64);
-    drawFn(sctx, 64, 64);
-    const imgData = sctx.getImageData(0, 0, 64, 64);
-    return isFrameMostlyBlack(imgData && imgData.data ? imgData.data : null);
+    probe = document.createElement('canvas');
+    probe.width = 48;
+    probe.height = 48;
+    var pctx = probe.getContext('2d');
+    if (!pctx) return false;
+    pctx.drawImage(canvas, 0, 0, 48, 48);
+    var imgData = pctx.getImageData(0, 0, 48, 48);
+    return isFrameMostlyBlack(imgData.data);
   } catch (_e) {
     return false;
   } finally {
-    if (scratch) {
-      scratch.width = 0;
-      scratch.height = 0;
+    if (probe) {
+      probe.width = 0;
+      probe.height = 0;
     }
+  }
+}
+
+function dataUrlToBlob(dataUrl) {
+  try {
+    var parts = String(dataUrl || '').split(',');
+    if (parts.length < 2) return null;
+    var byteStr = atob(parts[1]);
+    var bytes = new Uint8Array(byteStr.length);
+    for (var i = 0; i < byteStr.length; i++) {
+      bytes[i] = byteStr.charCodeAt(i);
+    }
+    return new Blob([bytes], { type: 'image/jpeg' });
+  } catch (_e) {
+    return null;
   }
 }
 
@@ -35,21 +49,70 @@ function compressCroppedCanvas(sourceCanvas, crop, maxEdge = 1500, quality = 0.7
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(sourceCanvas, crop.x, crop.y, crop.w, crop.h, 0, 0, width, height);
 
+  if (isCanvasMostlyBlack(out)) {
+    out.width = 0;
+    out.height = 0;
+    return Promise.resolve({
+      ok: false,
+      error: 'الصورة المقصوصة سوداء أو فارغة — أعد التصوير في إضاءة واضحة أو اختر صورة من الجهاز.'
+    });
+  }
+
   return new Promise((resolve) => {
-    out.toBlob(
-      (blob) => {
-        const previewUrl = blob && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
-          ? URL.createObjectURL(blob)
-          : out.toDataURL('image/jpeg', quality);
+    const finishWithBlob = (rawBlob) => {
+      let finalBlob = rawBlob && rawBlob.size > 0 ? rawBlob : null;
+      let fallbackDataUrl = null;
+      if (!finalBlob) {
+        try {
+          fallbackDataUrl = out.toDataURL('image/jpeg', quality);
+          finalBlob = dataUrlToBlob(fallbackDataUrl);
+        } catch (_e) {
+          finalBlob = null;
+        }
+      }
+      if (!finalBlob || !finalBlob.size) {
+        out.width = 0;
+        out.height = 0;
         resolve({
-          blob,
-          dataUrl: previewUrl,
-          sizeKB: Math.round(((blob && blob.size) ? blob.size : 0) / 1024)
+          ok: false,
+          error: 'تعذر تجهيز الصورة على هذا الجهاز — حاول مرة أخرى أو اختر صورة من المعرض.'
         });
-      },
-      'image/jpeg',
-      quality
-    );
+        return;
+      }
+      let previewUrl = '';
+      if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+        try {
+          previewUrl = URL.createObjectURL(finalBlob);
+        } catch (_e) {
+          previewUrl = '';
+        }
+      }
+      if (!previewUrl) {
+        try {
+          previewUrl = fallbackDataUrl || out.toDataURL('image/jpeg', quality);
+        } catch (_e) {
+          previewUrl = '';
+        }
+      }
+      out.width = 0;
+      out.height = 0;
+      resolve({
+        ok: true,
+        blob: finalBlob,
+        dataUrl: previewUrl,
+        sizeKB: Math.round(finalBlob.size / 1024)
+      });
+    };
+
+    if (typeof out.toBlob === 'function') {
+      try {
+        out.toBlob((blob) => finishWithBlob(blob), 'image/jpeg', quality);
+      } catch (_e) {
+        finishWithBlob(null);
+      }
+    } else {
+      finishWithBlob(null);
+    }
   });
 }
 
@@ -71,12 +134,13 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
       </div>
       <canvas id="cam-crop-canvas" class="hidden"></canvas>
     </div>
+    <div id="cam-inline-error" class="cam-error-banner hidden" role="alert"></div>
     <div class="cam-actions" id="cam-live-bar">
       <button type="button" id="cam-snap" class="btn-primary" style="flex:1;" disabled>التقاط الصورة 📸</button>
       <label for="cam-file-input" id="cam-file-label" class="btn-secondary" style="flex:1;text-align:center;cursor:pointer;">
         📁 اختيار صورة من الجهاز
       </label>
-      <input id="cam-file-input" type="file" accept="image/*" capture="environment" class="sr-only">
+      <input id="cam-file-input" type="file" accept="image/*" class="sr-only">
     </div>
     <div class="cam-actions hidden" id="cam-crop-bar">
       <button type="button" id="cam-retake" class="btn-secondary" style="flex:1;">إعادة الاختيار</button>
@@ -89,14 +153,28 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
   const video = modal.querySelector('#cam-video');
   const fallbackMsg = modal.querySelector('#cam-fallback-msg');
   const snapBtn = modal.querySelector('#cam-snap');
+  const fileLabel = modal.querySelector('#cam-file-label');
   const fileInput = modal.querySelector('#cam-file-input');
   const cropCanvas = modal.querySelector('#cam-crop-canvas');
   const liveBar = modal.querySelector('#cam-live-bar');
   const cropBar = modal.querySelector('#cam-crop-bar');
   const titleEl = modal.querySelector('#cam-title');
+  const inlineErrorEl = modal.querySelector('#cam-inline-error');
+
+  const setCamError = (msg) => {
+    if (!inlineErrorEl) return;
+    if (msg) {
+      inlineErrorEl.textContent = msg;
+      inlineErrorEl.classList.remove('hidden');
+    } else {
+      inlineErrorEl.textContent = '';
+      inlineErrorEl.classList.add('hidden');
+    }
+  };
 
   let stream = null;
   let closed = false;
+  let cameraAvailable = false;
   let usedFileFallback = false;
   let sourceCanvas = null;
   let crop = { x: 40, y: 40, w: 200, h: 200 };
@@ -115,6 +193,7 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
     if (hasPointer) {
       window.removeEventListener('pointermove', moveDrag);
       window.removeEventListener('pointerup', endDrag);
+      window.removeEventListener('pointercancel', endDrag);
     } else {
       window.removeEventListener('touchmove', moveDrag);
       window.removeEventListener('touchend', endDrag);
@@ -188,14 +267,15 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
     liveBar.classList.add('hidden');
     cropCanvas.classList.remove('hidden');
     cropBar.classList.remove('hidden');
-    titleEl.style.color = '';
     titleEl.textContent = 'اسحب المربع لتحديد إجابة هذا السؤال فقط';
     drawCropOverlay();
   };
 
   const canvasCoords = (e) => {
     const rect = cropCanvas.getBoundingClientRect();
+    if (!rect || rect.width <= 0 || rect.height <= 0) return null;
     const pt = e.touches ? e.touches[0] : e;
+    if (!pt) return null;
     return {
       x: ((pt.clientX - rect.left) * cropCanvas.width) / rect.width,
       y: ((pt.clientY - rect.top) * cropCanvas.height) / rect.height
@@ -204,8 +284,12 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
 
   const startDrag = (e) => {
     if (!sourceCanvas) return;
-    e.preventDefault();
     const p = canvasCoords(e);
+    if (!p) return;
+    e.preventDefault();
+    if (hasPointer && e.pointerId != null && typeof cropCanvas.setPointerCapture === 'function') {
+      try { cropCanvas.setPointerCapture(e.pointerId); } catch (_e) { /* ignore */ }
+    }
     const tol = Math.max(24, cropCanvas.width * 0.05);
     const corners = [
       ['tl', crop.x, crop.y],
@@ -220,8 +304,9 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
 
   const moveDrag = (e) => {
     if (!dragMode || !dragStart) return;
-    e.preventDefault();
     const p = canvasCoords(e);
+    if (!p) return;
+    e.preventDefault();
     const dx = p.x - dragStart.p.x;
     const dy = p.y - dragStart.p.y;
     const o = dragStart.orig;
@@ -262,6 +347,7 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
     cropCanvas.addEventListener('pointerdown', startDrag);
     window.addEventListener('pointermove', moveDrag);
     window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', endDrag);
   } else {
     cropCanvas.addEventListener('touchstart', startDrag, { passive: false });
     window.addEventListener('touchmove', moveDrag, { passive: false });
@@ -269,40 +355,40 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
     window.addEventListener('touchcancel', endDrag);
   }
 
-  modal.querySelector('#cam-snap').onclick = async () => {
+  const revertToLiveOrFallback = () => {
+    if (sourceCanvas) {
+      sourceCanvas.width = 0;
+      sourceCanvas.height = 0;
+      sourceCanvas = null;
+    }
+    cropCanvas.classList.add('hidden');
+    cropBar.classList.add('hidden');
+    liveBar.classList.remove('hidden');
+    if (cameraAvailable) {
+      fallbackMsg.classList.add('hidden');
+      video.classList.remove('hidden');
+      snapBtn.classList.remove('hidden');
+      titleEl.textContent = 'وجّه الكاميرا نحو خطوات السؤال';
+      return;
+    }
+    video.classList.add('hidden');
+    snapBtn.classList.add('hidden');
+    fallbackMsg.classList.remove('hidden');
+    titleEl.textContent = 'اختر صورة خطوات الحل من جهازك';
+  };
+
+  modal.querySelector('#cam-snap').onclick = () => {
     if (!video.videoWidth || !video.videoHeight) return;
+    setCamError('');
     snapBtn.disabled = true;
     try {
-      const tracks = stream && typeof stream.getVideoTracks === 'function' ? stream.getVideoTracks() : null;
-      const track = tracks && tracks.length ? tracks[0] : null;
-      if (track && typeof ImageCapture !== 'undefined') {
-        try {
-          const photoBlob = await new ImageCapture(track).takePhoto();
-          const objUrl = URL.createObjectURL(photoBlob);
-          const photoImg = await new Promise((resolve, reject) => {
-            const img = new Image();
-            img.onload = () => { URL.revokeObjectURL(objUrl); resolve(img); };
-            img.onerror = (err) => { URL.revokeObjectURL(objUrl); reject(err); };
-            img.src = objUrl;
-          });
-          const w = photoImg.naturalWidth || photoImg.width;
-          const h = photoImg.naturalHeight || photoImg.height;
-          if (w > 0 && h > 0) {
-            const photoIsBlack = isDrawRegionMostlyBlack((sctx, sw, sh) => {
-              sctx.drawImage(photoImg, 0, 0, sw, sh);
-            });
-            if (!photoIsBlack) {
-              enterCropMode(w, h, (ctx, sw, sh) => ctx.drawImage(photoImg, 0, 0, sw, sh));
-              return;
-            }
-          }
-        } catch (_e) {
-          // Fall back to high-res video frame if takePhoto is unsupported on this device
-        }
-      }
       enterCropMode(video.videoWidth, video.videoHeight, (ctx, sw, sh) => {
         ctx.drawImage(video, 0, 0, sw, sh);
       });
+      if (isCanvasMostlyBlack(sourceCanvas)) {
+        revertToLiveOrFallback();
+        setCamError('ظهرت الصورة سوداء — وجّه الكاميرا نحو الورقة في إضاءة جيدة وحاول مرة أخرى أو اضغط «اختيار صورة من الجهاز».');
+      }
     } finally {
       snapBtn.disabled = false;
     }
@@ -330,40 +416,23 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
   };
 
   modal.querySelector('#cam-retake').onclick = () => {
-    cropCanvas.classList.add('hidden');
-    cropBar.classList.add('hidden');
-    liveBar.classList.remove('hidden');
-    if (usedFileFallback) {
-      video.classList.add('hidden');
-      snapBtn.classList.add('hidden');
-      fallbackMsg.classList.remove('hidden');
-      titleEl.style.color = '';
-      titleEl.textContent = 'اختر صورة خطوات الحل من جهازك';
-      return;
-    }
-    fallbackMsg.classList.add('hidden');
-    video.classList.remove('hidden');
-    snapBtn.classList.remove('hidden');
-    titleEl.style.color = '';
-    titleEl.textContent = 'وجّه الكاميرا نحو خطوات السؤال';
+    setCamError('');
+    revertToLiveOrFallback();
   };
 
   const confirmBtn = modal.querySelector('#cam-confirm');
   confirmBtn.onclick = async () => {
     if (confirmBtn.disabled) return;
+    setCamError('');
     confirmBtn.disabled = true;
     confirmBtn.textContent = 'جاري تجهيز الصورة...';
-    const cropIsBlack = isDrawRegionMostlyBlack((sctx, sw, sh) => {
-      sctx.drawImage(sourceCanvas, crop.x, crop.y, crop.w, crop.h, 0, 0, sw, sh);
-    });
-    if (cropIsBlack) {
-      titleEl.textContent = '⚠️ الصورة سوداء أو مظلمة جداً — اضغط «إعادة الاختيار» وصوّر في إضاءة واضحة أو اختر صورة من الجهاز.';
-      titleEl.style.color = '#fde68a';
+    const result = await compressCroppedCanvas(sourceCanvas, crop);
+    if (!result || !result.ok) {
       confirmBtn.disabled = false;
       confirmBtn.textContent = 'اعتماد القص والحفظ ✓';
+      setCamError((result && result.error) || 'تعذر تجهيز الصورة — حاول مرة أخرى.');
       return;
     }
-    const result = await compressCroppedCanvas(sourceCanvas, crop);
     cleanup();
     onCropped(result);
   };
@@ -376,38 +445,114 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
   video.addEventListener('loadeddata', enableSnapIfReady);
   video.addEventListener('playing', enableSnapIfReady);
 
-  fileInput.addEventListener('click', () => {
+  const notifyPickerOpen = () => {
     if (typeof onFallbackStateChange === 'function') onFallbackStateChange(true);
-  });
+  };
+  if (fileLabel) {
+    fileLabel.addEventListener('pointerdown', notifyPickerOpen);
+    fileLabel.addEventListener('click', notifyPickerOpen);
+  }
+  fileInput.addEventListener('click', notifyPickerOpen);
   fileInput.addEventListener('cancel', () => {
     if (typeof onFallbackStateChange === 'function') onFallbackStateChange(false);
   });
-  fileInput.addEventListener('change', () => {
-    if (typeof onFallbackStateChange === 'function') onFallbackStateChange(false);
-    const file = fileInput.files && fileInput.files.length ? fileInput.files[0] : null;
-    fileInput.value = '';
-    if (!file) return;
-    usedFileFallback = true;
+
+  const handleDecodedSource = (w, h, drawFn, afterDraw) => {
+    enterCropMode(w, h, drawFn);
+    if (typeof afterDraw === 'function') afterDraw();
+    if (isCanvasMostlyBlack(sourceCanvas)) {
+      revertToLiveOrFallback();
+      setCamError('الصورة المختارة سوداء أو فارغة — اختر صورة أخرى واضحة أو أعد التصوير.');
+    }
+  };
+
+  const loadFileWithImage = (file) => {
     const objUrl = URL.createObjectURL(file);
     const img = new Image();
     img.onload = () => {
       URL.revokeObjectURL(objUrl);
       const w = img.naturalWidth || img.width;
       const h = img.naturalHeight || img.height;
-      enterCropMode(w, h, (ctx, sw, sh) => ctx.drawImage(img, 0, 0, sw, sh));
+      if (!w || !h) {
+        setCamError('تعذر قراءة هذه الصورة — اختر صورة أخرى بصيغة JPG أو PNG.');
+        return;
+      }
+      handleDecodedSource(w, h, (ctx, sw, sh) => ctx.drawImage(img, 0, 0, sw, sh));
     };
     img.onerror = () => {
       URL.revokeObjectURL(objUrl);
-      titleEl.textContent = 'تعذر قراءة هذه الصورة — اختر صورة بصيغة JPG أو PNG.';
+      setCamError('تعذر قراءة هذه الصورة (صيغة غير مدعومة مثل HEIC) — التقط الصورة بالكاميرا أو اختر صورة JPG/PNG.');
     };
     img.src = objUrl;
+  };
+
+  fileInput.addEventListener('change', async () => {
+    if (typeof onFallbackStateChange === 'function') onFallbackStateChange(false);
+    setCamError('');
+    const file = fileInput.files && fileInput.files.length ? fileInput.files[0] : null;
+    fileInput.value = '';
+    if (!file) return;
+    usedFileFallback = !cameraAvailable;
+
+    if (typeof createImageBitmap === 'function') {
+      let bitmap = null;
+      try {
+        bitmap = await createImageBitmap(file, { resizeWidth: 1600 });
+      } catch (_e1) {
+        try {
+          bitmap = await createImageBitmap(file);
+        } catch (_e2) {
+          bitmap = null;
+        }
+      }
+      if (bitmap) {
+        if (closed) {
+          if (typeof bitmap.close === 'function') {
+            try { bitmap.close(); } catch (_eClosed) { /* ignore */ }
+          }
+          return;
+        }
+        const bw = bitmap.width || 0;
+        const bh = bitmap.height || 0;
+        if (bw > 0 && bh > 0) {
+          handleDecodedSource(
+            bw,
+            bh,
+            (ctx, sw, sh) => ctx.drawImage(bitmap, 0, 0, sw, sh),
+            () => {
+              if (typeof bitmap.close === 'function') {
+                try { bitmap.close(); } catch (_e3) { /* ignore */ }
+              }
+            }
+          );
+          return;
+        }
+        if (typeof bitmap.close === 'function') {
+          try { bitmap.close(); } catch (_e4) { /* ignore */ }
+        }
+      }
+    }
+
+    loadFileWithImage(file);
   });
 
-  const showNoCameraFallback = () => {
+  const showNoCameraFallback = (err) => {
+    cameraAvailable = false;
     usedFileFallback = true;
     snapBtn.disabled = true;
     snapBtn.classList.add('hidden');
     video.classList.add('hidden');
+    const errName = err && err.name ? String(err.name) : '';
+    if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+      fallbackMsg.textContent =
+        'تم رفض إذن الكاميرا — فعّل الإذن من أيقونة القفل بجانب رابط الموقع ثم أعد الفتح، أو اضغط «اختيار صورة من الجهاز».';
+    } else if (errName === 'NotReadableError' || errName === 'TrackStartError' || errName === 'AbortError') {
+      fallbackMsg.textContent =
+        'الكاميرا مشغولة بتطبيق آخر حالياً — أغلق التطبيق الآخر ثم حاول مجدداً، أو اضغط «اختيار صورة من الجهاز».';
+    } else {
+      fallbackMsg.textContent =
+        'لا توجد كاميرا متاحة على هذا الجهاز — اضغط «اختيار صورة من الجهاز» لرفع صورة خطوات الحل.';
+    }
     fallbackMsg.classList.remove('hidden');
     titleEl.textContent = 'رفع صورة خطوات الحل';
   };
@@ -417,8 +562,8 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
       .getUserMedia({
         video: {
           facingMode: { ideal: 'environment' },
-          width: { ideal: 2560 },
-          height: { ideal: 1920 }
+          width: { ideal: 1920 },
+          height: { ideal: 1440 }
         },
         audio: false
       })
@@ -430,23 +575,25 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
           return;
         }
         stream = s;
+        cameraAvailable = true;
         try {
           video.srcObject = s;
         } catch (_e) {
           videoObjectUrl = URL.createObjectURL(s);
           video.src = videoObjectUrl;
         }
-        if (typeof video.play === 'function') {
-          try {
-            const p = video.play();
-            if (p && typeof p.catch === 'function') p.catch(() => {});
-          } catch (_e) {
-            /* ignore */
+        try {
+          const playRes = video.play();
+          if (playRes && typeof playRes.catch === 'function') {
+            playRes.catch(() => {});
           }
-        }
+        } catch (_e2) { /* ignore */ }
       })
-      .catch(() => showNoCameraFallback());
+      .catch((err) => {
+        if (closed) return;
+        showNoCameraFallback(err);
+      });
   } else {
-    showNoCameraFallback();
+    showNoCameraFallback(null);
   }
 }

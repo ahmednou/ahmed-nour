@@ -93,13 +93,38 @@ serve(async (req) => {
         }
       }
 
-      const eventRows = events.map((ev: Record<string, unknown>) => ({
+      const rawEventRows = events.map((ev: Record<string, unknown>) => ({
         attempt_id: attempt.id,
         question_id: ev.question_id ?? null,
         event_type: ev.event_type,
         occurred_at: ev.occurred_at ?? new Date().toISOString(),
         duration_away_seconds: ev.duration_away_seconds ?? null
       }));
+
+      const makeEventKey = (ev: { event_type: unknown; occurred_at: unknown; question_id: unknown }) =>
+        `${String(ev.event_type ?? '')}|${String(ev.occurred_at ?? '')}|${String(ev.question_id ?? '')}`;
+
+      const seenBatch = new Set<string>();
+      const dedupedBatch = rawEventRows.filter((ev) => {
+        const key = makeEventKey(ev);
+        if (seenBatch.has(key)) return false;
+        seenBatch.add(key);
+        return true;
+      });
+
+      let eventRows = dedupedBatch;
+      if (dedupedBatch.length > 0) {
+        const occurredList = [...new Set(dedupedBatch.map((ev) => String(ev.occurred_at)))];
+        const { data: existingEvents } = await admin
+          .from('attempt_events')
+          .select('event_type, occurred_at, question_id')
+          .eq('attempt_id', attempt.id)
+          .in('occurred_at', occurredList);
+        if (existingEvents && existingEvents.length > 0) {
+          const existingKeys = new Set(existingEvents.map((ev: any) => makeEventKey(ev)));
+          eventRows = dedupedBatch.filter((ev) => !existingKeys.has(makeEventKey(ev)));
+        }
+      }
 
       const dbTasks: Array<PromiseLike<any>> = [];
       if (validRows.length > 0) {

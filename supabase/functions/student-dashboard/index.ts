@@ -202,69 +202,81 @@ serve(async (req) => {
       answersByAttempt.set(a.attempt_id, qMap);
     }
 
-    const formattedAttempts = await Promise.all(
-      attemptList.map(async (att: any) => {
-        const qs = questionsByVersion.get(att.exam_version_id) ?? [];
-        const maxTotalScore = Math.round(
-          qs.reduce((sum, q) => sum + Number(q.max_points ?? 1), 0) * 100
-        ) / 100;
-        const isConfirmed = att.status === 'confirmed';
-        const unlocked = isModelAnswerUnlocked(nowIso, att.exam?.close_at);
-
-        let items: any[] = [];
-        if (isConfirmed) {
-          const ansMap = answersByAttempt.get(att.id) ?? new Map<string, any>();
-          items = await Promise.all(
-            qs.map(async (q: any) => {
-              const ans = ansMap.get(q.id);
-              const maxPoints = Number(q.max_points ?? 1);
-              const earnedScore = ans ? Number(ans.teacher_score ?? ans.ai_score ?? 0) : 0;
-              const [photoSigned, audioSigned] = await Promise.all([
-                ans?.photo_path
-                  ? admin.storage.from('exam-uploads').createSignedUrl(ans.photo_path, 3600)
-                  : Promise.resolve({ data: null }),
-                ans?.teacher_audio_path
-                  ? admin.storage.from('exam-uploads').createSignedUrl(ans.teacher_audio_path, 3600)
-                  : Promise.resolve({ data: null })
-              ]);
-              const photo_preview_url = photoSigned?.data?.signedUrl ?? null;
-              const teacher_audio_url = audioSigned?.data?.signedUrl ?? null;
-              return {
-                order_index: q.order_index,
-                question_type: q.question_type,
-                prompt_text: q.prompt_text,
-                diagram_url: q.diagram_url ?? null,
-                max_points: maxPoints,
-                selected_choice: ans?.selected_choice ?? null,
-                template_values: ans?.template_values ?? {},
-                photo_preview_url,
-                earned_score: earnedScore,
-                outcome: classifyAnswerOutcome(earnedScore, maxPoints),
-                teacher_note: ans?.teacher_note ?? '',
-                teacher_audio_url,
-                correct_answer: unlocked ? q.correct_answer : null,
-                reference_steps: unlocked ? q.reference_steps ?? '' : null,
-                ai_feedback_ar: unlocked ? ans?.ai_feedback_ar ?? '' : null
-              };
-            })
-          );
+    const allStoragePathsSet = new Set<string>();
+    for (const a of allAnswers ?? []) {
+      if (a?.photo_path && String(a.photo_path).trim()) {
+        allStoragePathsSet.add(String(a.photo_path).trim());
+      }
+      if (a?.teacher_audio_path && String(a.teacher_audio_path).trim()) {
+        allStoragePathsSet.add(String(a.teacher_audio_path).trim());
+      }
+    }
+    const allStoragePaths = [...allStoragePathsSet];
+    const signedUrlMap = new Map<string, string>();
+    if (allStoragePaths.length > 0) {
+      const { data: signedList } = await admin.storage
+        .from('exam-uploads')
+        .createSignedUrls(allStoragePaths, 3600);
+      for (const item of signedList ?? []) {
+        if (item?.path && item?.signedUrl) {
+          signedUrlMap.set(item.path, item.signedUrl);
         }
+      }
+    }
 
-        return {
-          attempt_id: att.id,
-          status: att.status,
-          started_at: att.started_at,
-          effective_deadline: att.effective_deadline ?? null,
-          submitted_at: att.submitted_at,
-          confirmed_at: att.confirmed_at,
-          exam: att.exam ?? { id: att.exam_id, title: '', grade_level: '', open_at: null, close_at: null },
-          total_score: isConfirmed ? att.teacher_total_score : null,
-          max_total_score: maxTotalScore,
-          model_answers_unlocked: unlocked,
-          items
-        };
-      })
-    );
+    const formattedAttempts = attemptList.map((att: any) => {
+      const qs = questionsByVersion.get(att.exam_version_id) ?? [];
+      const maxTotalScore = Math.round(
+        qs.reduce((sum, q) => sum + Number(q.max_points ?? 1), 0) * 100
+      ) / 100;
+      const isConfirmed = att.status === 'confirmed';
+      const unlocked = isModelAnswerUnlocked(nowIso, att.exam?.close_at);
+
+      let items: any[] = [];
+      if (isConfirmed) {
+        const ansMap = answersByAttempt.get(att.id) ?? new Map<string, any>();
+        items = qs.map((q: any) => {
+          const ans = ansMap.get(q.id);
+          const maxPoints = Number(q.max_points ?? 1);
+          const earnedScore = ans ? Number(ans.teacher_score ?? ans.ai_score ?? 0) : 0;
+          const photoPath = ans?.photo_path ? String(ans.photo_path).trim() : '';
+          const audioPath = ans?.teacher_audio_path ? String(ans.teacher_audio_path).trim() : '';
+          const photo_preview_url = photoPath ? (signedUrlMap.get(photoPath) ?? null) : null;
+          const teacher_audio_url = audioPath ? (signedUrlMap.get(audioPath) ?? null) : null;
+          return {
+            order_index: q.order_index,
+            question_type: q.question_type,
+            prompt_text: q.prompt_text,
+            diagram_url: q.diagram_url ?? null,
+            max_points: maxPoints,
+            selected_choice: ans?.selected_choice ?? null,
+            template_values: ans?.template_values ?? {},
+            photo_preview_url,
+            earned_score: earnedScore,
+            outcome: classifyAnswerOutcome(earnedScore, maxPoints),
+            teacher_note: ans?.teacher_note ?? '',
+            teacher_audio_url,
+            correct_answer: unlocked ? q.correct_answer : null,
+            reference_steps: unlocked ? q.reference_steps ?? '' : null,
+            ai_feedback_ar: unlocked ? ans?.ai_feedback_ar ?? '' : null
+          };
+        });
+      }
+
+      return {
+        attempt_id: att.id,
+        status: att.status,
+        started_at: att.started_at,
+        effective_deadline: att.effective_deadline ?? null,
+        submitted_at: att.submitted_at,
+        confirmed_at: att.confirmed_at,
+        exam: att.exam ?? { id: att.exam_id, title: '', grade_level: '', open_at: null, close_at: null },
+        total_score: isConfirmed ? att.teacher_total_score : null,
+        max_total_score: maxTotalScore,
+        model_answers_unlocked: unlocked,
+        items
+      };
+    });
 
     return jsonResponse({
       server_now: nowIso,

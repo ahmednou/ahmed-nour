@@ -55,11 +55,20 @@ async function callDashboard(payload, { retries = 1, timeoutMs = 15000 } = {}) {
       continue;
     }
 
-    let data = {};
+    let data = null;
+    let jsonOk = false;
     try {
       data = await res.json();
+      jsonOk = Boolean(data && typeof data === 'object');
     } catch (_e) {
-      if (res.status >= 500) throw new Error(NETWORK_ERR_AR);
+      jsonOk = false;
+    }
+    if (!jsonOk) {
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, 600));
+        continue;
+      }
+      throw new Error(NETWORK_ERR_AR);
     }
     if (!res.ok) throw new Error(data.error || 'تعذر تحميل بيانات الطالب.');
     return data;

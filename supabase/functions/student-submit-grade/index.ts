@@ -12,7 +12,8 @@ import {
   partitionGradingBatches,
   buildGeminiGradingPrompt,
   parseGeminiJson,
-  gradeMcqChoice
+  gradeMcqChoice,
+  isValidAttemptPhotoPath
 } from '../_shared/exam-core.ts';
 
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | undefined;
@@ -135,7 +136,14 @@ async function gradeAttemptInBackground(attempt: Record<string, unknown>) {
               }
             );
 
-            const payload = await resp.json();
+            let payload: any = null;
+            try {
+              payload = await resp.json();
+            } catch (_jsonErr) {
+              geminiErrorNote = `HTTP ${resp.status} (${geminiModel}): Non-JSON response`;
+              console.error('Gemini API non-JSON error:', geminiErrorNote);
+              break;
+            }
             if (!resp.ok) {
               const msg = String(payload?.error?.message ?? 'API error').slice(0, 120);
               const isQuota = resp.status === 429 || /RESOURCE_EXHAUSTED|quota/i.test(msg);
@@ -242,6 +250,41 @@ serve(async (req) => {
 
     if (attempt.status !== 'in_progress') {
       return jsonResponse({ ok: true, already_submitted: true, status: attempt.status });
+    }
+
+    if (Array.isArray(body.answers) && body.answers.length > 0) {
+      const { data: versionQuestions } = await admin
+        .from('questions')
+        .select('id')
+        .eq('exam_version_id', attempt.exam_version_id);
+      const validQuestionIds = new Set((versionQuestions ?? []).map((q: { id: string }) => q.id));
+      const rowsToSave = [];
+      for (const ans of body.answers) {
+        const qid = String(ans?.question_id ?? '').trim();
+        if (!validQuestionIds.has(qid)) continue;
+        if (ans.photo_path != null && String(ans.photo_path).trim() !== '') {
+          if (!isValidAttemptPhotoPath(ans.photo_path, attempt.exam_id, attempt.id)) {
+            continue;
+          }
+        }
+        rowsToSave.push({
+          attempt_id: attempt.id,
+          question_id: qid,
+          selected_choice: ans.selected_choice ?? null,
+          template_values: ans.template_values ?? {},
+          photo_path: ans.photo_path ?? null,
+          first_opened_at: ans.first_opened_at ?? null,
+          last_closed_at: ans.last_closed_at ?? null,
+          total_seconds: Math.max(0, Math.round(Number(ans.total_seconds) || 0)),
+          reopen_count: Math.max(0, Math.round(Number(ans.reopen_count) || 0))
+        });
+      }
+      if (rowsToSave.length > 0) {
+        const { error: upsertErr } = await admin
+          .from('attempt_answers')
+          .upsert(rowsToSave, { onConflict: 'attempt_id,question_id' });
+        if (upsertErr) console.error('Final submit answers upsert error:', upsertErr);
+      }
     }
 
     const { data: claimed, error: claimErr } = await admin

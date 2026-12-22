@@ -647,7 +647,7 @@ export function isolateCanvasMathText(line) {
 }
 
 const IN_APP_UA_RE =
-  /FBAN|FBAV|Instagram|TikTok|BytedanceWebview|Snapchat|Line\/|Telegram|; wv\)|\bWebView\b/i;
+  /WhatsApp|FBAN|FBAV|Instagram|TikTok|BytedanceWebview|Snapchat|Line\/|Telegram|; wv\)|\bWebView\b/i;
 
 export function isInAppBrowser(userAgent, referrer = '') {
   const ua = String(userAgent != null ? userAgent : '');

@@ -44,10 +44,14 @@ const state = {
   hiddenAtMs: null,
   hiddenQuestionId: null,
   hiddenUsedPicker: false,
+  hiddenWasDocumentHidden: false,
   rapidPeekCount: 0,
   cameraModalOpen: false,
   cameraFallbackAtMs: null,
+  uploadsInFlight: 0,
+  storageWriteFailed: false,
   timerHandle: null,
+  timerTickFn: null,
   syncHandle: null,
   syncDebounceHandle: null,
   syncInFlight: false,
@@ -80,9 +84,10 @@ function saveLocalDraft() {
         };
       }
     }
-    safeStorageSet(localStorage, `exam_draft_${state.attempt.id}`, JSON.stringify(draft));
+    const saved = safeStorageSet(localStorage, `exam_draft_${state.attempt.id}`, JSON.stringify(draft));
+    state.storageWriteFailed = !saved;
   } catch (_e) {
-    // ignore storage quota errors
+    state.storageWriteFailed = true;
   }
 }
 
@@ -121,10 +126,16 @@ function revokeAllLocalPhotoUrls() {
   const entries = Object.values(state.answers || {});
   for (let i = 0; i < entries.length; i++) {
     const a = entries[i];
-    if (a && a.local_preview_url) {
+    if (!a) continue;
+    if (a.local_preview_url) {
       revokeBlobUrl(a.local_preview_url);
       a.local_preview_url = null;
     }
+    if (a.pending_preview_url) {
+      revokeBlobUrl(a.pending_preview_url);
+      a.pending_preview_url = null;
+    }
+    a.pending_blob = null;
   }
 }
 
@@ -200,6 +211,7 @@ function lockOutReplacedSession(message) {
   teardownSessionListeners();
   setSyncBanner('');
   clearInterval(state.timerHandle);
+  state.timerTickFn = null;
   clearInterval(state.syncHandle);
   clearTimeout(state.syncDebounceHandle);
   clearLocalDraft(state.attempt ? state.attempt.id : null);
@@ -243,11 +255,20 @@ async function callEdge(fnName, payload, { retries = 2, timeoutMs = 15000 } = {}
       continue;
     }
 
-    let data = {};
+    let data = null;
+    let jsonOk = false;
     try {
       data = await res.json();
+      jsonOk = Boolean(data && typeof data === 'object');
     } catch (_e) {
-      if (res.status >= 500) throw new Error(NETWORK_ERR_AR);
+      jsonOk = false;
+    }
+    if (!jsonOk) {
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+        continue;
+      }
+      throw new Error(NETWORK_ERR_AR);
     }
     if (!res.ok) {
       if (data && data.code === 'SESSION_REPLACED') lockOutReplacedSession(data.error);
@@ -546,31 +567,7 @@ async function renderCurrentQuestion() {
     tplWrap.classList.add('hidden');
   }
 
-  const photoWrap = el('q-photo-wrap');
-  const preview = el('q-photo-preview');
-  const photoImg = el('q-photo-img');
-  const showCamera = q.require_photo || q.question_type !== 'mcq';
-  photoWrap.classList.toggle('hidden', !showCamera);
-  el('btn-camera').textContent = q.require_photo
-    ? '📷 تصوير خطوات الحل وتحديد الإجابة (مطلوب)'
-    : '📷 تصوير خطوات الحل (اختياري)';
-
-  if (ans.local_preview_url) {
-    preview.classList.remove('hidden');
-    photoImg.classList.remove('hidden');
-    photoImg.src = ans.local_preview_url;
-    el('q-photo-meta').textContent = ans.photo_size_kb
-      ? `تم حفظ الصورة بنجاح (${ans.photo_size_kb} كيلوبايت)`
-      : 'تم إرفاق صورة الحل';
-  } else if (ans.photo_path) {
-    preview.classList.remove('hidden');
-    photoImg.classList.add('hidden');
-    photoImg.removeAttribute('src');
-    el('q-photo-meta').textContent = '✓ تم رفع صورة الحل مسبقاً (محفوظة على السيرفر)';
-  } else {
-    preview.classList.add('hidden');
-    photoImg.removeAttribute('src');
-  }
+  updatePhotoSectionUI();
 
   el('btn-prev').disabled = state.currentIndex === 0;
   el('btn-next').disabled = state.currentIndex === state.questions.length - 1;
@@ -579,14 +576,110 @@ async function renderCurrentQuestion() {
   await renderActiveQuestionCanvas();
 }
 
+function updatePhotoSectionUI() {
+  const q = state.questions[state.currentIndex];
+  if (!q) return;
+  const ans = state.answers[q.id];
+  const photoWrap = el('q-photo-wrap');
+  const camBtn = el('btn-camera');
+  const photoErr = el('q-photo-error');
+  const preview = el('q-photo-preview');
+  const photoImg = el('q-photo-img');
+  const photoMeta = el('q-photo-meta');
+  if (!photoWrap || !camBtn || !photoErr || !preview || !photoImg || !photoMeta) return;
+
+  const showCamera = q.require_photo || q.question_type !== 'mcq';
+  photoWrap.classList.toggle('hidden', !showCamera);
+
+  let retryBtn = el('btn-retry-photo-upload');
+  if (!retryBtn) {
+    retryBtn = document.createElement('button');
+    retryBtn.id = 'btn-retry-photo-upload';
+    retryBtn.type = 'button';
+    retryBtn.className = 'btn-secondary hidden';
+    retryBtn.style.cssText = 'width:100%;margin-top:8px;border-color:var(--amber);color:#92400e;background:#fffbeb;';
+    retryBtn.textContent = '🔄 إعادة محاولة الرفع';
+    photoErr.insertAdjacentElement('afterend', retryBtn);
+  }
+
+  if (ans && ans.uploading) {
+    camBtn.disabled = true;
+    camBtn.textContent = '⏳ جاري رفع صورة الحل...';
+  } else {
+    camBtn.disabled = false;
+    camBtn.textContent = q.require_photo
+      ? '📷 تصوير خطوات الحل وتحديد الإجابة (مطلوب)'
+      : '📷 تصوير خطوات الحل (اختياري)';
+  }
+
+  if (ans && ans.uploadError) {
+    photoErr.textContent = ans.uploadError;
+    photoErr.classList.remove('hidden');
+  } else {
+    photoErr.textContent = '';
+    photoErr.classList.add('hidden');
+  }
+
+  if (ans && ans.pending_blob && !ans.uploading) {
+    retryBtn.classList.remove('hidden');
+    retryBtn.onclick = () => {
+      if (!ans.pending_blob || ans.uploading) return;
+      uploadQuestionPhoto(q, ans, ans.pending_blob, ans.pending_preview_url, ans.pending_size_kb);
+    };
+  } else {
+    retryBtn.classList.add('hidden');
+    retryBtn.onclick = null;
+  }
+
+  if (ans && ans.pending_preview_url && (ans.uploading || ans.uploadError)) {
+    preview.classList.remove('hidden');
+    photoImg.classList.remove('hidden');
+    photoImg.src = ans.pending_preview_url;
+    photoMeta.textContent = ans.uploading
+      ? '⏳ جاري رفع الصورة إلى السيرفر...'
+      : '⚠️ الصورة محفوظة مؤقتاً ولم تُرفع بعد — اضغط «إعادة محاولة الرفع».';
+  } else if (ans && ans.local_preview_url) {
+    preview.classList.remove('hidden');
+    photoImg.classList.remove('hidden');
+    photoImg.src = ans.local_preview_url;
+    photoMeta.textContent = ans.photo_size_kb
+      ? `تم حفظ الصورة بنجاح (${ans.photo_size_kb} كيلوبايت)`
+      : 'تم إرفاق صورة الحل';
+  } else if (ans && ans.photo_path) {
+    preview.classList.remove('hidden');
+    photoImg.classList.add('hidden');
+    photoImg.removeAttribute('src');
+    photoMeta.textContent = '✓ تم رفع صورة الحل مسبقاً (محفوظة على السيرفر)';
+  } else {
+    preview.classList.add('hidden');
+    photoImg.removeAttribute('src');
+  }
+}
+
+function buildAnswersPayload(all) {
+  const selectedEntries = Object.entries(state.answers).filter(
+    ([, a]) => all || a.dirty || a.timeDirty
+  );
+  return selectedEntries.map(([qid, a]) => ({
+    question_id: qid,
+    selected_choice: a.selected_choice,
+    template_values: a.template_values,
+    photo_path: a.photo_path,
+    first_opened_at: a.first_opened_at,
+    last_closed_at: a.last_closed_at,
+    total_seconds: a.total_seconds,
+    reopen_count: a.reopen_count
+  }));
+}
+
 async function syncProgress({ force = false, all = false } = {}) {
-  if (!state.attempt || state.previewMode || state.sessionReplaced) return;
-  if (state.submitting && !force) return;
+  if (!state.attempt || state.previewMode || state.sessionReplaced) return { ok: true };
+  if (state.submitting && !force) return { ok: true };
 
   if (state.syncInFlight) {
     if (!force) {
       state.syncQueued = true;
-      return;
+      return { ok: true };
     }
     try {
       await state.syncPromise;
@@ -598,18 +691,9 @@ async function syncProgress({ force = false, all = false } = {}) {
   flushActiveQuestionTime();
   const events = state.pendingEvents.splice(0, state.pendingEvents.length);
   const selectedEntries = Object.entries(state.answers).filter(([, a]) => all || a.dirty || a.timeDirty);
-  const answersPayload = selectedEntries.map(([qid, a]) => ({
-    question_id: qid,
-    selected_choice: a.selected_choice,
-    template_values: a.template_values,
-    photo_path: a.photo_path,
-    first_opened_at: a.first_opened_at,
-    last_closed_at: a.last_closed_at,
-    total_seconds: a.total_seconds,
-    reopen_count: a.reopen_count
-  }));
+  const answersPayload = buildAnswersPayload(all);
 
-  if (answersPayload.length === 0 && events.length === 0) return;
+  if (answersPayload.length === 0 && events.length === 0) return { ok: true };
 
   const sentMeta = new Map(
     selectedEntries.map(([qid, a]) => [qid, { rev: a.editRev || 0, sec: a.total_seconds || 0 }])
@@ -623,6 +707,10 @@ async function syncProgress({ force = false, all = false } = {}) {
         { action: 'sync', answers: answersPayload, events },
         { retries: force ? 2 : 1 }
       );
+      if (res && res.server_now) {
+        const srvMs = Date.parse(res.server_now);
+        if (Number.isFinite(srvMs)) state.serverOffsetMs = srvMs - Date.now();
+      }
       let clearedAny = false;
       for (const [qid, meta] of sentMeta.entries()) {
         const a = state.answers[qid];
@@ -642,11 +730,17 @@ async function syncProgress({ force = false, all = false } = {}) {
         state.warningShown = state.cheatExitCount > 0;
         showViolationBanner();
       }
-    } catch (_e) {
+      return { ok: true };
+    } catch (err) {
       if (events.length && !state.sessionReplaced) state.pendingEvents.unshift(...events);
       if (!state.sessionReplaced) {
-        setSyncBanner('⚠️ تعذر حفظ إجاباتك على السيرفر — محفوظة مؤقتاً على جهازك وستتم المزامنة تلقائياً عند عودة الإنترنت.');
+        setSyncBanner(
+          state.storageWriteFailed
+            ? '⚠️ تعذر حفظ إجاباتك على السيرفر ومساحة التخزين على جهازك ممتلئة أو في وضع التصفح الخفي — لا تغلق الصفحة حتى يعود الإنترنت.'
+            : '⚠️ تعذر حفظ إجاباتك على السيرفر — محفوظة مؤقتاً على جهازك وستتم المزامنة تلقائياً عند عودة الإنترنت.'
+        );
       }
+      return { ok: false, error: err };
     } finally {
       state.syncInFlight = false;
       state.syncPromise = null;
@@ -661,11 +755,82 @@ async function syncProgress({ force = false, all = false } = {}) {
   return run;
 }
 
+async function uploadQuestionPhoto(q, ans, blob, dataUrl, sizeKB) {
+  if (!q || !ans) return;
+  const isCurrent = () => {
+    const cur = state.questions[state.currentIndex];
+    return Boolean(cur && cur.id === q.id);
+  };
+  if (!blob || !blob.size) {
+    ans.uploadError = 'الصورة فارغة أو تالفة — أعد التصوير أو اختر صورة أخرى.';
+    if (isCurrent()) updatePhotoSectionUI();
+    return;
+  }
+
+  state.uploadsInFlight += 1;
+  ans.uploading = true;
+  ans.uploadError = '';
+  if (ans.pending_preview_url && ans.pending_preview_url !== dataUrl && ans.pending_preview_url !== ans.local_preview_url) {
+    revokeBlobUrl(ans.pending_preview_url);
+  }
+  ans.pending_blob = blob;
+  ans.pending_preview_url = dataUrl;
+  ans.pending_size_kb = sizeKB;
+  if (isCurrent()) updatePhotoSectionUI();
+
+  try {
+    const up = await callEdge('student-sync', { action: 'upload_url', question_id: q.id });
+    let putRes = null;
+    for (let attempt = 0; attempt <= 1; attempt++) {
+      try {
+        putRes = await fetchWithTimeout(
+          up.signedUrl,
+          {
+            method: 'PUT',
+            headers: { 'Content-Type': 'image/jpeg' },
+            body: blob
+          },
+          25000
+        );
+        if (putRes.ok || putRes.status < 500) break;
+      } catch (_e) {
+        if (attempt === 1) throw new Error('فشل رفع صورة الحل بسبب ضعف الاتصال — اضغط «إعادة محاولة الرفع».');
+      }
+      if (attempt === 0) await new Promise((r) => setTimeout(r, 700));
+    }
+    if (!putRes || !putRes.ok) throw new Error('فشل رفع صورة الحل — اضغط «إعادة محاولة الرفع».');
+
+    if (ans.local_preview_url && ans.local_preview_url !== dataUrl) {
+      revokeBlobUrl(ans.local_preview_url);
+    }
+    ans.local_preview_url = dataUrl;
+    ans.pending_blob = null;
+    ans.pending_preview_url = null;
+    ans.pending_size_kb = 0;
+    ans.uploadError = '';
+    ans.has_local_photo = true;
+    ans.photo_size_kb = sizeKB;
+    ans.photo_path = up.path;
+    ans.dirty = true;
+    ans.editRev = (ans.editRev || 0) + 1;
+
+    const qIdx = state.questions.findIndex((item) => item.id === q.id);
+    if (qIdx >= 0) updateStepperButtonAt(qIdx);
+    if (isCurrent()) updateQuestionStatusHint();
+    await syncProgress();
+  } catch (err) {
+    ans.uploadError = err.message || 'تعذر رفع صورة الحل — اضغط «إعادة محاولة الرفع».';
+  } finally {
+    ans.uploading = false;
+    state.uploadsInFlight = Math.max(0, state.uploadsInFlight - 1);
+    if (isCurrent()) updatePhotoSectionUI();
+  }
+}
+
 function handleCameraCapture() {
   if (state.cameraModalOpen) return;
   const q = state.questions[state.currentIndex];
   const ans = state.answers[q.id];
-  const camBtn = el('btn-camera');
   const photoErr = el('q-photo-error');
   el('submit-error').textContent = '';
   photoErr.classList.add('hidden');
@@ -695,50 +860,10 @@ function handleCameraCapture() {
         ans.local_preview_url = dataUrl;
         ans.has_local_photo = true;
         ans.photo_size_kb = sizeKB;
-        renderCurrentQuestion();
+        updatePhotoSectionUI();
         return;
       }
-      camBtn.disabled = true;
-      camBtn.textContent = '⏳ جاري رفع صورة الحل...';
-      try {
-        const up = await callEdge('student-sync', { action: 'upload_url', question_id: q.id });
-        let putRes = null;
-        for (let attempt = 0; attempt <= 1; attempt++) {
-          try {
-            putRes = await fetchWithTimeout(
-              up.signedUrl,
-              {
-                method: 'PUT',
-                headers: { 'Content-Type': 'image/jpeg' },
-                body: blob
-              },
-              25000
-            );
-            if (putRes.ok || putRes.status < 500) break;
-          } catch (_e) {
-            if (attempt === 1) throw new Error('فشل رفع صورة الحل بسبب ضعف الاتصال — حاول مرة أخرى.');
-          }
-          if (attempt === 0) await new Promise((r) => setTimeout(r, 700));
-        }
-        if (!putRes || !putRes.ok) throw new Error('فشل رفع صورة الحل، حاول مرة أخرى.');
-        if (ans.local_preview_url && ans.local_preview_url !== dataUrl) {
-          revokeBlobUrl(ans.local_preview_url);
-        }
-        ans.local_preview_url = dataUrl;
-        ans.has_local_photo = true;
-        ans.photo_size_kb = sizeKB;
-        ans.photo_path = up.path;
-        ans.dirty = true;
-        ans.editRev = (ans.editRev || 0) + 1;
-        await syncProgress();
-      } catch (err) {
-        revokeBlobUrl(dataUrl);
-        photoErr.textContent = err.message || 'تعذر رفع صورة الحل، حاول مرة أخرى.';
-        photoErr.classList.remove('hidden');
-      } finally {
-        camBtn.disabled = false;
-        renderCurrentQuestion();
-      }
+      await uploadQuestionPhoto(q, ans, blob, dataUrl, sizeKB);
     }
   });
 }
@@ -760,15 +885,22 @@ function setupAntiCheatListeners() {
     }
   };
 
-  const onLeave = () => {
+  const onLeave = (source) => {
     if (!state.attempt || state.submitting || state.sessionReplaced) return;
+    if (source === 'blur' && state.cameraModalOpen && !document.hidden) return;
+    const isHiddenNow = source === 'visibility' || Boolean(document.hidden);
     if (!state.hiddenAtMs) {
       state.hiddenAtMs = Date.now();
       const curQ = state.questions[state.currentIndex];
       state.hiddenQuestionId = curQ && curQ.id != null ? curQ.id : null;
       state.hiddenUsedPicker = state.cameraFallbackAtMs !== null;
+      state.hiddenWasDocumentHidden = isHiddenNow;
+    } else if (isHiddenNow) {
+      state.hiddenWasDocumentHidden = true;
     }
   };
+
+  const onBlur = () => onLeave('blur');
 
   const onReturn = () => {
     if (!state.hiddenAtMs) return;
@@ -776,13 +908,15 @@ function setupAntiCheatListeners() {
     const hiddenAtIso = new Date(state.hiddenAtMs).toISOString();
     const qid = state.hiddenQuestionId;
     const usedPicker = state.hiddenUsedPicker;
+    const wasDocumentHidden = state.hiddenWasDocumentHidden;
     state.hiddenAtMs = null;
     state.hiddenQuestionId = null;
     state.hiddenUsedPicker = false;
+    state.hiddenWasDocumentHidden = false;
 
     const awaySec = Math.max(1, Math.round(awayMs / 1000));
 
-    if (shouldCountLeaveEvent(awayMs, { minAwayMs: 1500, usedPicker, pickerGraceMs: 15000 })) {
+    if (shouldCountLeaveEvent(awayMs, { minAwayMs: 1500, usedPicker, pickerGraceMs: 60000 })) {
       state.cheatExitCount += 1;
       if (!state.warningShown) {
         state.warningShown = true;
@@ -803,7 +937,7 @@ function setupAntiCheatListeners() {
         }
       );
       syncProgress();
-    } else if (!usedPicker && awayMs >= 300) {
+    } else if (wasDocumentHidden && !usedPicker && awayMs >= 300) {
       state.rapidPeekCount += 1;
       if (state.rapidPeekCount >= 3) {
         state.rapidPeekCount = 0;
@@ -825,11 +959,12 @@ function setupAntiCheatListeners() {
 
   const onVisibilityChange = () => {
     if (document.hidden) {
-      onLeave();
+      onLeave('visibility');
     } else {
       onReturn();
       if (state.attempt && !state.submitting && !state.sessionReplaced) {
         acquireWakeLock();
+        if (typeof state.timerTickFn === 'function') state.timerTickFn();
       }
     }
   };
@@ -839,9 +974,9 @@ function setupAntiCheatListeners() {
     window.removeEventListener('blur', antiCheatHandlers.onLeave);
     window.removeEventListener('focus', antiCheatHandlers.onReturn);
   }
-  antiCheatHandlers = { onVisibilityChange, onLeave, onReturn };
+  antiCheatHandlers = { onVisibilityChange, onLeave: onBlur, onReturn };
   document.addEventListener('visibilitychange', onVisibilityChange);
-  window.addEventListener('blur', onLeave);
+  window.addEventListener('blur', onBlur);
   window.addEventListener('focus', onReturn);
 
   if (!beforeUnloadHandler) {
@@ -874,12 +1009,24 @@ function startCountdownTimer() {
       submitExam(true);
     }
   };
+  state.timerTickFn = tick;
   tick();
   state.timerHandle = setInterval(tick, 1000);
 }
 
 async function submitExam(isCutoff = false) {
   if (state.submitting || state.sessionReplaced) return;
+  if (state.uploadsInFlight > 0) {
+    if (!isCutoff) {
+      el('submit-error').textContent = '⏳ جاري رفع صورة الحل — انتظر لحظة حتى يكتمل الرفع ثم اضغط تسليم.';
+      return;
+    }
+    const maxWaitMs = 6000;
+    const waitedStart = Date.now();
+    while (state.uploadsInFlight > 0 && Date.now() - waitedStart < maxWaitMs) {
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
   if (!isCutoff) {
     const check = validateSubmissionReadiness(state.questions, state.answers);
     if (!check.ok) {
@@ -895,6 +1042,7 @@ async function submitExam(isCutoff = false) {
   state.submitting = true;
   releaseWakeLock();
   clearInterval(state.timerHandle);
+  state.timerTickFn = null;
   clearInterval(state.syncHandle);
   clearTimeout(state.syncDebounceHandle);
   if (state.previewMode) {
@@ -912,8 +1060,20 @@ async function submitExam(isCutoff = false) {
   el('btn-submit').textContent = 'جاري تسليم الإجابات...';
 
   try {
-    await syncProgress({ force: true, all: true });
-    await callEdge('student-submit-grade', { idempotency_key: state.submitIdempotencyKey });
+    const syncRes = await syncProgress({ force: true, all: true });
+    if (!isCutoff) {
+      const hasDirty = Object.values(state.answers || {}).some((a) => Boolean(a && a.dirty));
+      if ((syncRes && syncRes.ok === false) || hasDirty) {
+        throw new Error('تعذر حفظ جميع إجاباتك على السيرفر — لم يتم تسليم الامتحان، تأكد من الإنترنت وحاول مرة أخرى.');
+      }
+      await callEdge('student-submit-grade', { idempotency_key: state.submitIdempotencyKey });
+    } else {
+      await callEdge('student-submit-grade', {
+        idempotency_key: state.submitIdempotencyKey,
+        is_cutoff: true,
+        answers: buildAnswersPayload(true)
+      });
+    }
   } catch (err) {
     if (state.sessionReplaced) return;
     state.submitting = false;
@@ -998,11 +1158,20 @@ function openExamInChrome() {
 }
 
 async function copyExamLink() {
+  const isIos = /iPhone|iPad|iPod/i.test(navigator.userAgent || '');
   try {
     await navigator.clipboard.writeText(window.location.href);
-    showInAppCopyFeedback('✓ تم نسخ الرابط — افتح متصفح Chrome والصقه هناك.');
+    showInAppCopyFeedback(
+      isIos
+        ? '✓ تم نسخ الرابط — افتح متصفح Safari والصقه هناك.'
+        : '✓ تم نسخ الرابط — افتح متصفح Chrome والصقه هناك.'
+    );
   } catch (_e) {
-    showInAppCopyFeedback('اضغط على قائمة ⋮ بالأعلى واختر (فتح في كروم / Open in Chrome).');
+    showInAppCopyFeedback(
+      isIos
+        ? 'اضغط على زر المشاركة أو البوصلة بالأسفل واختر (فتح في Safari).'
+        : 'اضغط على قائمة ⋮ بالأعلى واختر (فتح في كروم / Open in Chrome).'
+    );
   }
 }
 
@@ -1088,7 +1257,9 @@ async function startExamFlow() {
   startBtn.textContent = 'جاري الدخول...';
 
   try {
-    const res = await callEdge('student-auth-start', payload);
+    const res = await callEdge('student-auth-start', payload, {
+      retries: state.authMode === 'register' ? 0 : 2
+    });
     safeStorageSet(localStorage, 'exam_student_phone', res.student.student_phone);
 
     state.student = res.student;
@@ -1209,7 +1380,13 @@ async function initTeacherPreview() {
       },
       body: JSON.stringify({ teacher_preview: true, exam_id: examId, exam_code: examCode })
     });
-    const data = await res.json();
+    let data = null;
+    try {
+      data = await res.json();
+    } catch (_e) {
+      throw new Error(NETWORK_ERR_AR);
+    }
+    if (!data || typeof data !== 'object') throw new Error(NETWORK_ERR_AR);
     if (!res.ok) throw new Error(data.error || 'تعذر فتح معاينة المعلم.');
 
     state.previewMode = true;

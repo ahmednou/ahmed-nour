@@ -40,6 +40,7 @@ html {
   color: var(--slate-900);
   line-height: 1.5;
   direction: rtl;
+  overscroll-behavior-y: contain;
 }
 
 .math-ltr {
@@ -56,6 +57,7 @@ html {
   background: #0b1120;
   min-height: 100vh;
   min-height: 100dvh;
+  overscroll-behavior-y: contain;
 }
 
 .exam-shell {
@@ -438,6 +440,19 @@ html {
   flex-direction: column;
   padding: 12px;
   gap: 10px;
+  overscroll-behavior: none;
+}
+
+.cam-error-banner {
+  background: #fef2f2;
+  color: #991b1b;
+  border: 1.5px solid #ef4444;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 0.86rem;
+  font-weight: 800;
+  text-align: center;
+  line-height: 1.55;
 }
 
 .sync-banner {

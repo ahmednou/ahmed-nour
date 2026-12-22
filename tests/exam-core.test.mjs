@@ -318,6 +318,10 @@ test('isInAppBrowser detects WebViews and android-app referrers while allowing s
     true
   );
   assert.equal(
+    isInAppBrowser('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 WhatsApp/2.24.1', ''),
+    true
+  );
+  assert.equal(
     isInAppBrowser('Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36', ''),
     false
   );
