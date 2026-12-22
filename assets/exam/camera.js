@@ -1,4 +1,27 @@
-import { computeOutputImageSize, rotateCropRect90CW } from '../core/exam-core.js';
+import { computeOutputImageSize, rotateCropRect90CW, isFrameMostlyBlack } from '../core/exam-core.js';
+
+function isDrawRegionMostlyBlack(drawFn) {
+  let scratch = null;
+  try {
+    scratch = document.createElement('canvas');
+    scratch.width = 64;
+    scratch.height = 64;
+    const sctx = scratch.getContext('2d');
+    if (!sctx) return false;
+    sctx.fillStyle = '#000000';
+    sctx.fillRect(0, 0, 64, 64);
+    drawFn(sctx, 64, 64);
+    const imgData = sctx.getImageData(0, 0, 64, 64);
+    return isFrameMostlyBlack(imgData && imgData.data ? imgData.data : null);
+  } catch (_e) {
+    return false;
+  } finally {
+    if (scratch) {
+      scratch.width = 0;
+      scratch.height = 0;
+    }
+  }
+}
 
 function compressCroppedCanvas(sourceCanvas, crop, maxEdge = 1500, quality = 0.76) {
   const { width, height } = computeOutputImageSize(crop.w, crop.h, maxEdge);
@@ -73,6 +96,7 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
   const titleEl = modal.querySelector('#cam-title');
 
   let stream = null;
+  let closed = false;
   let usedFileFallback = false;
   let sourceCanvas = null;
   let crop = { x: 40, y: 40, w: 200, h: 200 };
@@ -87,6 +111,7 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
   };
 
   const cleanup = () => {
+    closed = true;
     if (hasPointer) {
       window.removeEventListener('pointermove', moveDrag);
       window.removeEventListener('pointerup', endDrag);
@@ -163,6 +188,7 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
     liveBar.classList.add('hidden');
     cropCanvas.classList.remove('hidden');
     cropBar.classList.remove('hidden');
+    titleEl.style.color = '';
     titleEl.textContent = 'اسحب المربع لتحديد إجابة هذا السؤال فقط';
     drawCropOverlay();
   };
@@ -262,8 +288,13 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
           const w = photoImg.naturalWidth || photoImg.width;
           const h = photoImg.naturalHeight || photoImg.height;
           if (w > 0 && h > 0) {
-            enterCropMode(w, h, (ctx, sw, sh) => ctx.drawImage(photoImg, 0, 0, sw, sh));
-            return;
+            const photoIsBlack = isDrawRegionMostlyBlack((sctx, sw, sh) => {
+              sctx.drawImage(photoImg, 0, 0, sw, sh);
+            });
+            if (!photoIsBlack) {
+              enterCropMode(w, h, (ctx, sw, sh) => ctx.drawImage(photoImg, 0, 0, sw, sh));
+              return;
+            }
           }
         } catch (_e) {
           // Fall back to high-res video frame if takePhoto is unsupported on this device
@@ -306,12 +337,14 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
       video.classList.add('hidden');
       snapBtn.classList.add('hidden');
       fallbackMsg.classList.remove('hidden');
+      titleEl.style.color = '';
       titleEl.textContent = 'اختر صورة خطوات الحل من جهازك';
       return;
     }
     fallbackMsg.classList.add('hidden');
     video.classList.remove('hidden');
     snapBtn.classList.remove('hidden');
+    titleEl.style.color = '';
     titleEl.textContent = 'وجّه الكاميرا نحو خطوات السؤال';
   };
 
@@ -320,6 +353,16 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
     if (confirmBtn.disabled) return;
     confirmBtn.disabled = true;
     confirmBtn.textContent = 'جاري تجهيز الصورة...';
+    const cropIsBlack = isDrawRegionMostlyBlack((sctx, sw, sh) => {
+      sctx.drawImage(sourceCanvas, crop.x, crop.y, crop.w, crop.h, 0, 0, sw, sh);
+    });
+    if (cropIsBlack) {
+      titleEl.textContent = '⚠️ الصورة سوداء أو مظلمة جداً — اضغط «إعادة الاختيار» وصوّر في إضاءة واضحة أو اختر صورة من الجهاز.';
+      titleEl.style.color = '#fde68a';
+      confirmBtn.disabled = false;
+      confirmBtn.textContent = 'اعتماد القص والحفظ ✓';
+      return;
+    }
     const result = await compressCroppedCanvas(sourceCanvas, crop);
     cleanup();
     onCropped(result);
@@ -380,12 +423,26 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
         audio: false
       })
       .then((s) => {
+        if (closed) {
+          if (s && typeof s.getTracks === 'function') {
+            s.getTracks().forEach((t) => t.stop());
+          }
+          return;
+        }
         stream = s;
         try {
           video.srcObject = s;
         } catch (_e) {
           videoObjectUrl = URL.createObjectURL(s);
           video.src = videoObjectUrl;
+        }
+        if (typeof video.play === 'function') {
+          try {
+            const p = video.play();
+            if (p && typeof p.catch === 'function') p.catch(() => {});
+          } catch (_e) {
+            /* ignore */
+          }
         }
       })
       .catch(() => showNoCameraFallback());

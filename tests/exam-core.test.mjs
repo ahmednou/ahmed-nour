@@ -62,7 +62,8 @@ import {
   computeAttemptDurationSeconds,
   summarizeAttemptQuestionOutcomes,
   buildWhatsAppPhoneUrl,
-  buildWhatsAppExamReport
+  buildWhatsAppExamReport,
+  isFrameMostlyBlack
 } from '../assets/core/exam-core.js';
 import {
   renderMathInlineHtml,
@@ -897,4 +898,44 @@ test('buildWhatsAppExamReport builds guardian and student reports with optional 
     modelUnlocked: false
   });
   assert.match(sLocked, /بعد انتهاء موعد الامتحان/);
+});
+
+test('isFrameMostlyBlack detects solid black and dark sensor noise while allowing readable photos', () => {
+  const solidBlack = new Uint8ClampedArray(100 * 4);
+  for (let i = 0; i < solidBlack.length; i += 4) {
+    solidBlack[i + 3] = 255;
+  }
+  assert.equal(isFrameMostlyBlack(solidBlack), true);
+
+  const darkNoise = new Uint8ClampedArray(100 * 4);
+  for (let i = 0; i < 100; i++) {
+    const v = 3 + (i % 8); // RGB 3..10
+    darkNoise[i * 4] = v;
+    darkNoise[i * 4 + 1] = v;
+    darkNoise[i * 4 + 2] = v;
+    darkNoise[i * 4 + 3] = 255;
+  }
+  assert.equal(isFrameMostlyBlack(darkNoise), true);
+
+  const paperWithInk = new Uint8ClampedArray(100 * 4);
+  for (let i = 0; i < 100; i++) {
+    const v = i % 10 === 0 ? 20 : 220;
+    paperWithInk[i * 4] = v;
+    paperWithInk[i * 4 + 1] = v;
+    paperWithInk[i * 4 + 2] = v;
+    paperWithInk[i * 4 + 3] = 255;
+  }
+  assert.equal(isFrameMostlyBlack(paperWithInk), false);
+
+  const dimReadable = new Uint8ClampedArray(100 * 4);
+  for (let i = 0; i < 100; i++) {
+    dimReadable[i * 4] = 35;
+    dimReadable[i * 4 + 1] = 35;
+    dimReadable[i * 4 + 2] = 35;
+    dimReadable[i * 4 + 3] = 255;
+  }
+  assert.equal(isFrameMostlyBlack(dimReadable), false);
+
+  assert.equal(isFrameMostlyBlack([]), false);
+  assert.equal(isFrameMostlyBlack(null), false);
 });

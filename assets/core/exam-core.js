@@ -1116,3 +1116,28 @@ export function buildWhatsAppExamReport(opts) {
   gLines.push('أ/ أحمد نورالدين');
   return gLines.join('\n');
 }
+
+export function isFrameMostlyBlack(rgbaData, opts) {
+  if (!rgbaData || typeof rgbaData.length !== 'number' || rgbaData.length < 4) {
+    return false;
+  }
+  const o = opts || {};
+  const maxAvgLuma = typeof o.maxAvgLuma === 'number' ? o.maxAvgLuma : 14;
+  const maxBrightRatio = typeof o.maxBrightRatio === 'number' ? o.maxBrightRatio : 0.02;
+  const brightPixelThreshold = typeof o.brightPixelThreshold === 'number' ? o.brightPixelThreshold : 28;
+
+  let sumLuma = 0;
+  let brightCount = 0;
+  let pixelCount = 0;
+  for (let i = 0; i + 3 < rgbaData.length; i += 4) {
+    const r = Number(rgbaData[i]) || 0;
+    const g = Number(rgbaData[i + 1]) || 0;
+    const b = Number(rgbaData[i + 2]) || 0;
+    const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+    sumLuma += luma;
+    if (luma >= brightPixelThreshold) brightCount += 1;
+    pixelCount += 1;
+  }
+  if (pixelCount === 0) return false;
+  return (sumLuma / pixelCount) < maxAvgLuma && (brightCount / pixelCount) < maxBrightRatio;
+}
