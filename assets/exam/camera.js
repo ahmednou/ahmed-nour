@@ -219,8 +219,18 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
     if (typeof onClose === 'function') onClose();
   };
 
+  const closeBtn = modal.querySelector('#cam-close');
+  let closeWarnedInCrop = false;
   window.addEventListener('keydown', onKeyDown);
-  modal.querySelector('#cam-close').onclick = cleanup;
+  closeBtn.onclick = () => {
+    if (sourceCanvas && !cropBar.classList.contains('hidden') && !closeWarnedInCrop) {
+      closeWarnedInCrop = true;
+      closeBtn.textContent = 'إغلاق بدون حفظ';
+      setCamError('⚠️ لم يتم حفظ الصورة بعد — اضغط «اعتماد القص والحفظ ✓» بالأسفل لحفظها، أو اضغط «إغلاق بدون حفظ» للإلغاء.');
+      return;
+    }
+    cleanup();
+  };
 
   const drawCropOverlay = () => {
     const ctx = cropCanvas.getContext('2d');
@@ -267,6 +277,8 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
     liveBar.classList.add('hidden');
     cropCanvas.classList.remove('hidden');
     cropBar.classList.remove('hidden');
+    closeWarnedInCrop = false;
+    closeBtn.textContent = 'إغلاق';
     titleEl.textContent = 'اسحب المربع لتحديد إجابة هذا السؤال فقط';
     drawCropOverlay();
   };
@@ -364,6 +376,8 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
     cropCanvas.classList.add('hidden');
     cropBar.classList.add('hidden');
     liveBar.classList.remove('hidden');
+    closeWarnedInCrop = false;
+    closeBtn.textContent = 'إغلاق';
     if (cameraAvailable) {
       fallbackMsg.classList.add('hidden');
       video.classList.remove('hidden');

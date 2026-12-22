@@ -177,8 +177,10 @@ test.describe('Chaos Suite — Camera & Offline Resilience', () => {
     expect(savedDraft[MOCK_Q2_ID].template_values.x).toBe('13');
     expect(savedDraft[MOCK_Q2_ID].dirty).toBe(true);
 
-    // Attempt manual submit while offline -> must be blocked and show error
+    // Attempt manual submit while offline -> confirmation box appears first, then submit is blocked
     await page.click('#btn-submit');
+    await expect(page.locator('#submit-confirm-box')).toBeVisible();
+    await page.click('#btn-submit-confirm');
     await expect(page.locator('#submit-error')).toContainText('تعذر حفظ جميع إجاباتك على السيرفر', { timeout: 10000 });
     expect(tracker.submitCalls.length).toBe(0);
     await expect(page.locator('#screen-done')).toBeHidden();
@@ -197,8 +199,10 @@ test.describe('Chaos Suite — Camera & Offline Resilience', () => {
     await page.click('#btn-prev'); // Q1
     await expect(page.locator('#q-choices .choice-btn').nth(2)).toHaveClass(/selected/);
 
-    // Now manual submit succeeds
+    // Now manual submit succeeds after confirmation
     await page.click('#btn-submit');
+    await expect(page.locator('#submit-confirm-box')).toBeVisible();
+    await page.click('#btn-submit-confirm');
     await expect(page.locator('#screen-done')).toBeVisible({ timeout: 10000 });
     expect(tracker.submitCalls.length).toBe(1);
     monitors.assertClean();

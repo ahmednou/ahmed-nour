@@ -96,6 +96,7 @@
 
         <label class="field-label" for="inp-reg-pin2">تأكيد الكود السري (اكتبه مرة أخرى)</label>
         <input id="inp-reg-pin2" class="exam-input math-ltr key-secret-masked" type="text" inputmode="numeric" maxlength="6" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" placeholder="••••">
+        <p style="font-size:0.78rem;color:var(--slate-600);margin-top:6px;">احفظ هذا الكود — ستستخدمه لدخول امتحاناتك ومراجعة درجاتك.</p>
       </div>
 
       <div id="pane-login" class="hidden">
@@ -104,8 +105,10 @@
 
         <label class="field-label" for="inp-login-pin">الكود السري الخاص بك (PIN)</label>
         <input id="inp-login-pin" class="exam-input math-ltr key-secret-masked" type="text" inputmode="numeric" maxlength="6" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" placeholder="••••">
+        <p style="font-size:0.78rem;color:var(--slate-600);margin-top:6px;">نسيت الكود السري؟ تواصل مع أ/ أحمد لإعادة ضبطه.</p>
       </div>
 
+      <p id="portal-autofill-hint" class="hidden" style="color:var(--success-dark);font-weight:800;font-size:0.82rem;margin-top:8px;"></p>
       <p id="login-error" style="color:var(--rose);font-weight:800;font-size:0.85rem;margin-top:8px;"></p>
 
       <div id="inapp-confirm-box" class="inapp-banner hidden" role="alertdialog">
@@ -186,9 +189,6 @@
       <div id="q-stepper-filters" class="exam-stepper-filters">
         <button type="button" class="filter-pill active" data-sfilter="all">الكل</button>
         <button type="button" class="filter-pill" data-sfilter="unsolved">لم يُحل بعد</button>
-        <button type="button" class="filter-pill" data-sfilter="solved">تم حله</button>
-        <button type="button" class="filter-pill" data-sfilter="mcq">اختيار من متعدد</button>
-        <button type="button" class="filter-pill" data-sfilter="written">مقالي</button>
       </div>
       <div id="q-stepper" class="q-stepper"></div>
 
@@ -235,6 +235,13 @@
 
       <div style="padding:12px 14px 28px;">
         <p id="submit-error" style="color:var(--rose);font-weight:800;font-size:0.85rem;margin-bottom:8px;"></p>
+        <div id="submit-confirm-box" class="hidden" role="alertdialog" aria-labelledby="submit-confirm-msg" style="background:#fef3c7;border:2px solid #d97706;border-radius:12px;padding:12px;margin-bottom:10px;">
+          <p id="submit-confirm-msg" style="font-size:0.9rem;font-weight:800;color:#78350f;margin-bottom:10px;line-height:1.6;">هل أنت متأكد من تسليم الامتحان وإنهاء المحاولة؟ لا يمكن التعديل بعد التسليم.</p>
+          <div style="display:flex;gap:8px;">
+            <button id="btn-submit-confirm" type="button" class="btn-primary" style="flex:1;min-height:46px;background:var(--success-dark);">نعم، سلّم الامتحان الآن ✓</button>
+            <button id="btn-submit-cancel" type="button" class="btn-secondary" style="flex:1;min-height:46px;">رجوع للمراجعة</button>
+          </div>
+        </div>
         <button id="btn-submit" type="button" class="btn-primary" style="background:var(--success-dark);">
           تسليم الامتحان وإنهاء المحاولة ✓
         </button>

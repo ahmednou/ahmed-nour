@@ -546,6 +546,10 @@ function buildChoiceContent(btn, text) {
 function openQuestionAt(index) {
   if (state.questions.length === 0 || state.sessionReplaced) return;
   if (state.activeTickStartMs) flushActiveQuestionTime();
+  const confirmBox = el('submit-confirm-box');
+  if (confirmBox) confirmBox.classList.add('hidden');
+  const submitBtn = el('btn-submit');
+  if (submitBtn) submitBtn.classList.remove('hidden');
   state.currentIndex = Math.max(0, Math.min(state.questions.length - 1, index));
   const q = state.questions[state.currentIndex];
   const ans = state.answers[q.id];
@@ -1364,8 +1368,51 @@ function startCountdownTimer() {
   state.timerHandle = setInterval(tick, 1000);
 }
 
+function hideSubmitConfirmation() {
+  const box = el('submit-confirm-box');
+  if (box) box.classList.add('hidden');
+  const btn = el('btn-submit');
+  if (btn) btn.classList.remove('hidden');
+}
+
+function requestSubmitConfirmation() {
+  if (state.submitting || state.sessionReplaced) return;
+  if (state.uploadsInFlight > 0) {
+    el('submit-error').textContent = '⏳ جاري رفع صورة الحل — انتظر لحظة حتى يكتمل الرفع ثم اضغط تسليم.';
+    return;
+  }
+  const check = validateSubmissionReadiness(state.questions, state.answers);
+  if (!check.ok) {
+    const nums = check.missing
+      .map((m) => toArabicDigits(state.questions.findIndex((q) => q.id === m.questionId) + 1))
+      .join('، ');
+    el('submit-error').textContent =
+      `يرجى استكمال الإجابة والخطوات المصورة المطلوبة في الأسئلة: \u2066(${nums})\u2069.`;
+    return;
+  }
+  el('submit-error').textContent = '';
+  const totalQ = state.questions.length;
+  const msgEl = el('submit-confirm-msg');
+  if (msgEl) {
+    msgEl.textContent =
+      `تم حل ${toArabicDigits(totalQ)} من ${toArabicDigits(totalQ)} سؤال — هل أنت متأكد من تسليم الامتحان؟ لا يمكن التعديل بعد التسليم.`;
+  }
+  const box = el('submit-confirm-box');
+  const btn = el('btn-submit');
+  if (box && btn) {
+    btn.classList.add('hidden');
+    box.classList.remove('hidden');
+    if (typeof box.scrollIntoView === 'function') {
+      box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    return;
+  }
+  submitExam(false);
+}
+
 async function submitExam(isCutoff = false, reason = '') {
   if (state.submitting || state.sessionReplaced) return;
+  hideSubmitConfirmation();
   if (state.uploadsInFlight > 0) {
     if (!isCutoff) {
       el('submit-error').textContent = '⏳ جاري رفع صورة الحل — انتظر لحظة حتى يكتمل الرفع ثم اضغط تسليم.';
@@ -1381,7 +1428,7 @@ async function submitExam(isCutoff = false, reason = '') {
     const check = validateSubmissionReadiness(state.questions, state.answers);
     if (!check.ok) {
       const nums = check.missing
-        .map((m) => state.questions.findIndex((q) => q.id === m.questionId) + 1)
+        .map((m) => toArabicDigits(state.questions.findIndex((q) => q.id === m.questionId) + 1))
         .join('، ');
       el('submit-error').textContent =
         `يرجى استكمال الإجابة والخطوات المصورة المطلوبة في الأسئلة: \u2066(${nums})\u2069.`;
@@ -1908,7 +1955,16 @@ el('btn-start').onclick = () => startExamFlow();
 el('btn-prev').onclick = () => openQuestionAt(state.currentIndex - 1);
 el('btn-next').onclick = () => openQuestionAt(state.currentIndex + 1);
 el('btn-camera').onclick = handleCameraCapture;
-el('btn-submit').onclick = () => submitExam(false);
+el('btn-submit').onclick = () => requestSubmitConfirmation();
+if (el('btn-submit-cancel')) {
+  el('btn-submit-cancel').onclick = () => hideSubmitConfirmation();
+}
+if (el('btn-submit-confirm')) {
+  el('btn-submit-confirm').onclick = () => {
+    hideSubmitConfirmation();
+    submitExam(false);
+  };
+}
 window.addEventListener('online', onOnlineSync);
 
 let resizeTimer = null;
@@ -1997,18 +2053,46 @@ async function initTeacherPreview() {
   }
 }
 
-function tryAutoResumeExam() {
-  if (isTeacherPreview || !currentExamKey) return;
-  const raw = safeStorageGet(sessionStorage, EXAM_RESUME_KEY);
+const PORTAL_SESSION_KEY = 'exam_portal_student_session';
+
+function prefillFromPortalSession() {
+  if (isTeacherPreview) return;
+  const raw = safeStorageGet(sessionStorage, PORTAL_SESSION_KEY);
   if (!raw) return;
   let parsed = null;
   try {
     parsed = JSON.parse(raw);
   } catch (_e) {
+    return;
+  }
+  if (!parsed || !parsed.phone || !parsed.pin) return;
+  el('inp-login-phone').value = parsed.phone;
+  el('inp-login-pin').value = parsed.pin;
+  setAuthMode('login');
+  const hint = el('portal-autofill-hint');
+  if (hint) {
+    hint.textContent = '✓ تم تعبئة بياناتك تلقائياً من حسابك — اضغط «متابعة لقراءة التعليمات» للبدء.';
+    hint.classList.remove('hidden');
+  }
+}
+
+function tryAutoResumeExam() {
+  if (isTeacherPreview || !currentExamKey) return;
+  const raw = safeStorageGet(sessionStorage, EXAM_RESUME_KEY);
+  if (!raw) {
+    prefillFromPortalSession();
+    return;
+  }
+  let parsed = null;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (_e) {
     clearActiveExamResume();
+    prefillFromPortalSession();
     return;
   }
   if (!parsed || parsed.examKey !== currentExamKey || !parsed.phone || !parsed.pin) {
+    prefillFromPortalSession();
     return;
   }
   el('inp-login-phone').value = parsed.phone;
