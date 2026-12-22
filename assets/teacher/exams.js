@@ -1,4 +1,4 @@
-import { escapeHtml, normalizeExamShortCode, normalizeMaxCheatExits } from '../core/exam-core.js';
+import { escapeHtml, normalizeExamShortCode, normalizeMaxCheatExits, classifyExamScheduleStatus } from '../core/exam-core.js';
 import { renderMathInlineHtml, renderModelAnswerBlocksHtml } from '../core/math-html.js';
 import { EGYPT_GRADES } from '../core/grades.js';
 
@@ -132,10 +132,8 @@ export function renderExams(state, { getSupabase, refreshAll }) {
     const sc = normalizeExamShortCode(ex.short_code) || '';
     const matchText = !q || String(ex.title || '').toLowerCase().includes(q) || sc.includes(q);
     const matchGrade = !gradeFilter || canonicalGradeId(ex.grade_level) === gradeFilter;
-    const matchStatus =
-      statusFilter === 'all' ||
-      (statusFilter === 'published' && ex.is_published) ||
-      (statusFilter === 'draft' && !ex.is_published);
+    const schedStatus = classifyExamScheduleStatus(ex);
+    const matchStatus = statusFilter === 'all' || schedStatus === statusFilter;
     return matchText && matchGrade && matchStatus;
   });
 
@@ -155,6 +153,15 @@ export function renderExams(state, { getSupabase, refreshAll }) {
     const legacyExamUrl = `${window.location.origin}${baseDir}exam.html?exam=${encodeURIComponent(ex.id)}`;
     const shortExamUrl = shortCode ? `${window.location.origin}${baseDir}e/?c=${encodeURIComponent(shortCode)}` : '';
     const examUrl = shortExamUrl || legacyExamUrl;
+    const schedStatus = classifyExamScheduleStatus(ex);
+    const statusBadgeHtml =
+      schedStatus === 'live'
+        ? '<span class="badge badge-ok">🟢 مفتوح الآن</span>'
+        : schedStatus === 'scheduled'
+          ? '<span class="badge badge-info">📅 مجدول</span>'
+          : schedStatus === 'closed'
+            ? '<span class="badge badge-danger">🔒 منتهي</span>'
+            : '<span class="badge badge-warn">📝 مسودة (معلّق)</span>';
     card.innerHTML = `
       <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:flex-start;">
         <div>
@@ -169,15 +176,15 @@ export function renderExams(state, { getSupabase, refreshAll }) {
             يُغلق: ${escapeHtml(new Date(ex.close_at).toLocaleString('ar-EG'))}
           </div>
         </div>
-        <span class="badge ${ex.is_published ? 'badge-ok' : 'badge-warn'}">${ex.is_published ? 'منشور' : 'مسودة'}</span>
+        ${statusBadgeHtml}
       </div>
 
       <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;">
-        <button type="button" class="btn-secondary edit-time" style="padding:6px 10px;">⏰ تعديل الوقت والكود</button>
+        <button type="button" class="btn-secondary edit-time" style="padding:6px 10px;">⏰ تعديل الوقت والجدولة</button>
         <button type="button" class="btn-secondary preview-exam" style="padding:6px 10px;">👁️ معاينة الأسئلة (٥ نسخ)</button>
         <a href="${escapeHtml(examUrl)}&teacher_preview=1" target="_blank" rel="noopener" class="btn-secondary" style="padding:6px 10px;text-decoration:none;display:inline-block;">🔗 فتح كطالب</a>
         <button type="button" class="btn-secondary copy-link" style="padding:6px 10px;">${shortCode ? 'نسخ الرابط المختصر' : 'نسخ الرابط'}</button>
-        <button type="button" class="btn-secondary toggle-pub" style="padding:6px 10px;">${ex.is_published ? 'إيقاف' : 'نشر'}</button>
+        <button type="button" class="btn-secondary toggle-pub" style="padding:6px 10px;">${ex.is_published ? 'تحويل لمسودة (معلّق)' : 'نشر / جدولة'}</button>
         <button type="button" class="btn-danger del-photos" style="padding:6px 10px;">🗑️ حذف صور الامتحان</button>
       </div>
 
@@ -204,8 +211,10 @@ export function renderExams(state, { getSupabase, refreshAll }) {
             <input type="datetime-local" class="exam-input math-ltr inp-close" value="${escapeHtml(toLocalInputValue(ex.close_at))}">
           </div>
         </div>
-        <div style="display:flex;gap:8px;margin-top:10px;align-items:center;">
-          <button type="button" class="btn-primary save-time" style="max-width:160px;padding:8px 12px;">حفظ التعديلات ✓</button>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center;">
+          <button type="button" class="btn-primary save-time" style="width:auto;padding:8px 14px;">حفظ التعديلات ✓</button>
+          <button type="button" class="btn-secondary save-schedule-pub" style="padding:8px 12px;border-color:var(--bp-cobalt,#1d4ed8);color:var(--bp-cobalt,#1d4ed8);">📅 حفظ وجدولة (نشر في الموعد)</button>
+          <button type="button" class="btn-secondary save-draft-btn" style="padding:8px 12px;">📝 حفظ كمسودة (معلّق)</button>
           <span class="time-msg" style="font-size:0.82rem;font-weight:800;"></span>
         </div>
       </div>
@@ -215,8 +224,11 @@ export function renderExams(state, { getSupabase, refreshAll }) {
     const panel = card.querySelector('.edit-time-panel');
     card.querySelector('.edit-time').onclick = () => panel.classList.toggle('hidden');
     const saveTimeBtn = card.querySelector('.save-time');
-    saveTimeBtn.onclick = async () => {
-      if (saveTimeBtn.disabled) return;
+    const saveSchedulePubBtn = card.querySelector('.save-schedule-pub');
+    const saveDraftBtn = card.querySelector('.save-draft-btn');
+
+    const persistExamSettings = async (forcedPublished, triggerBtn) => {
+      if (triggerBtn.disabled) return;
       const msg = card.querySelector('.time-msg');
       const dur = Number(card.querySelector('.inp-dur').value);
       const maxExitsVal = normalizeMaxCheatExits(card.querySelector('.inp-max-exits')?.value);
@@ -235,16 +247,22 @@ export function renderExams(state, { getSupabase, refreshAll }) {
         return;
       }
       saveTimeBtn.disabled = true;
+      saveSchedulePubBtn.disabled = true;
+      saveDraftBtn.disabled = true;
       try {
+        const updatePayload = {
+          duration_minutes: dur,
+          max_cheat_exits: maxExitsVal,
+          short_code: shortCodeVal,
+          open_at: new Date(openVal).toISOString(),
+          close_at: new Date(closeVal).toISOString()
+        };
+        if (typeof forcedPublished === 'boolean') {
+          updatePayload.is_published = forcedPublished;
+        }
         const { error } = await supabase
           .from('exams')
-          .update({
-            duration_minutes: dur,
-            max_cheat_exits: maxExitsVal,
-            short_code: shortCodeVal,
-            open_at: new Date(openVal).toISOString(),
-            close_at: new Date(closeVal).toISOString()
-          })
+          .update(updatePayload)
           .eq('id', ex.id);
         if (error) {
           msg.style.color = 'var(--rose)';
@@ -256,8 +274,14 @@ export function renderExams(state, { getSupabase, refreshAll }) {
         await refreshAll();
       } finally {
         saveTimeBtn.disabled = false;
+        saveSchedulePubBtn.disabled = false;
+        saveDraftBtn.disabled = false;
       }
     };
+
+    saveTimeBtn.onclick = () => persistExamSettings(null, saveTimeBtn);
+    saveSchedulePubBtn.onclick = () => persistExamSettings(true, saveSchedulePubBtn);
+    saveDraftBtn.onclick = () => persistExamSettings(false, saveDraftBtn);
 
     card.querySelector('.preview-exam').onclick = () => openExamPreview(ex, supabase);
     const copyBtn = card.querySelector('.copy-link');

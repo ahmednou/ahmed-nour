@@ -1,4 +1,5 @@
 import { EXAM_CONFIG } from '../core/config.js';
+import { escapeHtml, classifyAttemptLifecycle, classifyExamScheduleStatus } from '../core/exam-core.js';
 import { renderStudents, wireStudentEvents } from './students.js?v=20261222b';
 import { renderExams, wireExamEvents } from './exams.js?v=20261222b';
 import { renderReviewWorkspace, stopActiveRecorder, stopLiveAutoRefresh } from './review.js';
@@ -57,6 +58,7 @@ async function handleSignedInUser(user) {
     el('gate-login').classList.add('hidden');
     el('btn-logout').classList.remove('hidden');
     el('dash-main').classList.remove('hidden');
+    if (el('teacher-bottom-nav')) el('teacher-bottom-nav').classList.remove('hidden');
     await refreshAll();
   } finally {
     authInFlight = false;
@@ -89,8 +91,192 @@ function populateReviewSelectors() {
     attSel.appendChild(opt);
   }
   attSel.onchange = () => renderTimingsForAttempt(state, attSel.value);
+  renderCommandCenter();
   renderReviewWorkspace(state, ctx);
   renderTimingsForAttempt(state, state.attempts[0]?.id);
+}
+
+function switchTeacherTab(name) {
+  stopActiveRecorder();
+  document.querySelectorAll('.tab-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.tab === name);
+  });
+  document.querySelectorAll('#teacher-bottom-nav .bnav-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.tBnav === name);
+  });
+  ['command', 'students', 'exams', 'review', 'timings', 'keys'].forEach((t) => {
+    const pane = el(`tab-${t}`);
+    if (pane) pane.classList.toggle('hidden', t !== name);
+  });
+  if (name === 'keys') loadApiKeysPanel(state, ctx);
+  if (name === 'command') renderCommandCenter();
+}
+
+function renderCommandCenter() {
+  const host = el('command-workspace');
+  if (!host) return;
+  const attempts = state.attempts ?? [];
+  const liveCount = attempts.filter((a) => classifyAttemptLifecycle(a) === 'live_solving').length;
+  const pendingCount = attempts.filter((a) => {
+    const lc = classifyAttemptLifecycle(a);
+    return lc === 'awaiting_teacher' || lc === 'grading';
+  }).length;
+  const flaggedCount = attempts.filter((a) => Number(a.cheat_exit_count || 0) > 0 && !a.excused_cheat).length;
+  const cleanCount = attempts.filter((a) => (Number(a.cheat_exit_count || 0) === 0 || a.excused_cheat) && !a.honor_revoked).length;
+  const cleanPct = attempts.length > 0 ? Math.round((cleanCount / attempts.length) * 100) : 100;
+
+  const badgeEl = el('tbnav-pending-badge');
+  if (badgeEl) {
+    badgeEl.textContent = String(pendingCount);
+    badgeEl.classList.toggle('hidden', pendingCount === 0);
+  }
+
+  const latestLive = attempts.find((a) => classifyAttemptLifecycle(a) === 'live_solving');
+  const tickerText = latestLive
+    ? `${latestLive.student?.full_name || 'طالب'} يحل الآن (خروج: ${latestLive.cheat_exit_count || 0})`
+    : pendingCount > 0
+      ? `لديك ${pendingCount} محاولة جاهزة للمراجعة والاعتماد`
+      : 'لا توجد محاولات مباشرة حالياً — الوضع هادئ ✅';
+
+  const queueRows = attempts.slice(0, 6).map((a) => {
+    const lc = classifyAttemptLifecycle(a);
+    const exits = Number(a.cheat_exit_count || 0);
+    const isClean = (exits === 0 || a.excused_cheat) && !a.honor_revoked;
+    const statusChip =
+      lc === 'confirmed'
+        ? '<span class="badge badge-ok">معتمد ✓</span>'
+        : lc === 'live_solving'
+          ? '<span class="badge badge-info">🟢 يحل الآن</span>'
+          : '<span class="badge badge-warn">⏳ بانتظار المراجعة</span>';
+    const honestyChip = a.honor_revoked
+      ? '<span class="badge badge-danger">أُلغيت الشرف</span>'
+      : a.excused_cheat
+        ? '<span class="badge badge-ok">🛡️ تم الإعفاء</span>'
+        : exits > 0
+          ? `<span class="badge badge-danger">🚨 خروج ×${exits}</span>`
+          : '<span class="badge badge-ok">🛡️ 0 خروج</span>';
+    return `
+      <div class="review-queue-card" style="${isClean ? '' : 'border-color:#fca5a5;background:#fffafa;'}">
+        <div>
+          <strong style="font-size:0.95rem;">${escapeHtml(a.student?.full_name || 'طالب')}</strong>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:5px;">
+            ${statusChip}
+            ${honestyChip}
+            ${a.teacher_star ? '<span class="badge badge-warn">🌟 نجمة</span>' : ''}
+          </div>
+        </div>
+        <button type="button" class="btn-primary cmd-open-att-btn" data-att-id="${escapeHtml(a.id)}" style="width:auto;padding:8px 14px;font-size:0.84rem;">فتح المراجعة ←</button>
+      </div>
+    `;
+  }).join('');
+
+  const allExamsList = state.exams ?? [];
+  const draftExams = allExamsList.filter((ex) => classifyExamScheduleStatus(ex) === 'draft');
+  const openExamsHtml = allExamsList.filter((ex) => ex.is_published).slice(0, 3).map((ex) => {
+    const link = ex.short_code
+      ? `https://ahmednou.github.io/ahmed-nour/e/?c=${encodeURIComponent(ex.short_code)}`
+      : `https://ahmednou.github.io/ahmed-nour/exam.html?exam=${encodeURIComponent(ex.id)}`;
+    const st = classifyExamScheduleStatus(ex);
+    const stBadge = st === 'scheduled'
+      ? '<span class="badge badge-info">📅 مجدول</span>'
+      : st === 'closed'
+        ? '<span class="badge badge-danger">🔒 منتهي</span>'
+        : '<span class="badge badge-ok">🟢 مفتوح الآن</span>';
+    return `
+      <div class="review-queue-card" style="margin-bottom:8px;">
+        <div>
+          <strong style="font-size:0.92rem;">${escapeHtml(ex.title)}</strong>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:0.78rem;color:var(--slate-600);margin-top:4px;">
+            ${stBadge}
+            ${ex.short_code ? `<span>الكود: <span class="math-ltr">${escapeHtml(ex.short_code)}</span></span>` : '<span>رابط مباشر</span>'}
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn-secondary cmd-copy-exam-btn" data-url="${escapeHtml(link)}" style="padding:6px 10px;font-size:0.8rem;">نسخ الرابط</button>
+          <button type="button" class="btn-secondary cmd-pick-exam-btn" data-exam-id="${escapeHtml(ex.id)}" style="padding:6px 10px;font-size:0.8rem;">عرض المحاولات</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  const draftsBannerHtml = draftExams.length > 0
+    ? `
+      <div class="review-queue-card" style="margin-bottom:10px;background:#fffbeb;border-color:#f59e0b;">
+        <div>
+          <strong style="font-size:0.92rem;color:#92400e;">📝 لديك ${draftExams.length} امتحانات مسودة (معلّقة للجدولة)</strong>
+          <div style="font-size:0.78rem;color:#78350f;margin-top:2px;">لا تظهر للطلاب حتى تحدد موعد الفتح وتضغط «حفظ وجدولة».</div>
+        </div>
+        <button type="button" class="btn-primary" id="btn-cmd-open-drafts" style="width:auto;padding:7px 12px;font-size:0.82rem;background:#b45309;">جدولة الآن ←</button>
+      </div>
+    `
+    : '';
+
+  const keysLeft = state.apiKeysData?.summary?.remaining ?? null;
+  host.innerHTML = `
+    <div class="radar-strip">
+      <div class="radar-dot-wrap"><span class="radar-ring"></span><span class="radar-dot"></span></div>
+      <div style="min-width:0;flex:1;">
+        <div style="font-size:0.82rem;font-weight:900;color:#a7f3d0;">بث مباشر — ${liveCount} يحلّون الآن</div>
+        <div style="font-size:0.8rem;color:#fff;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(tickerText)}</div>
+      </div>
+      <button type="button" id="btn-cmd-refresh" class="btn-secondary" style="padding:5px 10px;font-size:0.78rem;">تحديث</button>
+    </div>
+
+    <div class="kpi-grid">
+      <button type="button" class="kpi-tile k-live" id="kpi-live"><div class="kpi-k">🟢 يحلّون الآن</div><div class="kpi-v">${liveCount}</div></button>
+      <button type="button" class="kpi-tile k-pend" id="kpi-pend"><div class="kpi-k">⏳ بانتظار التصحيح</div><div class="kpi-v">${pendingCount}</div></button>
+      <button type="button" class="kpi-tile k-flag" id="kpi-flag"><div class="kpi-k">🚨 مخالفات خروج</div><div class="kpi-v">${flaggedCount}</div></button>
+      <button type="button" class="kpi-tile k-clean" id="kpi-clean"><div class="kpi-k">🛡️ الحل النظيف</div><div class="kpi-v math-ltr">${cleanPct}%</div></button>
+    </div>
+
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+      <h2 style="font-size:1rem;font-weight:900;">آخر المحاولات للامتحان المختار</h2>
+      <button type="button" class="btn-secondary" id="btn-cmd-go-review" style="padding:6px 10px;font-size:0.8rem;">فتح شاشة التصحيح الكاملة</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px;">
+      ${queueRows || '<div class="empty-state-box">لا توجد محاولات مسجّلة لهذا الامتحان حتى الآن.</div>'}
+    </div>
+
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+      <h2 style="font-size:1rem;font-weight:900;">الامتحانات المنشورة والمجدولة</h2>
+      ${keysLeft !== null ? `<span class="badge badge-info">رصيد AI المتبقي: ${escapeHtml(keysLeft)}</span>` : ''}
+    </div>
+    ${draftsBannerHtml}
+    ${openExamsHtml || '<div class="empty-state-box">لا توجد امتحانات منشورة حالياً.</div>'}
+  `;
+
+  el('btn-cmd-open-drafts')?.addEventListener('click', () => {
+    const sel = el('exam-status-filter');
+    if (sel) sel.value = 'draft';
+    switchTeacherTab('exams');
+    renderExams(state, ctx);
+  });
+
+  el('btn-cmd-refresh')?.addEventListener('click', () => loadAttemptsForExam(state.selectedExamId, { preserveActive: true }));
+  el('btn-cmd-go-review')?.addEventListener('click', () => switchTeacherTab('review'));
+  ['kpi-live', 'kpi-pend', 'kpi-flag', 'kpi-clean'].forEach((id) => {
+    el(id)?.addEventListener('click', () => switchTeacherTab('review'));
+  });
+  host.querySelectorAll('.cmd-open-att-btn').forEach((btn) => {
+    btn.onclick = () => {
+      state.activeAttemptId = btn.dataset.attId;
+      state.activeQuestionIndex = 0;
+      window.location.hash = `#attempt=${btn.dataset.attId}`;
+      switchTeacherTab('review');
+      renderReviewWorkspace(state, ctx);
+    };
+  });
+  host.querySelectorAll('.cmd-copy-exam-btn').forEach((btn) => {
+    btn.onclick = () => {
+      const url = btn.dataset.url;
+      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(url).catch(() => {});
+      btn.textContent = 'تم النسخ ✓';
+      setTimeout(() => { btn.textContent = 'نسخ الرابط'; }, 1400);
+    };
+  });
+  host.querySelectorAll('.cmd-pick-exam-btn').forEach((btn) => {
+    btn.onclick = () => loadAttemptsForExam(btn.dataset.examId);
+  });
 }
 
 function showDashError(msg) {
@@ -220,15 +406,10 @@ async function init() {
   });
 
   document.querySelectorAll('.tab-btn').forEach((btn) => {
-    btn.onclick = () => {
-      stopActiveRecorder();
-      document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
-      btn.classList.add('active');
-      ['students', 'exams', 'review', 'timings', 'keys'].forEach((name) => {
-        el(`tab-${name}`).classList.toggle('hidden', btn.dataset.tab !== name);
-      });
-      if (btn.dataset.tab === 'keys') loadApiKeysPanel(state, ctx);
-    };
+    btn.onclick = () => switchTeacherTab(btn.dataset.tab);
+  });
+  document.querySelectorAll('#teacher-bottom-nav .bnav-btn').forEach((btn) => {
+    btn.onclick = () => switchTeacherTab(btn.dataset.tBnav);
   });
 
   try {

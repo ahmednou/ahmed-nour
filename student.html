@@ -13,16 +13,17 @@
   <link rel="stylesheet" href="assets/exam/exam.css">
 </head>
 <body class="exam-body">
-  <div class="exam-shell">
-    <header class="exam-topbar">
-      <div style="display:flex;align-items:center;gap:10px;">
+  <div class="exam-shell bp-surface">
+    <header class="exam-topbar" style="background:var(--bp-navy,#0e2a47);">
+      <div style="display:flex;align-items:center;gap:10px;min-width:0;">
         <img src="assets/logo.png" alt="شعار أ/ أحمد نورالدين" class="topbar-logo">
-        <div>
-          <div style="font-weight:900;font-size:1rem;">لوحة الطالب — أ/ أحمد نورالدين</div>
-          <div style="font-size:0.75rem;color:#cbd5e1;">متابعة الدرجات ونماذج الإجابة</div>
+        <div style="min-width:0;">
+          <div style="font-weight:900;font-size:0.96rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">لوحة الطالب — أ/ أحمد نورالدين</div>
+          <div style="font-size:0.74rem;color:#cbd5e1;">متابعة الدرجات والدرع ولوحة الشرف</div>
         </div>
       </div>
-      <div style="display:flex;gap:8px;align-items:center;">
+      <div style="display:flex;gap:6px;align-items:center;">
+        <span id="hdr-stu-xp" class="badge badge-warn hidden math-ltr">0 XP</span>
         <button id="btn-dash-logout" type="button" class="btn-secondary hidden" style="padding:6px 10px;font-size:0.8rem;">خروج</button>
       </div>
     </header>
@@ -46,21 +47,58 @@
     </section>
 
     <!-- Dashboard Home -->
-    <section id="dash-home" class="hidden" style="padding-bottom:28px;">
-      <div id="dash-profile-card" class="exam-card"></div>
-      <div id="dash-retakes-wrap" style="padding:0 12px;"></div>
-      <div id="dash-available-wrap"></div>
-      <div class="exam-card">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-          <h2 style="font-size:1.05rem;font-weight:900;">امتحاناتي السابقة</h2>
-          <button id="btn-dash-refresh" type="button" class="btn-secondary" style="padding:6px 12px;font-size:0.82rem;">🔄 تحديث</button>
+    <section id="dash-home" class="hidden has-bottom-nav">
+      <!-- Tab 1: Home -->
+      <div id="stu-pane-home" class="bp-pane-enter">
+        <div id="dash-profile-card" style="margin:12px 14px 0;"></div>
+        <div id="dash-retakes-wrap" style="padding:0 14px;"></div>
+        <div id="dash-available-wrap"></div>
+      </div>
+
+      <!-- Tab 2: History -->
+      <div id="stu-pane-history" class="hidden bp-pane-enter">
+        <div class="exam-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <h2 style="font-size:1.05rem;font-weight:900;">امتحاناتي السابقة وختم الأمانة</h2>
+            <button id="btn-dash-refresh" type="button" class="btn-secondary" style="padding:6px 12px;font-size:0.82rem;">🔄 تحديث</button>
+          </div>
+          <div id="dash-exams-list" style="margin-top:10px;"></div>
         </div>
-        <div id="dash-exams-list" style="margin-top:10px;"></div>
+      </div>
+
+      <!-- Tab 3: Honor Board -->
+      <div id="stu-pane-honor" class="hidden bp-pane-enter">
+        <div id="dash-honor-wrap" class="exam-card"></div>
+      </div>
+
+      <!-- Tab 4: Badges -->
+      <div id="stu-pane-badges" class="hidden bp-pane-enter">
+        <div id="dash-badges-wrap" class="exam-card"></div>
       </div>
     </section>
 
     <!-- Exam Detail Breakdown -->
-    <section id="dash-detail" class="hidden" style="padding-bottom:28px;"></section>
+    <section id="dash-detail" class="hidden has-bottom-nav"></section>
+
+    <!-- Sticky Mobile Bottom Nav -->
+    <nav id="stu-bottom-nav" class="bottom-nav hidden" aria-label="تنقل لوحة الطالب">
+      <button type="button" class="bnav-btn active" data-stu-tab="home"><span class="bnav-icon">🏠</span><span>الرئيسية</span></button>
+      <button type="button" class="bnav-btn" data-stu-tab="history"><span class="bnav-icon">📝</span><span>سجلي</span></button>
+      <button type="button" class="bnav-btn" data-stu-tab="honor"><span class="bnav-icon">🏆</span><span>الشرف</span></button>
+      <button type="button" class="bnav-btn" data-stu-tab="badges"><span class="bnav-icon">🎖️</span><span>شاراتي</span></button>
+    </nav>
+
+    <!-- Bottom Sheet Drawer -->
+    <div id="stu-sheet-backdrop" class="sheet-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="sheet-box">
+        <div class="sheet-handle"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+          <h3 id="stu-sheet-title" style="font-size:1rem;font-weight:900;color:var(--bp-navy,#0e2a47);"></h3>
+          <button id="btn-stu-sheet-close" type="button" class="btn-secondary" style="padding:6px 10px;font-size:0.8rem;">إغلاق</button>
+        </div>
+        <div id="stu-sheet-body"></div>
+      </div>
+    </div>
   </div>
 
   <script type="module" src="assets/exam/student-dash.js"></script>

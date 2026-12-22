@@ -548,12 +548,17 @@ export function shouldCountTabExit(awayMs, minAwayMs = 1500) {
   return Number(awayMs) >= minAwayMs;
 }
 
-export function shouldCountLeaveEvent(
-  awayMs,
-  { minAwayMs = 1500, usedPicker = false, pickerGraceMs = 15000 } = {}
-) {
+export function shouldCountLeaveEvent(awayMs, opts) {
+  const o = opts || {};
+  const minAwayMs = o.minAwayMs != null ? Number(o.minAwayMs) : 1500;
+  const usedPicker = Boolean(o.usedPicker);
+  const pickerGraceMs = o.pickerGraceMs != null ? Number(o.pickerGraceMs) : 15000;
+  const wasDocumentHidden = o.wasDocumentHidden !== false;
+  const blurGraceMs = o.blurGraceMs != null ? Number(o.blurGraceMs) : minAwayMs;
   const ms = Number(awayMs);
-  return usedPicker ? ms >= pickerGraceMs : ms >= minAwayMs;
+  if (usedPicker) return ms >= pickerGraceMs;
+  if (!wasDocumentHidden) return ms >= Math.max(minAwayMs, blurGraceMs);
+  return ms >= minAwayMs;
 }
 
 export function mergeAnswerWithDraft(serverAns, draftAns) {
@@ -1077,7 +1082,10 @@ export function buildWhatsAppExamReport(opts) {
   const durationSeconds = Number(o.durationSeconds) || 0;
   const durationStr = durationSeconds > 0 ? formatDurationAr(durationSeconds) : 'غير محددة';
   const cheatCount = Math.max(0, Math.floor(Number(o.cheatExitCount) || 0));
-  const includeCheatNote = Boolean(o.includeCheatNote) && cheatCount > 0;
+  const excusedCheat = Boolean(o.excusedCheat);
+  const honorRevoked = Boolean(o.honorRevoked);
+  const isCleanSolve = (cheatCount === 0 || excusedCheat) && !honorRevoked;
+  const includeCheatNote = Boolean(o.includeCheatNote) && cheatCount > 0 && !excusedCheat;
   const modelUnlocked = o.modelUnlocked !== false;
   const dashboardUrl = String(o.dashboardUrl != null ? o.dashboardUrl : 'https://ahmednou.github.io/ahmed-nour/my/').trim();
 
@@ -1089,6 +1097,9 @@ export function buildWhatsAppExamReport(opts) {
       '• الدرجة: ' + totalScore + ' / ' + maxTotalScore + ' (' + pct + '%)',
       '• مدة الحل: ' + durationStr
     ];
+    if (isCleanSolve) {
+      lines.push('• 🛡️ ختم الأمانة: حل نظيف بالكامل بدون أي خروج.');
+    }
     const summary = summarizeAttemptQuestionOutcomes(o.answers);
     if (summary.correctNums.length > 0) {
       lines.push('• الأسئلة الصحيحة (' + summary.correctNums.length + '): ' + summary.correctNums.join('، '));
@@ -1122,6 +1133,9 @@ export function buildWhatsAppExamReport(opts) {
     '• الدرجة: ' + totalScore + ' / ' + maxTotalScore + ' (' + pct + '%)',
     '• مدة الحل: ' + durationStr
   ];
+  if (isCleanSolve) {
+    gLines.push('• 🛡️ ختم الأمانة: حل نظيف بالكامل بدون أي خروج.');
+  }
   if (includeCheatNote) {
     gLines.push('• تنبيه متابعة: تم رصد خروج الطالب من شاشة الامتحان ' + formatCheatCountAr(cheatCount) + ' أثناء الحل.');
   }
@@ -1196,4 +1210,218 @@ export function isLikelySplitScreen(metrics) {
   if (innerW < baseW * 0.75) return true;
   if (innerH < baseH * 0.70) return !Boolean(m.isInputFocused);
   return false;
+}
+
+export const RANKS = [
+  { id: 'bronze', m: 'مبتدئ', f: 'مبتدئة', frameLabel: 'برونزي', min: 0, max: 199, cls: 'rank-bronze', crown: false },
+  { id: 'silver', m: 'مُتقدّم', f: 'مُتقدّمة', frameLabel: 'فضي', min: 200, max: 449, cls: 'rank-silver', crown: false },
+  { id: 'gold', m: 'متفوّق', f: 'متفوّقة', frameLabel: 'ذهبي', min: 450, max: 799, cls: 'rank-gold', crown: false },
+  { id: 'emerald', m: 'نابغة', f: 'نابغة', frameLabel: 'زمردي', min: 800, max: 1199, cls: 'rank-emerald', crown: false },
+  { id: 'diamond', m: 'الأسطورة', f: 'الأسطورة', frameLabel: 'ماسي بتاج', min: 1200, max: null, cls: 'rank-diamond', crown: true }
+];
+
+export const DREAMS = [
+  { id: 'doctor', icon: '🩺', m: 'دكتور المستقبل', f: 'دكتورة المستقبل' },
+  { id: 'engineer', icon: '⚙️', m: 'مهندس المستقبل', f: 'مهندسة المستقبل' },
+  { id: 'coder', icon: '💻', m: 'مبرمج المستقبل', f: 'مبرمجة المستقبل' },
+  { id: 'pharmacist', icon: '🧪', m: 'صيدلي المستقبل', f: 'صيدلانية المستقبل' },
+  { id: 'pilot', icon: '✈️', m: 'طيار المستقبل', f: 'طيّارة المستقبل' },
+  { id: 'scientist', icon: '🔬', m: 'عالم المستقبل', f: 'عالمة المستقبل' },
+  { id: 'judge', icon: '⚖️', m: 'مستشار المستقبل', f: 'مستشارة المستقبل' },
+  { id: 'teacher', icon: '📚', m: 'أستاذ المستقبل', f: 'أستاذة المستقبل' },
+  { id: 'maker', icon: '🛠️', m: 'صانع المستقبل', f: 'صانعة المستقبل' }
+];
+
+export const AVATAR_ICONS = [
+  { emoji: '🩺', label: 'طب' },
+  { emoji: '⚙️', label: 'هندسة' },
+  { emoji: '💻', label: 'برمجة' },
+  { emoji: '🧪', label: 'صيدلة' },
+  { emoji: '✈️', label: 'طيران' },
+  { emoji: '🔬', label: 'علوم' },
+  { emoji: '⚖️', label: 'قانون' },
+  { emoji: '📚', label: 'تعليم' },
+  { emoji: '🦁', label: 'شجاع' },
+  { emoji: '⚡', label: 'سريع' },
+  { emoji: '🛠️', label: 'صانع' }
+];
+
+export const AVATAR_BGS = [
+  { id: 'navy', label: 'كحلي', css: '#133152' },
+  { id: 'emerald', label: 'زمردي', css: '#0b5d44' },
+  { id: 'maroon', label: 'عنابي', css: '#6b1d2e' },
+  { id: 'purple', label: 'بنفسجي', css: '#4c1d95' },
+  { id: 'sky', label: 'سماوي', css: '#0369a1' },
+  { id: 'amber', label: 'كهرماني', css: '#92400e' },
+  { id: 'rose', label: 'وردي', css: '#9f1239' },
+  { id: 'charcoal', label: 'فحمي', css: '#334155' }
+];
+
+const VALID_DREAM_IDS = DREAMS.map((d) => d.id);
+const VALID_AVATAR_ICONS = AVATAR_ICONS.map((ic) => ic.emoji);
+const VALID_AVATAR_BG_IDS = AVATAR_BGS.map((b) => b.id);
+
+export function getGenderedLabel(item, gender) {
+  if (!item) return '';
+  return gender === 'female' ? (item.f || item.m || '') : (item.m || item.f || '');
+}
+
+export function getRankInfo(xp) {
+  const score = Math.max(0, Number(xp) || 0);
+  let cur = RANKS[0];
+  let next = null;
+  for (let i = 0; i < RANKS.length; i++) {
+    if (score >= RANKS[i].min) {
+      cur = RANKS[i];
+      next = RANKS[i + 1] || null;
+    }
+  }
+  let pct = 100;
+  let remaining = 0;
+  if (next) {
+    const span = next.min - cur.min;
+    pct = span > 0 ? Math.max(0, Math.min(100, Math.round(((score - cur.min) / span) * 100))) : 100;
+    remaining = Math.max(0, next.min - score);
+  }
+  return { cur, next, pct, remaining };
+}
+
+export function formatHonorDisplayName(fullName) {
+  const words = String(fullName != null ? fullName : '').trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return 'طالب';
+  if (words.length === 1) return words[0];
+  return words[0] + ' ' + words[1].charAt(0) + '.';
+}
+
+export function getStudentInitials(fullName) {
+  const words = String(fullName != null ? fullName : '').trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return 'ط';
+  if (words.length === 1) return words[0].charAt(0);
+  return words[0].charAt(0) + ' ' + words[1].charAt(0);
+}
+
+export function computeAttemptXp(opts) {
+  const o = opts || {};
+  const cheatCount = Math.max(0, Math.floor(Number(o.cheatCount) || 0));
+  const excusedCheat = Boolean(o.excusedCheat);
+  const honorRevoked = Boolean(o.honorRevoked);
+  if (honorRevoked) return 0;
+  if (cheatCount > 0 && !excusedCheat) return 0;
+
+  const score = Math.max(0, Number(o.score) || 0);
+  const maxScore = Number(o.maxScore) || 0;
+  const pct = maxScore > 0 ? Math.min(100, Math.round((score / maxScore) * 100)) : 0;
+  const streakBefore = Math.max(0, Math.floor(Number(o.streakBefore) || 0));
+  const streakBonus = Math.min(50, streakBefore * 10);
+  const starBonus = o.teacherStar ? 25 : 0;
+  return pct + 30 + streakBonus + starBonus;
+}
+
+export function computeStudentGamification(attempts, nowMs) {
+  const now = typeof nowMs === 'number' && Number.isFinite(nowMs) ? nowMs : Date.now();
+  const windowMs = 30 * 86400000;
+  const list = Array.isArray(attempts) ? attempts : [];
+
+  const confirmed = list.filter((a) => a && a.status === 'confirmed');
+  // Deduplicate by exam_id keeping latest confirmed attempt only (no retake XP farming)
+  const latestByExam = new Map();
+  for (let i = 0; i < confirmed.length; i++) {
+    const att = confirmed[i];
+    const exId = String(att.exam_id || (att.exam && att.exam.id) || att.attempt_id || att.id || i);
+    const ts = Date.parse(att.confirmed_at || att.submitted_at || att.started_at || '') || 0;
+    const prev = latestByExam.get(exId);
+    if (!prev || ts >= prev._ts) {
+      latestByExam.set(exId, Object.assign({}, att, { _ts: ts }));
+    }
+  }
+
+  const ordered = Array.from(latestByExam.values()).sort((a, b) => a._ts - b._ts);
+  let lifetimeXp = 0;
+  let honorWindowXp = 0;
+  let streak = 0;
+  let prevPct = null;
+  let cleanShieldActive = true;
+  const badgesSet = new Set();
+
+  for (let i = 0; i < ordered.length; i++) {
+    const att = ordered[i];
+    const score = att.total_score != null ? Number(att.total_score) : (att.teacher_total_score != null ? Number(att.teacher_total_score) : 0);
+    const maxScore = Number(att.max_total_score) || 0;
+    const pct = maxScore > 0 ? Math.round((score / maxScore) * 100) : 0;
+    const cheatCount = Math.max(0, Math.floor(Number(att.cheat_exit_count) || 0));
+    const excusedCheat = Boolean(att.excused_cheat);
+    const honorRevoked = Boolean(att.honor_revoked);
+    const teacherStar = Boolean(att.teacher_star);
+    const isClean = (cheatCount === 0 || excusedCheat) && !honorRevoked;
+
+    const earned = computeAttemptXp({
+      score,
+      maxScore,
+      cheatCount,
+      excusedCheat,
+      honorRevoked,
+      streakBefore: streak,
+      teacherStar
+    });
+
+    if (isClean) {
+      lifetimeXp += earned;
+      if (att._ts > 0 && now - att._ts <= windowMs) {
+        honorWindowXp += earned;
+      }
+      streak += 1;
+      cleanShieldActive = true;
+      badgesSet.add('clean');
+      if (teacherStar) badgesSet.add('steps');
+      if (streak >= 3) badgesSet.add('streak');
+      if (prevPct !== null && pct - prevPct >= 15) badgesSet.add('jump');
+    } else {
+      streak = 0;
+      cleanShieldActive = false;
+    }
+    prevPct = pct;
+  }
+
+  return {
+    lifetimeXp,
+    honorWindowXp,
+    streak,
+    cleanShieldActive,
+    rank: getRankInfo(lifetimeXp),
+    earnedBadges: Array.from(badgesSet)
+  };
+}
+
+export function sanitizeStudentProfilePatch(input) {
+  const src = input && typeof input === 'object' ? input : {};
+  const patch = {};
+  if (src.gender === 'male' || src.gender === 'female') {
+    patch.gender = src.gender;
+  }
+  if (typeof src.dream_id === 'string' && VALID_DREAM_IDS.indexOf(src.dream_id) !== -1) {
+    patch.dream_id = src.dream_id;
+  }
+  if (src.avatar_mode === 'initials' || src.avatar_mode === 'icon') {
+    patch.avatar_mode = src.avatar_mode;
+  }
+  if (typeof src.avatar_icon === 'string' && VALID_AVATAR_ICONS.indexOf(src.avatar_icon) !== -1) {
+    patch.avatar_icon = src.avatar_icon;
+  }
+  if (typeof src.avatar_bg_id === 'string' && VALID_AVATAR_BG_IDS.indexOf(src.avatar_bg_id) !== -1) {
+    patch.avatar_bg_id = src.avatar_bg_id;
+  }
+  if (typeof src.hide_from_honor_board === 'boolean') {
+    patch.hide_from_honor_board = src.hide_from_honor_board;
+  }
+  return patch;
+}
+
+export function classifyExamScheduleStatus(exam, nowMs) {
+  if (!exam || !exam.is_published) return 'draft';
+  const now = typeof nowMs === 'number' && Number.isFinite(nowMs) ? nowMs : Date.now();
+  const openMs = exam.open_at ? Date.parse(exam.open_at) : NaN;
+  const closeMs = exam.close_at ? Date.parse(exam.close_at) : NaN;
+  if (Number.isFinite(openMs) && now < openMs) return 'scheduled';
+  if (Number.isFinite(closeMs) && now >= closeMs) return 'closed';
+  return 'live';
 }

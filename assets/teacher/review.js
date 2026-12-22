@@ -614,6 +614,8 @@ function buildWhatsAppSharePanel(state, attempt) {
       maxTotalScore: maxTotal,
       durationSeconds,
       cheatExitCount: cheatCount,
+      excusedCheat: Boolean(attempt.excused_cheat),
+      honorRevoked: Boolean(attempt.honor_revoked),
       includeCheatNote,
       answers: attempt.answers ?? [],
       modelUnlocked
@@ -1360,6 +1362,42 @@ async function renderStudentGradingView(wrap, state, attempt, ctx, seq) {
     lockBanner.className = 'live-lock-banner';
     lockBanner.textContent = '🔒 الطالب ما زال يحل الامتحان الآن — التصحيح واعتماد الدرجة مقفولان حتى يُسلّم الطالب أو ينتهي وقته.';
     wrap.appendChild(lockBanner);
+  } else {
+    const overrideBar = document.createElement('div');
+    overrideBar.className = 'override-bar';
+    const drawOverrides = () => {
+      overrideBar.innerHTML = `
+        <button type="button" class="override-btn ${attempt.teacher_star ? 'active-star' : ''}" data-ov="teacher_star">
+          ${attempt.teacher_star ? '🌟 تم منح نجمة خطوات (+25 XP)' : '🌟 نجمة خطوات (+25 XP)'}
+        </button>
+        <button type="button" class="override-btn ${attempt.excused_cheat ? 'active-excuse' : ''}" data-ov="excused_cheat">
+          ${attempt.excused_cheat ? '🛡️ معفى من المخالفة (حل نظيف)' : '🛡️ إعفاء من المخالفة (مكالمة/عذر)'}
+        </button>
+        <button type="button" class="override-btn ${attempt.honor_revoked ? 'active-revoke' : ''}" data-ov="honor_revoked">
+          ${attempt.honor_revoked ? '⚠️ تم إلغاء نقاط الشرف' : '⚠️ إلغاء نقاط الشرف'}
+        </button>
+      `;
+      overrideBar.querySelectorAll('[data-ov]').forEach((btn) => {
+        btn.onclick = async () => {
+          const field = btn.dataset.ov;
+          const nextVal = !Boolean(attempt[field]);
+          btn.disabled = true;
+          const { error } = await supabase
+            .from('exam_attempts')
+            .update({ [field]: nextVal })
+            .eq('id', attempt.id);
+          if (error) {
+            alert(`تعذر حفظ التعديل: ${error.message}`);
+            btn.disabled = false;
+            return;
+          }
+          attempt[field] = nextVal;
+          drawOverrides();
+        };
+      });
+    };
+    drawOverrides();
+    wrap.appendChild(overrideBar);
   }
 
   const filterPanel = document.createElement('div');

@@ -4,3 +4,8 @@ teacher_website.zip
 node_modules/
 supabase/.temp/
 scratch/
+playwright-report/
+test-results/
+tests/mobile-e2e/reports/
+tests/mobile-e2e/screenshots/
+

@@ -19,3 +19,4 @@ Read `CONTEXT.md` and `SESSION_LOG.md` first before touching any file in this re
 - Converting a math exam PDF to 5 clean mental-math versions → `workflows/01-pdf-to-exam/INSTRUCTIONS.md`
 - Blind browser verification as a student → `workflows/02-blind-verify/INSTRUCTIONS.md`
 - Deploying SQL migrations or Supabase Edge Functions → `workflows/03-deploy-supabase/INSTRUCTIONS.md`
+- Visual, typographic, BiDi, UX, and pre-publish QA standard for all exams → `.agents/rules/exam-visual-standard.md`

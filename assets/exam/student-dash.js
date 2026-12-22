@@ -8,7 +8,15 @@ import {
   fetchWithTimeout,
   safeStorageGet,
   safeStorageSet,
-  safeStorageRemove
+  safeStorageRemove,
+  RANKS,
+  DREAMS,
+  AVATAR_ICONS,
+  AVATAR_BGS,
+  getGenderedLabel,
+  getRankInfo,
+  getStudentInitials,
+  computeStudentGamification
 } from '../core/exam-core.js';
 import { renderMathInlineHtml, renderModelAnswerBlocksHtml } from '../core/math-html.js';
 import { EGYPT_GRADES, getGradeLabel } from '../core/grades.js';
@@ -21,10 +29,88 @@ const state = {
   pin: '',
   data: null,
   selectedAttemptId: null,
+  activeStuTab: 'home',
+  selectedBadgeId: null,
+  countdownTimer: null,
   detailTypeFilter: 'all',
   detailStatusFilter: 'all',
   detailExpandedIds: new Set()
 };
+
+const BADGE_DEFS = [
+  { id: 'clean', icon: '🛡️', title: 'حل نظيف', desc: 'أنهيت امتحاناً معتمداً بالكامل بدون أي خروج من الشاشة.' },
+  { id: 'steps', icon: '✍️', title: 'خطوات نموذجية', desc: 'حصلت على نجمة من المعلم لوضوح وترتيب خطوات الحل.' },
+  { id: 'streak', icon: '🔥', title: 'سلسلة ٣ امتحانات', desc: 'حافظت على ٣ امتحانات متتالية بدون أي مخالفة خروج.' },
+  { id: 'jump', icon: '📈', title: 'قفزة مستوى', desc: 'رفعت نتيجتك ١٥٪ أو أكثر مقارنة بامتحانك السابق.' }
+];
+
+function getBgCss(id) {
+  for (let i = 0; i < AVATAR_BGS.length; i++) {
+    if (AVATAR_BGS[i].id === id) return AVATAR_BGS[i].css;
+  }
+  return '#133152';
+}
+
+function getDreamObj(id) {
+  for (let i = 0; i < DREAMS.length; i++) {
+    if (DREAMS[i].id === id) return DREAMS[i];
+  }
+  return DREAMS[0];
+}
+
+function getProfileFromStudent(stu) {
+  const s = stu || {};
+  return {
+    gender: s.gender === 'female' ? 'female' : 'male',
+    dream_id: s.dream_id || 'doctor',
+    avatar_mode: s.avatar_mode === 'icon' ? 'icon' : 'initials',
+    avatar_icon: s.avatar_icon || '🩺',
+    avatar_bg_id: s.avatar_bg_id || 'navy',
+    hide_from_honor_board: Boolean(s.hide_from_honor_board)
+  };
+}
+
+function getStudentStats() {
+  if (state.data && state.data.gamification && state.data.gamification.rank) {
+    return state.data.gamification;
+  }
+  const attempts = state.data && state.data.attempts != null ? state.data.attempts : [];
+  return computeStudentGamification(attempts);
+}
+
+function renderAvatarInnerHtml(mode, icon, fullName) {
+  if (mode === 'icon') {
+    return '<span>' + escapeHtml(icon || '🩺') + '</span>';
+  }
+  return '<span class="avatar-initials">' + escapeHtml(getStudentInitials(fullName)) + '</span>';
+}
+
+function openStuSheet(title, html) {
+  const backdrop = el('stu-sheet-backdrop');
+  if (!backdrop) return;
+  el('stu-sheet-title').textContent = title;
+  el('stu-sheet-body').innerHTML = html;
+  backdrop.classList.remove('hidden');
+}
+
+function closeStuSheet() {
+  const backdrop = el('stu-sheet-backdrop');
+  if (backdrop) backdrop.classList.add('hidden');
+}
+
+function switchStuTab(tab) {
+  state.activeStuTab = tab || 'home';
+  const tabs = ['home', 'history', 'honor', 'badges'];
+  for (let i = 0; i < tabs.length; i++) {
+    const pane = el('stu-pane-' + tabs[i]);
+    if (pane) pane.classList.toggle('hidden', tabs[i] !== state.activeStuTab);
+  }
+  const btns = document.querySelectorAll('#stu-bottom-nav .bnav-btn');
+  for (let j = 0; j < btns.length; j++) {
+    btns[j].classList.toggle('active', btns[j].getAttribute('data-stu-tab') === state.activeStuTab);
+  }
+  window.scrollTo(0, 0);
+}
 
 const NETWORK_ERR_AR =
   'تعذر الاتصال بالخادم — تأكد من الإنترنت أو بدّل بين الواي فاي وباقة الموبايل، وافتح الرابط في Google Chrome.';
@@ -127,56 +213,83 @@ function openPhotoLightbox(url) {
 }
 
 function renderProfileHeader() {
-  const { student, attempts, available_exams } = state.data;
-  const confirmedAttempts = (attempts != null ? attempts : []).filter((a) => a.status === 'confirmed');
-  const confirmedCount = confirmedAttempts.length;
-  const availableCount = (available_exams != null ? available_exams : []).length;
-  const avgPct = confirmedAttempts.length
-    ? Math.round(
-        confirmedAttempts.reduce((sum, a) => {
-          const max = Number(a.max_total_score) || 0;
-          return sum + (max > 0 ? ((Number(a.total_score) || 0) / max) * 100 : 0);
-        }, 0) / confirmedAttempts.length
-      )
-    : null;
+  const student = state.data.student;
+  const profile = getProfileFromStudent(student);
+  const isF = profile.gender === 'female';
+  const stats = getStudentStats();
+  const rankInfo = stats.rank || getRankInfo(stats.lifetimeXp || 0);
+  const curRank = rankInfo.cur;
+  const clean = stats.cleanShieldActive !== false;
+  const dream = getDreamObj(profile.dream_id);
+  const bgCss = getBgCss(profile.avatar_bg_id);
+  const frameClass = clean ? curRank.cls : 'rank-broken';
+
+  const hdrXp = el('hdr-stu-xp');
+  if (hdrXp) {
+    hdrXp.textContent = String(stats.lifetimeXp || 0) + ' XP';
+    hdrXp.classList.remove('hidden');
+  }
+
   const gradeOptions = EGYPT_GRADES.map(
     (g) => `<option value="${g.id}" ${student.grade_level === g.id ? 'selected' : ''}>${escapeHtml(g.label)} (${escapeHtml(g.short)})</option>`
   ).join('');
 
   const card = el('dash-profile-card');
   card.innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
-      <div>
-        <div style="font-size:0.82rem;color:var(--slate-600);font-weight:800;">مرحباً يا بطل 👋</div>
-        <h1 style="font-size:1.25rem;font-weight:900;">${escapeHtml(student.full_name)}</h1>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px;">
-          ${student.grade_level ? `<span class="badge badge-info">${escapeHtml(getGradeLabel(student.grade_level))}</span>` : '<span class="badge badge-warn">اختر صفك الدراسي</span>'}
-          <span class="math-ltr" style="font-size:0.84rem;color:var(--slate-600);">${escapeHtml(student.student_phone)}</span>
+    <div class="stu-hero">
+      <div class="stu-hero-top">
+        <div style="display:flex;align-items:center;gap:11px;min-width:0;">
+          <button type="button" class="avatar-btn" id="btn-stu-avatar" aria-label="تخصيص هويتي الشخصية">
+            <span class="avatar-frame ${escapeHtml(frameClass)}" style="background:${clean ? escapeHtml(bgCss) : '#3d181e'};">
+              ${clean && curRank.crown ? '<span class="avatar-crown">👑</span>' : ''}
+              ${renderAvatarInnerHtml(profile.avatar_mode, profile.avatar_icon, student.full_name)}
+              <span class="avatar-status-dot">${clean ? '🎨' : '💔'}</span>
+            </span>
+          </button>
+          <div style="min-width:0;">
+            <div class="stu-hero-name">${escapeHtml(student.full_name)}</div>
+            <div class="stu-hero-rank">${clean ? 'الرتبة: ' + escapeHtml(getGenderedLabel(curRank, profile.gender)) + ' • برواز ' + escapeHtml(curRank.frameLabel) : 'الرتبة: مُعلّقة (برواز مكسور)'}</div>
+            <div class="dream-pill">🎯 حلمي: ${escapeHtml(getGenderedLabel(dream, profile.gender))}</div>
+          </div>
         </div>
-        <div style="display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap;">
-          <select id="dash-grade-sel" class="exam-input" style="max-width:210px;padding:6px 8px;font-size:1rem;">
-            <option value="">اختر الصف الدراسي...</option>
-            ${gradeOptions}
-          </select>
-          <button id="btn-save-grade" type="button" class="btn-secondary" style="padding:6px 10px;font-size:0.82rem;">حفظ الصف</button>
+        <div style="display:flex;gap:5px;flex-wrap:wrap;">
+          <button type="button" class="rank-ladder-btn" id="btn-open-avatar">🎨 هويتي</button>
+          <button type="button" class="rank-ladder-btn" id="btn-open-ranks">🎖️ الرتب</button>
         </div>
       </div>
-      <div class="stats-grid-3">
-        <div class="stat-box indigo">
-          <div class="stat-label">امتحانات محلولة</div>
-          <div class="stat-val math-ltr">${confirmedCount}</div>
+
+      <div class="xp-box">
+        <div class="xp-top">
+          <span class="math-expr">${rankInfo.next ? escapeHtml(stats.lifetimeXp || 0) + ' / ' + escapeHtml(rankInfo.next.min) + ' XP' : escapeHtml(stats.lifetimeXp || 0) + ' XP (أعلى رتبة)'}</span>
+          <span style="color:#fde68a;">${!clean ? (isF ? 'خسرتِ نقاط الشرف' : 'خسرت نقاط الشرف') : rankInfo.next ? 'باقي <span class="math-expr">' + escapeHtml(rankInfo.remaining) + ' XP</span> لـ «' + escapeHtml(getGenderedLabel(rankInfo.next, profile.gender)) + '»' : (isF ? '👑 وصلتِ للقمة' : '👑 وصلت للقمة')}</span>
         </div>
-        <div class="stat-box emerald">
-          <div class="stat-label">متاحة الآن</div>
-          <div class="stat-val math-ltr">${availableCount}</div>
+        <div class="xp-track"><div class="xp-fill" style="width:${clean ? escapeHtml(rankInfo.pct) : 25}%;"></div></div>
+      </div>
+
+      <div class="hero-pills">
+        <div class="hero-pill streak">
+          <div class="hp-k">سلسلة الحل النظيف</div>
+          <div class="hp-v">🔥 ${escapeHtml(stats.streak || 0)} متتالية</div>
         </div>
-        <div class="stat-box amber">
-          <div class="stat-label">المتوسط العام</div>
-          <div class="stat-val math-ltr">${avgPct === null ? '—' : `${avgPct}%`}</div>
+        <div class="hero-pill ${clean ? 'shield-ok' : 'shield-broken'}">
+          <div class="hp-k">درع التركيز</div>
+          <div class="hp-v">${clean ? '🛡️ <span class="math-ltr">100%</span>' : '💔 مكسور'}</div>
         </div>
+      </div>
+
+      <div style="display:flex;gap:6px;align-items:center;margin-top:10px;flex-wrap:wrap;">
+        <select id="dash-grade-sel" class="exam-input" style="max-width:210px;padding:6px 8px;font-size:0.9rem;">
+          <option value="">اختر الصف الدراسي...</option>
+          ${gradeOptions}
+        </select>
+        <button id="btn-save-grade" type="button" class="btn-secondary" style="padding:7px 12px;font-size:0.82rem;">حفظ الصف</button>
       </div>
     </div>
   `;
+
+  el('btn-stu-avatar').onclick = () => openAvatarStudioSheet('avatar');
+  el('btn-open-avatar').onclick = () => openAvatarStudioSheet('avatar');
+  el('btn-open-ranks').onclick = () => openAvatarStudioSheet('ranks');
 
   el('btn-save-grade').onclick = async () => {
     const gradeVal = el('dash-grade-sel').value;
@@ -195,6 +308,144 @@ function renderProfileHeader() {
       btn.disabled = false;
     }
   };
+}
+
+function openAvatarStudioSheet(section) {
+  const student = state.data.student;
+  const profile = getProfileFromStudent(student);
+  const stats = getStudentStats();
+  const curRank = stats.cleanShieldActive !== false ? (stats.rank ? stats.rank.cur : RANKS[0]) : { id: 'broken', m: 'مُعلّقة', f: 'مُعلّقة', frameLabel: 'مكسور', cls: 'rank-broken', crown: false };
+  const isF = profile.gender === 'female';
+  const bgCss = getBgCss(profile.avatar_bg_id);
+  const initials = getStudentInitials(student.full_name);
+
+  if (section === 'ranks') {
+    const rowsHtml = RANKS.map((rk) => {
+      const rangeTxt = rk.max === null ? rk.min + '+ XP' : rk.min + '–' + rk.max + ' XP';
+      const isCur = rk.id === curRank.id;
+      return `
+        <div class="honor-row ${isCur ? 'me' : ''}">
+          <div style="display:flex;align-items:center;gap:9px;">
+            <span class="avatar-frame sm ${escapeHtml(rk.cls)}" style="background:${escapeHtml(bgCss)};">
+              ${rk.crown ? '<span class="avatar-crown">👑</span>' : ''}
+              ${renderAvatarInnerHtml(profile.avatar_mode, profile.avatar_icon, student.full_name)}
+            </span>
+            <div>
+              <strong style="font-size:0.86rem;display:block;">${escapeHtml(getGenderedLabel(rk, profile.gender))}${isCur ? (isF ? ' (الحالية)' : ' (الحالي)') : ''}</strong>
+              <span style="font-size:0.74rem;color:var(--slate-600);">برواز ${escapeHtml(rk.frameLabel)} • <span class="math-expr">${escapeHtml(rangeTxt)}</span></span>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+    openStuSheet(
+      'سلّم الرتب وبراويز الأفاتار',
+      `${rowsHtml}<div class="whisper-box" style="margin-top:8px;"><strong>كيف تُحسب النقاط؟</strong><br>• خروج من الامتحان = <span class="math-expr">0 XP</span>.<br>• حل نظيف (<span class="math-expr">0 خروج</span>) = <span class="math-expr">النسبة% + 30 درع + (10 × السلسلة، حد 50) + 25 نجمة</span>.</div>`
+    );
+    return;
+  }
+
+  const draft = Object.assign({}, profile);
+  const drawStudio = () => {
+    const f = draft.gender === 'female';
+    const dObj = getDreamObj(draft.dream_id);
+    const dBg = getBgCss(draft.avatar_bg_id);
+    const dreamsHtml = DREAMS.map(
+      (dr) => `<button type="button" class="dream-chip-btn ${dr.id === draft.dream_id ? 'selected' : ''}" data-dr="${escapeHtml(dr.id)}">${escapeHtml(dr.icon)} ${escapeHtml(getGenderedLabel(dr, draft.gender))}</button>`
+    ).join('');
+    const iconsHtml =
+      `<button type="button" class="avatar-pick-tile ${draft.avatar_mode === 'initials' ? 'selected' : ''}" data-mode="initials"><span style="display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;background:${escapeHtml(dBg)};color:#fff;font-size:0.68rem;font-weight:900;">${escapeHtml(initials)}</span><span>حروفي</span></button>` +
+      AVATAR_ICONS.map(
+        (ic) => `<button type="button" class="avatar-pick-tile ${draft.avatar_mode === 'icon' && draft.avatar_icon === ic.emoji ? 'selected' : ''}" data-mode="icon" data-ic="${escapeHtml(ic.emoji)}"><span style="font-size:1.25rem;line-height:1;">${escapeHtml(ic.emoji)}</span><span>${escapeHtml(ic.label)}</span></button>`
+      ).join('');
+    const swatchesHtml = AVATAR_BGS.map(
+      (sw) => `<button type="button" class="swatch-btn ${sw.id === draft.avatar_bg_id ? 'selected' : ''}" data-bg="${escapeHtml(sw.id)}" title="${escapeHtml(sw.label)}" aria-label="${escapeHtml(sw.label)}" style="background:${escapeHtml(sw.css)};"></button>`
+    ).join('');
+
+    openStuSheet(
+      'تخصيص هويتي الشخصية',
+      `
+        <div class="stu-hero" style="margin-bottom:10px;padding:11px;">
+          <div style="display:flex;align-items:center;gap:10px;">
+            <span class="avatar-frame ${escapeHtml(curRank.cls)}" style="background:${escapeHtml(dBg)};">
+              ${curRank.crown ? '<span class="avatar-crown">👑</span>' : ''}
+              ${renderAvatarInnerHtml(draft.avatar_mode, draft.avatar_icon, student.full_name)}
+            </span>
+            <div>
+              <div style="font-weight:900;font-size:0.95rem;">${escapeHtml(student.full_name)}</div>
+              <div class="dream-pill">🎯 حلمي: ${escapeHtml(getGenderedLabel(dObj, draft.gender))}</div>
+            </div>
+          </div>
+        </div>
+        <div style="font-size:0.8rem;font-weight:900;margin-top:8px;">النوع (يضبط الصيغة تلقائياً):</div>
+        <div class="dream-grid">
+          <button type="button" class="dream-chip-btn ${!f ? 'selected' : ''}" data-gender="male">👦 طالب (مذكر)</button>
+          <button type="button" class="dream-chip-btn ${f ? 'selected' : ''}" data-gender="female">👧 طالبة (مؤنث)</button>
+        </div>
+        <div style="font-size:0.8rem;font-weight:900;margin-top:10px;">١) ${f ? 'اختاري حلمكِ المستقبلي' : 'اختر حلمك المستقبلي'}:</div>
+        <div class="dream-grid">${dreamsHtml}</div>
+        <div style="font-size:0.8rem;font-weight:900;margin-top:10px;">٢) الشكل داخل البرواز:</div>
+        <div class="avatar-picker-grid">${iconsHtml}</div>
+        <div style="font-size:0.8rem;font-weight:900;margin-top:10px;">٣) لون الخلفية:</div>
+        <div class="swatch-row">${swatchesHtml}</div>
+        <label style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:0.82rem;font-weight:800;cursor:pointer;">
+          <input id="chk-hide-honor" type="checkbox" ${draft.hide_from_honor_board ? 'checked' : ''} style="width:18px;height:18px;">
+          إخفاء اسمي من لوحة الشرف العامة (تبقى نقاطي وبروازي خاصة بي)
+        </label>
+        <p id="studio-err" style="color:var(--rose);font-size:0.8rem;font-weight:800;margin-top:6px;"></p>
+        <button id="btn-save-profile" type="button" class="btn-primary" style="margin-top:10px;">حفظ هويتي ✓</button>
+      `
+    );
+
+    const body = el('stu-sheet-body');
+    const gBtns = body.querySelectorAll('[data-gender]');
+    for (let i = 0; i < gBtns.length; i++) {
+      gBtns[i].onclick = () => { draft.gender = gBtns[i].getAttribute('data-gender'); drawStudio(); };
+    }
+    const dBtns = body.querySelectorAll('[data-dr]');
+    for (let i = 0; i < dBtns.length; i++) {
+      dBtns[i].onclick = () => {
+        draft.dream_id = dBtns[i].getAttribute('data-dr');
+        if (draft.avatar_mode === 'icon') draft.avatar_icon = getDreamObj(draft.dream_id).icon;
+        drawStudio();
+      };
+    }
+    const iBtns = body.querySelectorAll('[data-mode]');
+    for (let i = 0; i < iBtns.length; i++) {
+      iBtns[i].onclick = () => {
+        draft.avatar_mode = iBtns[i].getAttribute('data-mode');
+        if (draft.avatar_mode === 'icon') draft.avatar_icon = iBtns[i].getAttribute('data-ic');
+        drawStudio();
+      };
+    }
+    const sBtns = body.querySelectorAll('[data-bg]');
+    for (let i = 0; i < sBtns.length; i++) {
+      sBtns[i].onclick = () => { draft.avatar_bg_id = sBtns[i].getAttribute('data-bg'); drawStudio(); };
+    }
+    const hideChk = el('chk-hide-honor');
+    if (hideChk) hideChk.onchange = () => { draft.hide_from_honor_board = hideChk.checked; };
+
+    el('btn-save-profile').onclick = async () => {
+      const btn = el('btn-save-profile');
+      btn.disabled = true;
+      btn.textContent = 'جاري الحفظ...';
+      try {
+        state.data = await callDashboard({
+          student_phone: state.phone,
+          pin_code: state.pin,
+          action: 'update_profile',
+          profile: draft
+        });
+        closeStuSheet();
+        renderDashboard();
+      } catch (err) {
+        el('studio-err').textContent = err.message || NETWORK_ERR_AR;
+        btn.disabled = false;
+        btn.textContent = 'حفظ هويتي ✓';
+      }
+    };
+  };
+  drawStudio();
 }
 
 function buildExamHref(examId, shortCode) {
@@ -224,10 +475,42 @@ function renderRetakeGrants() {
   }
 }
 
+function formatCountdownAr(msLeft) {
+  const s = Math.max(0, Math.floor(msLeft / 1000));
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  const p = (n) => (n < 10 ? '0' : '') + n;
+  return d + 'ي : ' + p(h) + 'س : ' + p(m) + 'د : ' + p(sec) + 'ث';
+}
+
+function startAvailableCountdowns() {
+  if (state.countdownTimer) {
+    clearInterval(state.countdownTimer);
+    state.countdownTimer = null;
+  }
+  const nodes = document.querySelectorAll('[data-close-at]');
+  if (!nodes.length) return;
+  const tick = () => {
+    const nowMs = Date.now();
+    for (let i = 0; i < nodes.length; i++) {
+      const closeMs = Date.parse(nodes[i].getAttribute('data-close-at') || '');
+      if (Number.isFinite(closeMs)) {
+        nodes[i].textContent = closeMs > nowMs ? formatCountdownAr(closeMs - nowMs) : 'انتهى الموعد';
+      }
+    }
+  };
+  tick();
+  state.countdownTimer = setInterval(tick, 1000);
+}
+
 function renderAvailableExams() {
   const wrap = el('dash-available-wrap');
   if (!wrap) return;
   const available = state.data && state.data.available_exams != null ? state.data.available_exams : [];
+  const profile = getProfileFromStudent(state.data && state.data.student);
+  const isF = profile.gender === 'female';
 
   const card = document.createElement('div');
   card.className = 'exam-card';
@@ -245,6 +528,8 @@ function renderAvailableExams() {
     for (const ex of available) {
       const item = document.createElement('div');
       item.className = 'review-queue-card';
+      item.style.flexDirection = 'column';
+      item.style.alignItems = 'stretch';
       item.innerHTML = `
         <div>
           <div style="font-weight:900;font-size:1rem;">${escapeHtml(ex.title || 'امتحان')}</div>
@@ -253,12 +538,11 @@ function renderAvailableExams() {
             <span class="badge badge-info">المدة: ${escapeHtml(ex.duration_minutes)} دقيقة</span>
             ${ex.short_code ? `<span class="badge math-ltr">c=${escapeHtml(ex.short_code)}</span>` : ''}
           </div>
-          <div style="font-size:0.78rem;color:var(--slate-600);margin-top:4px;">
-            يُغلق: ${escapeHtml(formatArDate(ex.close_at))}
-          </div>
+          ${ex.close_at ? `<div class="countdown-strip">⏱️ ينتهي خلال: <span class="math-expr" data-close-at="${escapeHtml(ex.close_at)}">--</span></div>` : ''}
+          <div class="mission-stake">🛡️ حل بدون خروج = <span class="math-expr">النسبة% + 30 درع + بونص السلسلة</span> + دخول لوحة الشرف + ختم «حل نظيف» لولي الأمر.</div>
         </div>
-        <a href="${escapeHtml(buildExamHref(ex.id, ex.short_code))}" class="btn-primary" style="width:auto;text-decoration:none;padding:9px 16px;">
-          ابدأ الامتحان الآن ←
+        <a href="${escapeHtml(buildExamHref(ex.id, ex.short_code))}" class="btn-primary" style="text-decoration:none;text-align:center;margin-top:8px;">
+          ${isF ? 'ابدئي الامتحان وحافظي على درعكِ ←' : 'ابدأ الامتحان وحافظ على درعك ←'}
         </a>
       `;
       list.appendChild(item);
@@ -266,6 +550,102 @@ function renderAvailableExams() {
   }
   wrap.innerHTML = '';
   wrap.appendChild(card);
+  startAvailableCountdowns();
+}
+
+function renderHonorBoard() {
+  const wrap = el('dash-honor-wrap');
+  if (!wrap) return;
+  const profile = getProfileFromStudent(state.data && state.data.student);
+  const isF = profile.gender === 'female';
+  const board = state.data && Array.isArray(state.data.honor_board) ? state.data.honor_board : [];
+  const stats = getStudentStats();
+  const clean = stats.cleanShieldActive !== false;
+
+  if (board.length === 0) {
+    wrap.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+        <h2 style="font-size:1.05rem;font-weight:900;">🏆 أوائل الصف — الحل النظيف (آخر ٣٠ يوماً)</h2>
+        <span class="badge badge-ok">0 خروج</span>
+      </div>
+      <div class="empty-state-box">لا توجد نتائج معتمدة بدون خروج في آخر ٣٠ يوماً بعد — كُن أول من يدخل لوحة الشرف!</div>
+    `;
+    return;
+  }
+
+  const rowsHtml = board.map((r, idx) => {
+    const rk = getRankInfo(r.lifetime_xp != null ? r.lifetime_xp : r.xp).cur;
+    const dr = getDreamObj(r.dream_id);
+    const rName = r.display_name || 'طالب';
+    const meTag = r.is_me ? (isF ? ' (أنتِ)' : ' (أنت)') : '';
+    return `
+      <div class="honor-row ${idx === 0 ? 'top1' : ''} ${r.is_me ? 'me' : ''}">
+        <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+          <span class="honor-rank-dot">${idx + 1}</span>
+          <span class="avatar-frame sm ${escapeHtml(rk.cls)}" style="background:${escapeHtml(getBgCss(r.avatar_bg_id))};">
+            ${rk.crown ? '<span class="avatar-crown">👑</span>' : ''}
+            ${r.avatar_mode === 'icon' ? '<span>' + escapeHtml(r.avatar_icon || '🩺') + '</span>' : '<span class="avatar-initials">' + escapeHtml(getStudentInitials(rName)) + '</span>'}
+          </span>
+          <div style="min-width:0;">
+            <strong style="display:block;font-size:0.86rem;">${escapeHtml(rName + meTag)}</strong>
+            <span style="font-size:0.72rem;color:var(--slate-600);font-weight:700;">${escapeHtml(getGenderedLabel(dr, r.gender))} • ${escapeHtml(getGenderedLabel(rk, r.gender))}</span>
+          </div>
+        </div>
+        <div style="display:flex;gap:5px;align-items:center;flex-shrink:0;">
+          <span class="badge badge-warn math-expr">${escapeHtml(r.xp)} XP</span>
+          <span style="font-size:0.75rem;font-weight:800;">🔥${escapeHtml(r.streak || 0)}</span>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  const noticeText = profile.hide_from_honor_board
+    ? 'اسمك مخفي حالياً من لوحة الشرف حسب اختيارك — يمكنك إظهاره من «تخصيص هويتي».'
+    : clean
+      ? (isF ? 'أنتِ ضمن أوائل الصف لأنكِ حافظتِ على تركيزكِ الكامل (٠ خروج) — استمري في الصدارة.' : 'أنت ضمن أوائل الصف لأنك حافظت على تركيزك الكامل (٠ خروج) — استمر في الصدارة.')
+      : (isF ? 'تم استبعادكِ من لوحة الشرف هذا الأسبوع بسبب الخروج — التزمي بـ ٠ خروج في الامتحان القادم للعودة.' : 'تم استبعادك من لوحة الشرف هذا الأسبوع بسبب الخروج — التزم بـ ٠ خروج في الامتحان القادم للعودة.');
+
+  wrap.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+      <h2 style="font-size:1.05rem;font-weight:900;">🏆 أوائل الصف — الحل النظيف (آخر ٣٠ يوماً)</h2>
+      <span class="badge badge-ok">0 خروج</span>
+    </div>
+    ${rowsHtml}
+    <div class="shield-done-banner ${clean ? '' : 'warn'}" style="max-width:none;margin-top:10px;">${escapeHtml(noticeText)}</div>
+  `;
+}
+
+function renderBadges() {
+  const wrap = el('dash-badges-wrap');
+  if (!wrap) return;
+  const stats = getStudentStats();
+  const earned = Array.isArray(stats.earnedBadges) ? stats.earnedBadges : [];
+  const tiles = BADGE_DEFS.map((b) => {
+    const ok = earned.indexOf(b.id) !== -1;
+    return `
+      <button type="button" class="badge-tile ${ok ? 'earned' : 'locked'}" data-bid="${escapeHtml(b.id)}">
+        <div style="font-size:1.3rem;">${ok ? b.icon : '🔒'}</div>
+        <div style="font-size:0.84rem;font-weight:900;margin-top:3px;">${escapeHtml(b.title)}</div>
+        <div style="font-size:0.72rem;font-weight:700;">${ok ? 'مفتوحة' : 'مغلقة'}</div>
+      </button>
+    `;
+  }).join('');
+  const sel = state.selectedBadgeId ? BADGE_DEFS.find((x) => x.id === state.selectedBadgeId) : null;
+  wrap.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <h2 style="font-size:1.05rem;font-weight:900;">🎖️ شاراتي وإنجازاتي</h2>
+      <span class="badge badge-warn">${earned.length} / ${BADGE_DEFS.length}</span>
+    </div>
+    <div class="badges-grid">${tiles}</div>
+    ${sel ? `<div class="whisper-box" style="margin-top:10px;"><strong>${escapeHtml(sel.title)}:</strong> ${escapeHtml(sel.desc)}</div>` : ''}
+  `;
+  const btns = wrap.querySelectorAll('.badge-tile');
+  for (let i = 0; i < btns.length; i++) {
+    btns[i].onclick = () => {
+      state.selectedBadgeId = btns[i].getAttribute('data-bid');
+      renderBadges();
+    };
+  }
 }
 
 function renderExamsList() {
@@ -300,12 +680,25 @@ function renderExamsList() {
         : '<span class="badge badge-warn">نموذج الإجابة يفتح بعد انتهاء الموعد</span>'
       : '';
 
+    const honestyBadge = isConfirmed
+      ? a.honor_revoked
+        ? '<span class="badge badge-danger">أُلغيت نقاط الشرف</span>'
+        : a.excused_cheat
+          ? '<span class="badge badge-ok">🛡️ تم الإعفاء (نظيف)</span>'
+          : (Number(a.cheat_exit_count) || 0) > 0
+            ? `<span class="badge badge-danger">🚨 خروج ×${escapeHtml(a.cheat_exit_count)}</span>`
+            : '<span class="badge badge-ok">🛡️ حل نظيف</span>'
+      : '';
+    const starBadge = isConfirmed && a.teacher_star ? '<span class="badge badge-warn">🌟 خطوات نموذجية</span>' : '';
+
     row.innerHTML = `
       <div>
         <div style="font-weight:900;font-size:1rem;">${escapeHtml((a.exam && a.exam.title) || 'امتحان')}</div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
           ${a.exam && a.exam.grade_level ? `<span class="badge">${escapeHtml(getGradeLabel(a.exam.grade_level))}</span>` : ''}
           ${statusBadge}
+          ${honestyBadge}
+          ${starBadge}
           ${unlockBadge}
         </div>
         <div style="font-size:0.78rem;color:var(--slate-600);margin-top:4px;">${escapeHtml(formatArDate(a.started_at))}</div>
@@ -538,6 +931,7 @@ function renderDashboard() {
   if (selected && selected.status === 'confirmed') {
     el('dash-home').classList.add('hidden');
     el('dash-detail').classList.remove('hidden');
+    if (el('stu-bottom-nav')) el('stu-bottom-nav').classList.remove('hidden');
     renderAttemptDetail(selected);
     return;
   }
@@ -545,10 +939,14 @@ function renderDashboard() {
   state.selectedAttemptId = null;
   el('dash-detail').classList.add('hidden');
   el('dash-home').classList.remove('hidden');
+  if (el('stu-bottom-nav')) el('stu-bottom-nav').classList.remove('hidden');
   renderProfileHeader();
   renderRetakeGrants();
   renderAvailableExams();
   renderExamsList();
+  renderHonorBoard();
+  renderBadges();
+  switchStuTab(state.activeStuTab);
 }
 
 async function refreshDashboard() {
@@ -613,6 +1011,29 @@ el('btn-dash-refresh').onclick = async () => {
     btn.textContent = origText;
   }
 };
+const stuNavBtns = document.querySelectorAll('#stu-bottom-nav .bnav-btn');
+for (let i = 0; i < stuNavBtns.length; i++) {
+  stuNavBtns[i].onclick = () => {
+    if (state.selectedAttemptId) {
+      state.selectedAttemptId = null;
+      if (window.location.hash) {
+        history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+      el('dash-detail').classList.add('hidden');
+      el('dash-home').classList.remove('hidden');
+    }
+    switchStuTab(stuNavBtns[i].getAttribute('data-stu-tab'));
+  };
+}
+if (el('btn-stu-sheet-close')) {
+  el('btn-stu-sheet-close').onclick = closeStuSheet;
+}
+if (el('stu-sheet-backdrop')) {
+  el('stu-sheet-backdrop').onclick = (e) => {
+    if (e.target === el('stu-sheet-backdrop')) closeStuSheet();
+  };
+}
+
 el('btn-dash-logout').onclick = () => {
   state.phone = '';
   state.pin = '';

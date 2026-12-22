@@ -68,7 +68,19 @@ import {
   computeRotatedBoxSize,
   normalizeMaxCheatExits,
   shouldAutoSubmitForCheating,
-  isLikelySplitScreen
+  isLikelySplitScreen,
+  RANKS,
+  DREAMS,
+  AVATAR_ICONS,
+  AVATAR_BGS,
+  getGenderedLabel,
+  getRankInfo,
+  formatHonorDisplayName,
+  getStudentInitials,
+  computeAttemptXp,
+  computeStudentGamification,
+  sanitizeStudentProfilePatch,
+  classifyExamScheduleStatus
 } from '../assets/core/exam-core.js';
 import {
   renderMathInlineHtml,
@@ -1055,4 +1067,250 @@ test('formatAttemptEventAr translates hardened anti-cheat event types', () => {
     assert.notEqual(label, ev, `Missing Arabic label for ${ev}`);
     assert.match(label, /[\u0600-\u06FF]/);
   }
+});
+
+test('getGenderedLabel supports male/female across DREAMS (incl. maker) and RANKS', () => {
+  const maker = DREAMS.find((d) => d.id === 'maker');
+  assert.ok(maker, 'Expected maker dream in DREAMS');
+  assert.equal(getGenderedLabel(maker, 'male'), 'صانع المستقبل');
+  assert.equal(getGenderedLabel(maker, 'female'), 'صانعة المستقبل');
+
+  const silver = RANKS.find((r) => r.id === 'silver');
+  const legend = RANKS.find((r) => r.id === 'diamond');
+  assert.equal(getGenderedLabel(silver, 'male'), 'مُتقدّم');
+  assert.equal(getGenderedLabel(silver, 'female'), 'مُتقدّمة');
+  assert.equal(getGenderedLabel(legend, 'male'), 'الأسطورة');
+  assert.equal(getGenderedLabel(legend, 'female'), 'الأسطورة');
+  assert.equal(AVATAR_ICONS.length, 11);
+  assert.equal(AVATAR_BGS.length, 8);
+});
+
+test('formatHonorDisplayName and getStudentInitials format privacy-safe Arabic labels', () => {
+  assert.equal(formatHonorDisplayName('سلمى إبراهيم حسن'), 'سلمى إ.');
+  assert.equal(formatHonorDisplayName('  يوسف   محمد  علي '), 'يوسف م.');
+  assert.equal(formatHonorDisplayName('أحمد'), 'أحمد');
+  assert.equal(formatHonorDisplayName(''), 'طالب');
+
+  assert.equal(getStudentInitials('يوسف محمد علي'), 'ي م');
+  assert.equal(getStudentInitials('سلمى'), 'س');
+  assert.equal(getStudentInitials(''), 'ط');
+});
+
+test('getRankInfo returns current tier, next tier, progress percent, and remaining XP', () => {
+  const r0 = getRankInfo(410);
+  assert.equal(r0.cur.id, 'silver');
+  assert.equal(r0.next.id, 'gold');
+  assert.equal(r0.remaining, 40);
+  assert.equal(r0.pct, 84);
+
+  const top = getRankInfo(1400);
+  assert.equal(top.cur.id, 'diamond');
+  assert.equal(top.next, null);
+  assert.equal(top.pct, 100);
+  assert.equal(top.remaining, 0);
+});
+
+test('computeAttemptXp enforces clean shield, excusedCheat, honorRevoked, and streak cap', () => {
+  assert.equal(
+    computeAttemptXp({ score: 27, maxScore: 30, cheatCount: 1, excusedCheat: false, honorRevoked: false, streakBefore: 3, teacherStar: true }),
+    0
+  );
+  assert.equal(
+    computeAttemptXp({ score: 27, maxScore: 30, cheatCount: 0, excusedCheat: false, honorRevoked: true, streakBefore: 3, teacherStar: true }),
+    0
+  );
+  // 90 + 30 shield + 30 streak + 25 star = 175
+  assert.equal(
+    computeAttemptXp({ score: 27, maxScore: 30, cheatCount: 2, excusedCheat: true, honorRevoked: false, streakBefore: 3, teacherStar: true }),
+    175
+  );
+  // streak cap at 50 (streakBefore = 9 -> 50, not 90)
+  assert.equal(
+    computeAttemptXp({ score: 30, maxScore: 30, cheatCount: 0, excusedCheat: false, honorRevoked: false, streakBefore: 9, teacherStar: false }),
+    180
+  );
+});
+
+test('computeStudentGamification deduplicates retakes, splits 30-day window, and resets shield on cheat', () => {
+  const nowMs = Date.parse('2026-12-22T12:00:00Z');
+  const attempts = [
+    // Older than 30 days -> counts in lifetimeXp only
+    {
+      exam_id: 'ex-old',
+      status: 'confirmed',
+      confirmed_at: '2026-10-01T12:00:00Z',
+      total_score: 20,
+      max_total_score: 20,
+      cheat_exit_count: 0,
+      excused_cheat: false,
+      honor_revoked: false,
+      teacher_star: false
+    },
+    // Retake pair for same exam_id -> latest confirmed attempt wins (no double XP)
+    {
+      exam_id: 'ex-2',
+      status: 'confirmed',
+      confirmed_at: '2026-12-10T12:00:00Z',
+      total_score: 15,
+      max_total_score: 30,
+      cheat_exit_count: 0,
+      excused_cheat: false,
+      honor_revoked: false,
+      teacher_star: false
+    },
+    {
+      exam_id: 'ex-2',
+      status: 'confirmed',
+      confirmed_at: '2026-12-12T12:00:00Z',
+      total_score: 27,
+      max_total_score: 30,
+      cheat_exit_count: 0,
+      excused_cheat: false,
+      honor_revoked: false,
+      teacher_star: true
+    }
+  ];
+
+  const cleanStats = computeStudentGamification(attempts, nowMs);
+  // ex-old: 100 + 30 + 0 = 130 (streak becomes 1)
+  // ex-2 (latest only): 90 + 30 + 10 + 25 = 155 (streak becomes 2)
+  assert.equal(cleanStats.lifetimeXp, 285);
+  assert.equal(cleanStats.honorWindowXp, 155);
+  assert.equal(cleanStats.streak, 2);
+  assert.equal(cleanStats.cleanShieldActive, true);
+  assert.equal(cleanStats.rank.cur.id, 'silver');
+  assert.ok(cleanStats.earnedBadges.includes('clean'));
+  assert.ok(cleanStats.earnedBadges.includes('steps'));
+
+  const withCheat = attempts.concat([
+    {
+      exam_id: 'ex-3',
+      status: 'confirmed',
+      confirmed_at: '2026-12-20T12:00:00Z',
+      total_score: 29,
+      max_total_score: 30,
+      cheat_exit_count: 2,
+      excused_cheat: false,
+      honor_revoked: false,
+      teacher_star: false
+    }
+  ]);
+  const cheatedStats = computeStudentGamification(withCheat, nowMs);
+  assert.equal(cheatedStats.streak, 0);
+  assert.equal(cheatedStats.cleanShieldActive, false);
+  assert.equal(cheatedStats.honorWindowXp, 155);
+});
+
+test('sanitizeStudentProfilePatch allowlists only safe profile fields and strips tampered XP', () => {
+  const clean = sanitizeStudentProfilePatch({
+    gender: 'female',
+    dream_id: 'maker',
+    avatar_mode: 'icon',
+    avatar_icon: '🛠️',
+    avatar_bg_id: 'emerald',
+    hide_from_honor_board: true,
+    xp: 9999,
+    rank: 'diamond',
+    streak: 50,
+    total_score: 100
+  });
+  assert.deepEqual(clean, {
+    gender: 'female',
+    dream_id: 'maker',
+    avatar_mode: 'icon',
+    avatar_icon: '🛠️',
+    avatar_bg_id: 'emerald',
+    hide_from_honor_board: true
+  });
+  assert.equal('xp' in clean, false);
+
+  const bad = sanitizeStudentProfilePatch({
+    gender: 'alien',
+    dream_id: 'invalid_dream',
+    avatar_mode: 'upload',
+    avatar_icon: '<script>',
+    avatar_bg_id: 'rainbow'
+  });
+  assert.deepEqual(bad, {});
+});
+
+test('shouldCountLeaveEvent separates blur-only grace from real document.hidden leaves', () => {
+  assert.equal(
+    shouldCountLeaveEvent(1500, { minAwayMs: 800, wasDocumentHidden: false, blurGraceMs: 2500 }),
+    false
+  );
+  assert.equal(
+    shouldCountLeaveEvent(2600, { minAwayMs: 800, wasDocumentHidden: false, blurGraceMs: 2500 }),
+    true
+  );
+  assert.equal(
+    shouldCountLeaveEvent(1500, { minAwayMs: 800, wasDocumentHidden: true, blurGraceMs: 2500 }),
+    true
+  );
+  assert.equal(
+    shouldCountLeaveEvent(500, { minAwayMs: 800, wasDocumentHidden: true, blurGraceMs: 2500 }),
+    false
+  );
+});
+
+test('buildWhatsAppExamReport includes clean-shield stamp only for clean or excused non-revoked attempts', () => {
+  const cleanMsg = buildWhatsAppExamReport({
+    recipient: 'guardian',
+    studentName: 'يوسف محمد علي',
+    examTitle: 'امتحان ٣ث',
+    totalScore: 28,
+    maxTotalScore: 30,
+    durationSeconds: 1800,
+    cheatExitCount: 0,
+    includeCheatNote: true
+  });
+  assert.match(cleanMsg, /ختم الأمانة: حل نظيف بالكامل بدون أي خروج/);
+
+  const excusedMsg = buildWhatsAppExamReport({
+    recipient: 'guardian',
+    studentName: 'يوسف محمد علي',
+    examTitle: 'امتحان ٣ث',
+    totalScore: 28,
+    maxTotalScore: 30,
+    durationSeconds: 1800,
+    cheatExitCount: 1,
+    excusedCheat: true,
+    includeCheatNote: true
+  });
+  assert.match(excusedMsg, /ختم الأمانة: حل نظيف بالكامل بدون أي خروج/);
+  assert.doesNotMatch(excusedMsg, /تم رصد خروج الطالب/);
+
+  const revokedMsg = buildWhatsAppExamReport({
+    recipient: 'guardian',
+    studentName: 'يوسف محمد علي',
+    examTitle: 'امتحان ٣ث',
+    totalScore: 28,
+    maxTotalScore: 30,
+    durationSeconds: 1800,
+    cheatExitCount: 0,
+    honorRevoked: true,
+    includeCheatNote: true
+  });
+  assert.doesNotMatch(revokedMsg, /ختم الأمانة/);
+});
+
+test('classifyExamScheduleStatus classifies draft, scheduled, live, and closed exams accurately', () => {
+  const nowMs = Date.parse('2026-12-22T12:00:00Z');
+  assert.equal(classifyExamScheduleStatus(null, nowMs), 'draft');
+  assert.equal(
+    classifyExamScheduleStatus({ is_published: false, open_at: '2026-12-20T00:00:00Z', close_at: '2026-12-25T00:00:00Z' }, nowMs),
+    'draft'
+  );
+  assert.equal(
+    classifyExamScheduleStatus({ is_published: true, open_at: '2026-12-23T00:00:00Z', close_at: '2026-12-25T00:00:00Z' }, nowMs),
+    'scheduled'
+  );
+  assert.equal(
+    classifyExamScheduleStatus({ is_published: true, open_at: '2026-12-20T00:00:00Z', close_at: '2026-12-25T00:00:00Z' }, nowMs),
+    'live'
+  );
+  assert.equal(
+    classifyExamScheduleStatus({ is_published: true, open_at: '2026-12-10T00:00:00Z', close_at: '2026-12-22T11:59:59Z' }, nowMs),
+    'closed'
+  );
 });

@@ -1,0 +1,14 @@
+{
+  "name": "ahmed-nour-teacher-website",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Arabic RTL mathematics learning center and anti-cheat exam platform",
+  "scripts": {
+    "test": "node --test tests/exam-core.test.mjs",
+    "test:mobile": "playwright test --config=tests/mobile-e2e/playwright.config.mjs",
+    "test:mobile:headed": "playwright test --config=tests/mobile-e2e/playwright.config.mjs --headed"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
+  }
+}

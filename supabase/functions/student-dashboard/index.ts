@@ -4,8 +4,11 @@ import { getAdminClient } from '../_shared/supabase.ts';
 import { verifyStudentCredentials } from '../_shared/student-auth.ts';
 import {
   classifyAnswerOutcome,
+  computeStudentGamification,
+  formatHonorDisplayName,
   isModelAnswerUnlocked,
   normalizeEgyptPhone,
+  sanitizeStudentProfilePatch,
   validateFullNameAr,
   validateStudentPin
 } from '../_shared/exam-core.ts';
@@ -113,7 +116,35 @@ serve(async (req) => {
       student = { ...student, grade_level: nextGrade };
     }
 
+    if (body.action === 'update_profile') {
+      const patch = sanitizeStudentProfilePatch(body.profile ?? body);
+      if (Object.keys(patch).length > 0) {
+        const { error: profErr } = await admin
+          .from('students')
+          .update(patch)
+          .eq('id', student.id);
+        if (profErr) throw profErr;
+        student = { ...student, ...patch };
+      }
+    }
+
+    const { data: profileRow } = await admin
+      .from('students')
+      .select('gender, dream_id, avatar_mode, avatar_icon, avatar_bg_id, hide_from_honor_board')
+      .eq('id', student.id)
+      .maybeSingle();
+
+    const studentProfile = {
+      gender: profileRow?.gender === 'female' ? 'female' : 'male',
+      dream_id: profileRow?.dream_id ?? 'doctor',
+      avatar_mode: profileRow?.avatar_mode === 'icon' ? 'icon' : 'initials',
+      avatar_icon: profileRow?.avatar_icon ?? '🩺',
+      avatar_bg_id: profileRow?.avatar_bg_id ?? 'navy',
+      hide_from_honor_board: Boolean(profileRow?.hide_from_honor_board)
+    };
+
     const nowIso = new Date().toISOString();
+    const nowMs = Date.parse(nowIso);
 
     const [{ data: grants }, { data: attempts }, { data: openExams }] = await Promise.all([
       admin
@@ -123,7 +154,7 @@ serve(async (req) => {
         .gt('expires_at', nowIso),
       admin
         .from('exam_attempts')
-        .select('id, exam_id, exam_version_id, status, started_at, effective_deadline, submitted_at, confirmed_at, teacher_total_score, exam:exams(id, short_code, title, grade_level, open_at, close_at)')
+        .select('id, exam_id, exam_version_id, status, started_at, effective_deadline, submitted_at, confirmed_at, teacher_total_score, cheat_exit_count, teacher_star, excused_cheat, honor_revoked, exam:exams(id, short_code, title, grade_level, open_at, close_at, honor_board_enabled)')
         .eq('student_id', student.id)
         .order('started_at', { ascending: false }),
       admin
@@ -265,6 +296,7 @@ serve(async (req) => {
 
       return {
         attempt_id: att.id,
+        exam_id: att.exam_id,
         status: att.status,
         started_at: att.started_at,
         effective_deadline: att.effective_deadline ?? null,
@@ -273,10 +305,82 @@ serve(async (req) => {
         exam: att.exam ?? { id: att.exam_id, title: '', grade_level: '', open_at: null, close_at: null },
         total_score: isConfirmed ? att.teacher_total_score : null,
         max_total_score: maxTotalScore,
+        cheat_exit_count: Math.max(0, Math.floor(Number(att.cheat_exit_count) || 0)),
+        teacher_star: Boolean(att.teacher_star),
+        excused_cheat: Boolean(att.excused_cheat),
+        honor_revoked: Boolean(att.honor_revoked),
         model_answers_unlocked: unlocked,
         items
       };
     });
+
+    const gamification = computeStudentGamification(formattedAttempts, nowMs);
+
+    // Rolling 30-day Grade Honor Board (Top 5 only, privacy-safe, server-computed)
+    let honorBoard: any[] = [];
+    if (stuGrade) {
+      const windowStartIso = new Date(nowMs - 30 * 86_400_000).toISOString();
+      const { data: gradeStudents } = await admin
+        .from('students')
+        .select('id, full_name, grade_level, gender, dream_id, avatar_mode, avatar_icon, avatar_bg_id, hide_from_honor_board')
+        .eq('hide_from_honor_board', false);
+
+      const peers = (gradeStudents ?? []).filter((s: any) => normGrade(s.grade_level) === stuGrade);
+      const peerIds = peers.map((s: any) => s.id);
+      if (peerIds.length > 0) {
+        const { data: peerAttempts } = await admin
+          .from('exam_attempts')
+          .select('id, student_id, exam_id, exam_version_id, status, started_at, submitted_at, confirmed_at, teacher_total_score, cheat_exit_count, teacher_star, excused_cheat, honor_revoked, exam:exams(honor_board_enabled)')
+          .in('student_id', peerIds)
+          .eq('status', 'confirmed')
+          .gte('confirmed_at', windowStartIso);
+
+        const eligibleAttempts = (peerAttempts ?? []).filter(
+          (a: any) => !a.exam || a.exam.honor_board_enabled !== false
+        );
+        const peerVersionIds = [...new Set(eligibleAttempts.map((a: any) => a.exam_version_id).filter(Boolean))];
+        const maxByVersion = new Map<string, number>();
+        if (peerVersionIds.length > 0) {
+          const { data: vqs } = await admin
+            .from('questions')
+            .select('exam_version_id, max_points')
+            .in('exam_version_id', peerVersionIds);
+          for (const q of vqs ?? []) {
+            maxByVersion.set(q.exam_version_id, (maxByVersion.get(q.exam_version_id) ?? 0) + Number(q.max_points ?? 1));
+          }
+        }
+
+        const attemptsByStu = new Map<string, any[]>();
+        for (const pa of eligibleAttempts) {
+          const list = attemptsByStu.get(pa.student_id) ?? [];
+          list.push({
+            ...pa,
+            max_total_score: maxByVersion.get(pa.exam_version_id) ?? 0
+          });
+          attemptsByStu.set(pa.student_id, list);
+        }
+
+        const rankedPeers: any[] = [];
+        for (const peer of peers) {
+          const stats = computeStudentGamification(attemptsByStu.get(peer.id) ?? [], nowMs);
+          if (stats.honorWindowXp <= 0 || !stats.cleanShieldActive) continue;
+          rankedPeers.push({
+            display_name: formatHonorDisplayName(peer.full_name),
+            gender: peer.gender === 'female' ? 'female' : 'male',
+            dream_id: peer.dream_id ?? 'doctor',
+            avatar_mode: peer.avatar_mode === 'icon' ? 'icon' : 'initials',
+            avatar_icon: peer.avatar_icon ?? '🩺',
+            avatar_bg_id: peer.avatar_bg_id ?? 'navy',
+            xp: stats.honorWindowXp,
+            lifetime_xp: stats.lifetimeXp,
+            streak: stats.streak,
+            is_me: peer.id === student.id
+          });
+        }
+        rankedPeers.sort((a, b) => b.xp - a.xp);
+        honorBoard = rankedPeers.slice(0, 5);
+      }
+    }
 
     return jsonResponse({
       server_now: nowIso,
@@ -284,8 +388,16 @@ serve(async (req) => {
         id: student.id,
         full_name: student.full_name,
         student_phone: student.student_phone,
-        grade_level: student.grade_level ?? ''
+        grade_level: student.grade_level ?? '',
+        gender: studentProfile.gender,
+        dream_id: studentProfile.dream_id,
+        avatar_mode: studentProfile.avatar_mode,
+        avatar_icon: studentProfile.avatar_icon,
+        avatar_bg_id: studentProfile.avatar_bg_id,
+        hide_from_honor_board: studentProfile.hide_from_honor_board
       },
+      gamification,
+      honor_board: honorBoard,
       retake_grants: retakeGrants,
       available_exams: availableExams,
       attempts: formattedAttempts

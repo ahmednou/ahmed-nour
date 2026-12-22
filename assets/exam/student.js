@@ -1151,7 +1151,7 @@ function setupAntiCheatListeners() {
 
     const awaySec = Math.max(1, Math.round(awayMs / 1000));
 
-    if (shouldCountLeaveEvent(awayMs, { minAwayMs: 800, usedPicker, pickerGraceMs: 60000 })) {
+    if (shouldCountLeaveEvent(awayMs, { minAwayMs: 800, usedPicker, pickerGraceMs: 60000, wasDocumentHidden, blurGraceMs: 2500 })) {
       recordStrikeEvent('tab_hidden', qid, {
         occurred_at: hiddenAtIso,
         returnEvent: {
@@ -1455,17 +1455,62 @@ async function submitExam(isCutoff = false, reason = '') {
   el('cheat-banner').classList.add('hidden');
   el('screen-done').classList.remove('hidden');
   const autoReason = reason || state.autoSubmitReason;
+  const shieldBanner = el('done-shield-banner');
+  const doneIcon = el('done-icon');
   if (autoReason === 'cheat') {
+    if (doneIcon) doneIcon.textContent = '🚨';
     el('done-title').textContent = '🚨 تم تسليم الامتحان تلقائياً';
     el('done-msg').textContent =
       'تم تسجيل الحد الأقصى لمخالفات الخروج من شاشة الامتحان (' +
       toArabicDigits(normalizeMaxCheatExits(state.maxCheatExits)) +
       ')، وتم حفظ وتسليم إجاباتك الحالية للمعلم تلقائياً.';
+    if (shieldBanner) {
+      shieldBanner.textContent = '💔 تم إيقاف نقاط الشرف لهذا الامتحان بسبب تجاوز حد الخروج.';
+      shieldBanner.className = 'shield-done-banner warn';
+    }
   } else {
     el('done-msg').textContent = isCutoff
       ? 'انتهى الوقت المحدد للامتحان وتم تسليم الأسئلة التي قمت بحلها تلقائياً — جاري التصحيح وفي انتظار تأكيد المعلم.'
       : 'تم استلام إجاباتك وصور الخطوات بنجاح — جاري التصحيح وستظهر النتيجة بعد تأكيد المعلم.';
+    if (state.cheatExitCount === 0) {
+      if (doneIcon) doneIcon.textContent = '🛡️';
+      el('done-title').textContent = 'تم التسليم بنجاح — حل نظيف!';
+      if (shieldBanner) {
+        shieldBanner.textContent = '🛡️ حافظت على درع التركيز! +30 XP محجوزة الآن، وتُضاف نقاط درجتك والسلسلة فور اعتماد أ/ أحمد.';
+        shieldBanner.className = 'shield-done-banner';
+      }
+      launchSubmitConfetti();
+    } else {
+      if (doneIcon) doneIcon.textContent = '✅';
+      if (shieldBanner) {
+        shieldBanner.textContent =
+          'تم تسجيل خروج ' +
+          toArabicDigits(state.cheatExitCount) +
+          ' مرة أثناء الامتحان — حافظ على ٠ خروج في الامتحان القادم لحماية درعك ونقاط الشرف.';
+        shieldBanner.className = 'shield-done-banner warn';
+      }
+    }
   }
+}
+
+function launchSubmitConfetti() {
+  const layer = el('exam-confetti-layer');
+  if (!layer) return;
+  layer.innerHTML = '';
+  layer.classList.remove('hidden');
+  const colors = ['#f59e0b', '#10b981', '#1d4ed8', '#ef4444', '#fbbf24'];
+  for (let i = 0; i < 24; i++) {
+    const piece = document.createElement('span');
+    piece.className = 'confetti-piece';
+    piece.style.left = (8 + Math.random() * 84) + '%';
+    piece.style.backgroundColor = colors[i % colors.length];
+    piece.style.animationDelay = (Math.random() * 0.28) + 's';
+    layer.appendChild(piece);
+  }
+  setTimeout(() => {
+    layer.innerHTML = '';
+    layer.classList.add('hidden');
+  }, 1700);
 }
 
 function setAuthMode(mode) {

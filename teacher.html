@@ -40,15 +40,21 @@
     <main id="dash-main" class="hidden" style="padding-bottom:32px;">
 
       <nav class="tab-bar">
-        <button type="button" class="tab-btn active" data-tab="students">👥 الطلاب</button>
+        <button type="button" class="tab-btn active" data-tab="command">🏠 القيادة</button>
+        <button type="button" class="tab-btn" data-tab="students">👥 الطلاب</button>
         <button type="button" class="tab-btn" data-tab="exams">📝 الامتحانات</button>
         <button type="button" class="tab-btn" data-tab="review">✅ المراجعة والتصحيح</button>
         <button type="button" class="tab-btn" data-tab="timings">⏱️ التوقيت وسجل الخروج</button>
         <button type="button" class="tab-btn" data-tab="keys">🔑 مفاتيح الذكاء الاصطناعي</button>
       </nav>
 
+      <!-- Tab 0: Mobile-First Command Center -->
+      <section id="tab-command" class="exam-card has-bottom-nav">
+        <div id="command-workspace"></div>
+      </section>
+
       <!-- Tab 1: Students Roster -->
-      <section id="tab-students" class="exam-card">
+      <section id="tab-students" class="exam-card hidden has-bottom-nav">
         <h2 style="font-size:1rem;font-weight:900;margin-bottom:10px;">إضافة طالب جديد للقائمة</h2>
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;">
           <input id="stu-name" class="exam-input" placeholder="اسم الطالب ثلاثي">
@@ -97,8 +103,10 @@
           <input id="exam-search" class="exam-input filter-toolbar-search" type="search" placeholder="بحث باسم الامتحان أو الكود...">
           <select id="exam-status-filter" class="exam-input filter-toolbar-select">
             <option value="all">كل الحالات</option>
-            <option value="published">منشور</option>
-            <option value="draft">مسودة</option>
+            <option value="live">🟢 مفتوح الآن</option>
+            <option value="scheduled">📅 مجدول</option>
+            <option value="draft">📝 مسودة (معلّق)</option>
+            <option value="closed">🔒 منتهي</option>
           </select>
           <span id="exam-count" class="badge badge-info">0 امتحان</span>
         </div>
@@ -202,6 +210,15 @@
         <div id="keys-list" class="keys-list" style="margin-top:14px;"></div>
       </section>
     </main>
+
+    <!-- Mobile Bottom Nav for Teacher -->
+    <nav id="teacher-bottom-nav" class="bottom-nav hidden" aria-label="تنقل المعلم">
+      <button type="button" class="bnav-btn active" data-t-bnav="command"><span class="bnav-icon">🏠</span><span>القيادة</span></button>
+      <button type="button" class="bnav-btn" data-t-bnav="review"><span class="bnav-icon">✅</span><span>تصحيح</span><span id="tbnav-pending-badge" class="bnav-badge hidden">0</span></button>
+      <button type="button" class="bnav-btn" data-t-bnav="exams"><span class="bnav-icon">📝</span><span>امتحانات</span></button>
+      <button type="button" class="bnav-btn" data-t-bnav="students"><span class="bnav-icon">👥</span><span>طلاب</span></button>
+      <button type="button" class="bnav-btn" data-t-bnav="keys"><span class="bnav-icon">🔑</span><span>المفاتيح</span></button>
+    </nav>
   </div>
 
   <script type="module" src="assets/teacher/main.js?v=20261222b"></script>

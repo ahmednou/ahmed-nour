@@ -240,14 +240,16 @@
 
     <!-- Screen 3: Submitted / Confirmed -->
     <section id="screen-done" class="exam-card hidden" style="text-align:center;">
-      <div style="font-size:2.4rem;margin-bottom:8px;">✅</div>
+      <div id="done-icon" style="font-size:2.4rem;margin-bottom:8px;">✅</div>
       <h2 id="done-title" style="font-size:1.15rem;font-weight:900;margin-bottom:8px;">تم تسليم الامتحان بنجاح</h2>
       <p id="done-msg" style="font-size:0.92rem;color:var(--slate-700);line-height:1.7;"></p>
+      <div id="done-shield-banner" class="shield-done-banner hidden"></div>
       <a id="btn-go-dashboard" href="student.html" class="btn-primary" style="display:inline-block;margin-top:14px;text-decoration:none;max-width:260px;">
         📊 عرض لوحة درجاتي ←
       </a>
     </section>
   </div>
+  <div id="exam-confetti-layer" class="confetti-layer hidden"></div>
 
   <script type="module" src="assets/exam/student.js"></script>
 </body>
