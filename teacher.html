@@ -6,6 +6,9 @@
   <title>لوحة تحكم المعلم — الامتحانات الإلكترونية</title>
   <link rel="icon" type="image/png" href="assets/favicon.png">
   <link rel="apple-touch-icon" href="assets/logo-square.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#0e2a47">
+  <meta name="apple-mobile-web-app-capable" content="yes">
   <link rel="stylesheet" href="assets/style.css">
   <link rel="stylesheet" href="assets/exam/exam.css?v=20261222b">
 </head>
@@ -222,5 +225,6 @@
   </div>
 
   <script type="module" src="assets/teacher/main.js?v=20261222b"></script>
+  <script>if ('serviceWorker' in navigator) { navigator.serviceWorker.register('./sw.js').catch(function () {}); }</script>
 </body>
 </html>
