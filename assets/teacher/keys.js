@@ -50,7 +50,8 @@ export function renderApiKeysPanel(state, ctx) {
     const rem = Math.max(0, limit - used);
     const pct = Math.min(100, Math.round((used / limit) * 100));
     const fillCls = pct >= 100 ? 'full' : pct >= 75 ? 'warn' : '';
-    const cardCls = k.is_active ? 'active-key' : rem === 0 ? 'exhausted-key' : '';
+    const isDisabled = String(k.last_error || '').startsWith('⛔');
+    const cardCls = k.is_active ? 'active-key' : (rem === 0 || isDisabled) ? 'exhausted-key' : '';
 
     const card = document.createElement('div');
     card.className = `key-card ${cardCls}`;
@@ -59,7 +60,7 @@ export function renderApiKeysPanel(state, ctx) {
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <strong style="font-size:1rem;">${escapeHtml(k.label)}</strong>
           ${k.is_active ? '<span class="badge badge-ok">مفعّل للتصحيح ✓</span>' : ''}
-          ${rem === 0 ? '<span class="badge badge-danger">انتهت الحصة اليومية</span>' : ''}
+          ${isDisabled ? '<span class="badge badge-danger">مفتاح معطّل / مسرّب</span>' : rem === 0 ? '<span class="badge badge-danger">انتهت الحصة اليومية</span>' : ''}
         </div>
         <div style="font-size:0.84rem;color:var(--slate-600);margin-top:4px;">
           المفتاح: <code class="math-ltr">${escapeHtml(k.key_hint)}</code> • أضافه: <span class="math-ltr">${escapeHtml(k.added_by_email)}</span>

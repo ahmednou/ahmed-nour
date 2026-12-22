@@ -147,17 +147,29 @@ async function gradeAttemptInBackground(attempt: Record<string, unknown>) {
             if (!resp.ok) {
               const msg = String(payload?.error?.message ?? 'API error').slice(0, 120);
               const isQuota = resp.status === 429 || /RESOURCE_EXHAUSTED|quota/i.test(msg);
+              const isDeadKey =
+                resp.status === 401 ||
+                resp.status === 403 ||
+                /API_KEY_INVALID|API key not valid|leaked|PERMISSION_DENIED|suspended/i.test(msg);
               geminiErrorNote = `HTTP ${resp.status} (${geminiModel}): ${msg}`;
               console.error('Gemini API error:', geminiErrorNote);
-              if (isQuota) {
+              if (isQuota || isDeadKey) {
                 const next = candidates[keyIdx + 1];
-                await markGeminiKeyExhaustedAndRollover(admin, cur, next, today, geminiErrorNote);
+                await markGeminiKeyExhaustedAndRollover(
+                  admin,
+                  cur,
+                  next,
+                  today,
+                  geminiErrorNote,
+                  isDeadKey
+                );
                 keyIdx += 1;
                 continue;
               }
               break;
             }
 
+            geminiErrorNote = '';
             await recordGeminiKeyUsage(admin, cur, today);
             if (cur.id && cur.usedToday >= cur.dailyLimit && candidates[keyIdx + 1]) {
               const next = candidates[keyIdx + 1];

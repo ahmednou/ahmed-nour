@@ -466,7 +466,7 @@ test('filterQuestionsUnified filters by question_type and solved/outcome status'
 });
 
 test('maskApiKey and getPacificDayKey format safely', () => {
-  assert.equal(maskApiKey('AIzaSyC66KuBnlykOHPVx2rRHR2LvWhoHw6KuKg'), 'AIzaSy•••KuKg');
+  assert.equal(maskApiKey('test_gemini_key_sample_000000000000_1234'), 'test_g•••1234');
   assert.equal(maskApiKey('short'), '••••');
   assert.match(getPacificDayKey(new Date('2026-12-19T20:00:00Z')), /^\d{4}-\d{2}-\d{2}$/);
 });
@@ -510,7 +510,7 @@ test('rotateCropRect90CW transforms crop coordinates accurately into rotated can
 });
 
 test('validateApiKeyFormInput returns specific Arabic errors for missing label, missing key, short key, and normalizes valid input', () => {
-  const noLabel = validateApiKeyFormInput('   ', 'AIzaSyC66KuBnlykOHPVx2rRHR2LvWhoHw6KuKg', 20);
+  const noLabel = validateApiKeyFormInput('   ', 'test_gemini_key_sample_000000000000_1234', 20);
   assert.equal(noLabel.ok, false);
   assert.match(noLabel.error, /اسم المعلم/);
 
@@ -522,11 +522,11 @@ test('validateApiKeyFormInput returns specific Arabic errors for missing label, 
   assert.equal(shortKey.ok, false);
   assert.match(shortKey.error, /غير صحيح/);
 
-  const valid = validateApiKeyFormInput('  أ/ أحمد  ', '  AIzaSyC66KuBnlykOHPVx2rRHR2LvWhoHw6KuKg  ', '٢٥');
+  const valid = validateApiKeyFormInput('  أ/ أحمد  ', '  test_gemini_key_sample_000000000000_1234  ', '٢٥');
   assert.deepEqual(valid, {
     ok: true,
     label: 'أ/ أحمد',
-    apiKey: 'AIzaSyC66KuBnlykOHPVx2rRHR2LvWhoHw6KuKg',
+    apiKey: 'test_gemini_key_sample_000000000000_1234',
     dailyLimit: 25,
     error: ''
   });

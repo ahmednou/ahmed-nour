@@ -23,7 +23,7 @@ With `GEMINI_MODEL=gemini-4-hydrogen` (20 requests/day per API key), a single sh
   - `id uuid primary key default gen_random_uuid()`
   - `label text not null`
   - `api_key text not null`
-  - `key_hint text not null` (e.g. `AIzaSy•••KuKg`)
+  - `key_hint text not null` (e.g. `AIzaSy•••XXXX`)
   - `added_by_email text not null`
   - `daily_limit int not null default 20 check (daily_limit > 0)`
   - `used_today int not null default 0 check (used_today >= 0)`

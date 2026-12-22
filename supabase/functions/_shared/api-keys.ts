@@ -25,6 +25,10 @@ export function maskApiKey(rawKey: unknown): string {
   return `${k.slice(0, 6)}•••${k.slice(-4)}`;
 }
 
+export function isPermanentlyDisabledKeyError(lastError: unknown): boolean {
+  return String(lastError ?? '').startsWith('⛔');
+}
+
 export async function listNormalizedTeacherKeys(admin: any, today: string) {
   const { data: rows, error } = await admin
     .from('teacher_api_keys')
@@ -34,7 +38,14 @@ export async function listNormalizedTeacherKeys(admin: any, today: string) {
   if (error) throw error;
 
   const list = rows ?? [];
-  const staleIds = list.filter((r: any) => r.usage_day !== today && (r.used_today > 0 || r.last_error)).map((r: any) => r.id);
+  const staleIds = list
+    .filter(
+      (r: any) =>
+        r.usage_day !== today &&
+        !isPermanentlyDisabledKeyError(r.last_error) &&
+        (r.used_today > 0 || r.last_error)
+    )
+    .map((r: any) => r.id);
   if (staleIds.length > 0) {
     await admin
       .from('teacher_api_keys')
@@ -43,6 +54,14 @@ export async function listNormalizedTeacherKeys(admin: any, today: string) {
   }
 
   return list.map((r: any) => {
+    if (isPermanentlyDisabledKeyError(r.last_error)) {
+      return {
+        ...r,
+        used_today: Number(r.used_today ?? 0),
+        usage_day: r.usage_day || today,
+        last_error: String(r.last_error ?? '')
+      };
+    }
     const isSameDay = r.usage_day === today;
     return {
       ...r,
@@ -61,11 +80,18 @@ export async function pickAvailableGeminiKeys(
   const rows = await listNormalizedTeacherKeys(admin, today);
   const available: ApiKeyCandidate[] = [];
   const seenKeys = new Set<string>();
+  const allDbKeys = new Set<string>();
 
   for (const r of rows) {
+    if (r.api_key) allDbKeys.add(r.api_key);
     const used = Number(r.used_today ?? 0);
     const limit = Number(r.daily_limit ?? 20);
-    if (used < limit && r.api_key && !seenKeys.has(r.api_key)) {
+    if (
+      !isPermanentlyDisabledKeyError(r.last_error) &&
+      used < limit &&
+      r.api_key &&
+      !seenKeys.has(r.api_key)
+    ) {
       seenKeys.add(r.api_key);
       available.push({
         id: r.id,
@@ -78,7 +104,7 @@ export async function pickAvailableGeminiKeys(
   }
 
   const fb = String(envFallbackKey ?? '').trim();
-  if (fb && !seenKeys.has(fb) && rows.length === 0) {
+  if (fb && !allDbKeys.has(fb)) {
     available.push({
       id: null,
       label: 'ENV',
@@ -106,16 +132,20 @@ export async function markGeminiKeyExhaustedAndRollover(
   exhausted: ApiKeyCandidate,
   nextCandidate: ApiKeyCandidate | undefined,
   today: string,
-  errMsg: string
+  errMsg: string,
+  disablePermanently = false
 ) {
   if (exhausted.id) {
+    const storedErr = disablePermanently
+      ? `⛔ ${errMsg}`.slice(0, 180)
+      : errMsg.slice(0, 180);
     await admin
       .from('teacher_api_keys')
       .update({
         used_today: exhausted.dailyLimit,
         usage_day: today,
         is_active: false,
-        last_error: errMsg.slice(0, 180)
+        last_error: storedErr
       })
       .eq('id', exhausted.id);
   }
