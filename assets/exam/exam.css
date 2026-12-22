@@ -1935,34 +1935,107 @@ html {
 .grade-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
   align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.grade-stage-group {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.grade-stage-divider {
+  width: 1px;
+  height: 26px;
+  background: var(--slate-200);
+  margin: 0 2px;
+}
+
+.grade-stage-tag {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--slate-500);
+  margin-left: 2px;
+  white-space: nowrap;
 }
 
 .grade-chip {
-  min-width: 44px;
-  min-height: 36px;
-  padding: 5px 10px;
+  min-width: 46px;
+  height: 36px;
+  padding: 4px 10px;
   border-radius: 10px;
   border: 1.5px solid var(--slate-300);
   background: #fff;
   color: var(--slate-800);
   font-family: inherit;
-  font-size: 0.84rem;
+  font-size: 0.86rem;
   font-weight: 900;
   cursor: pointer;
   white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   transition: background-color 0.15s, border-color 0.15s, color 0.15s;
 }
 
-.grade-chip:hover {
-  border-color: var(--primary);
-  color: var(--primary);
+.grade-chip:focus-visible {
+  outline: 2.5px solid var(--primary);
+  outline-offset: 2px;
 }
 
-.grade-chip.active {
-  background: var(--primary);
-  border-color: var(--primary);
+.grade-chip.all.active {
+  background: var(--slate-900);
+  border-color: var(--slate-900);
   color: #fff;
+}
+
+.grade-chip.primary {
+  border-color: #99f6e4;
+  background: #f0fdfa;
+  color: #0f766e;
+}
+
+.grade-chip.primary.active {
+  background: #0f766e;
+  border-color: #0f766e;
+  color: #fff;
+}
+
+.grade-chip.prep {
+  border-color: #bfdbfe;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.grade-chip.prep.active {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #fff;
+}
+
+.grade-chip.secondary {
+  border-color: #fde68a;
+  background: #fffbeb;
+  color: #b45309;
+}
+
+.grade-chip.secondary.active {
+  background: #b45309;
+  border-color: #b45309;
+  color: #fff;
+}
+
+@media (max-width: 520px) {
+  .grade-stage-divider,
+  .grade-stage-tag {
+    display: none;
+  }
+  .grade-chip {
+    min-width: 42px;
+    height: 34px;
+    padding: 4px 8px;
+  }
 }

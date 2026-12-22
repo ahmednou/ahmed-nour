@@ -1,6 +1,6 @@
 import { EXAM_CONFIG } from '../core/config.js';
-import { renderStudents, wireStudentEvents } from './students.js';
-import { renderExams, wireExamEvents } from './exams.js';
+import { renderStudents, wireStudentEvents } from './students.js?v=20261222b';
+import { renderExams, wireExamEvents } from './exams.js?v=20261222b';
 import { renderReviewWorkspace, stopActiveRecorder, stopLiveAutoRefresh } from './review.js';
 import { renderTimingsForAttempt } from './timings.js';
 import { loadApiKeysPanel, wireApiKeyEvents } from './keys.js';

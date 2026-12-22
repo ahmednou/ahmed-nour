@@ -296,7 +296,6 @@ export function wireStudentEvents(state, ctx) {
   if (gWrap) {
     gWrap.dataset.value = '';
     gWrap.innerHTML = '';
-    const opts = [{ id: '', short: 'الكل', label: 'جميع الصفوف' }, ...EGYPT_GRADES];
     const setSelected = (val) => {
       gWrap.dataset.value = val;
       gWrap.querySelectorAll('.grade-chip').forEach((btn) => {
@@ -305,20 +304,41 @@ export function wireStudentEvents(state, ctx) {
         btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
       });
     };
-    for (const g of opts) {
+    const makeChip = (id, shortText, fullLabel, cls) => {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'grade-chip' + (g.id === '' ? ' active' : '');
-      btn.dataset.grade = g.id;
-      btn.title = g.label;
-      btn.textContent = g.short;
-      btn.setAttribute('aria-pressed', g.id === '' ? 'true' : 'false');
+      btn.className = `grade-chip ${cls}` + (id === '' ? ' active' : '');
+      btn.dataset.grade = id;
+      btn.title = fullLabel;
+      btn.textContent = shortText;
+      btn.setAttribute('aria-pressed', id === '' ? 'true' : 'false');
       btn.onclick = () => {
-        const nextVal = g.id && gWrap.dataset.value === g.id ? '' : g.id;
+        const nextVal = id && gWrap.dataset.value === id ? '' : id;
         setSelected(nextVal);
         renderStudents(state, ctx);
       };
-      gWrap.appendChild(btn);
+      return btn;
+    };
+    gWrap.appendChild(makeChip('', 'الكل', 'جميع الصفوف', 'all'));
+    const stages = [
+      { key: 'primary', label: 'ابتدائي' },
+      { key: 'prep', label: 'إعدادي' },
+      { key: 'secondary', label: 'ثانوي' }
+    ];
+    for (const st of stages) {
+      const divider = document.createElement('div');
+      divider.className = 'grade-stage-divider';
+      gWrap.appendChild(divider);
+      const group = document.createElement('div');
+      group.className = 'grade-stage-group';
+      const tag = document.createElement('span');
+      tag.className = 'grade-stage-tag';
+      tag.textContent = st.label;
+      group.appendChild(tag);
+      for (const g of EGYPT_GRADES.filter((x) => x.stage === st.key)) {
+        group.appendChild(makeChip(g.id, g.short, g.label, st.key));
+      }
+      gWrap.appendChild(group);
     }
   }
   el('stu-search').oninput = () => renderStudents(state, ctx);
