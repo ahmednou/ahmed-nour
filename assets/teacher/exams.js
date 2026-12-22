@@ -1,6 +1,7 @@
 import { escapeHtml, normalizeExamShortCode, normalizeMaxCheatExits, classifyExamScheduleStatus } from '../core/exam-core.js';
 import { renderMathInlineHtml, renderModelAnswerBlocksHtml } from '../core/math-html.js';
 import { EGYPT_GRADES } from '../core/grades.js';
+import { openExamCalendarPicker, formatTriggerDateAr } from './calendar-picker.js';
 
 const el = (id) => document.getElementById(id);
 let previewSeq = 0;
@@ -162,6 +163,12 @@ export function renderExams(state, { getSupabase, refreshAll }) {
           : schedStatus === 'closed'
             ? '<span class="badge badge-danger">🔒 منتهي</span>'
             : '<span class="badge badge-warn">📝 مسودة (معلّق)</span>';
+    const openLocalVal = toLocalInputValue(ex.open_at);
+    const closeLocalVal = toLocalInputValue(ex.close_at);
+    const openDisp = formatTriggerDateAr(openLocalVal);
+    const closeDisp = formatTriggerDateAr(closeLocalVal);
+    const gradeMeta = EGYPT_GRADES.find((g) => g.id === canonicalGradeId(ex.grade_level));
+
     card.innerHTML = `
       <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:flex-start;">
         <div>
@@ -204,11 +211,25 @@ export function renderExams(state, { getSupabase, refreshAll }) {
           </div>
           <div>
             <label class="field-label" style="margin-top:0;">موعد الفتح</label>
-            <input type="datetime-local" class="exam-input math-ltr inp-open" value="${escapeHtml(toLocalInputValue(ex.open_at))}">
+            <input type="hidden" class="inp-open" value="${escapeHtml(openLocalVal)}">
+            <button type="button" class="dt-trigger kind-open btn-pick-open">
+              <span class="dt-trigger-main">
+                <span class="dt-trigger-date open-date-txt">${escapeHtml(openDisp.dateLabel)}</span>
+                <span class="dt-trigger-time math-ltr open-time-txt">${escapeHtml(openDisp.timeLabel)}</span>
+              </span>
+              <span class="dt-trigger-icon" aria-hidden="true">📅</span>
+            </button>
           </div>
           <div>
             <label class="field-label" style="margin-top:0;">موعد الإغلاق النهائي</label>
-            <input type="datetime-local" class="exam-input math-ltr inp-close" value="${escapeHtml(toLocalInputValue(ex.close_at))}">
+            <input type="hidden" class="inp-close" value="${escapeHtml(closeLocalVal)}">
+            <button type="button" class="dt-trigger kind-close btn-pick-close">
+              <span class="dt-trigger-main">
+                <span class="dt-trigger-date close-date-txt">${escapeHtml(closeDisp.dateLabel)}</span>
+                <span class="dt-trigger-time math-ltr close-time-txt">${escapeHtml(closeDisp.timeLabel)}</span>
+              </span>
+              <span class="dt-trigger-icon" aria-hidden="true">🔒</span>
+            </button>
           </div>
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center;">
@@ -223,6 +244,36 @@ export function renderExams(state, { getSupabase, refreshAll }) {
     const supabase = getSupabase();
     const panel = card.querySelector('.edit-time-panel');
     card.querySelector('.edit-time').onclick = () => panel.classList.toggle('hidden');
+
+    const openPickerFor = (initialTarget) => {
+      const inpOpen = card.querySelector('.inp-open');
+      const inpClose = card.querySelector('.inp-close');
+      const durVal = Number(card.querySelector('.inp-dur')?.value) || Number(ex.duration_minutes) || 0;
+      openExamCalendarPicker({
+        exam: ex,
+        allExams,
+        openValue: inpOpen.value,
+        closeValue: inpClose.value,
+        initialTarget,
+        durationMinutes: durVal,
+        gradeKey: gradeMeta ? gradeMeta.id : canonicalGradeId(ex.grade_level),
+        gradeLabel: gradeMeta ? gradeMeta.label : (ex.grade_level || ''),
+        gradeShort: gradeMeta ? gradeMeta.short : (ex.grade_level || ''),
+        canonicalGradeFn: canonicalGradeId,
+        onConfirm: ({ openValue, closeValue }) => {
+          inpOpen.value = openValue;
+          inpClose.value = closeValue;
+          const nextOpen = formatTriggerDateAr(openValue);
+          const nextClose = formatTriggerDateAr(closeValue);
+          card.querySelector('.open-date-txt').textContent = nextOpen.dateLabel;
+          card.querySelector('.open-time-txt').textContent = nextOpen.timeLabel;
+          card.querySelector('.close-date-txt').textContent = nextClose.dateLabel;
+          card.querySelector('.close-time-txt').textContent = nextClose.timeLabel;
+        }
+      });
+    };
+    card.querySelector('.btn-pick-open').onclick = () => openPickerFor('open');
+    card.querySelector('.btn-pick-close').onclick = () => openPickerFor('close');
     const saveTimeBtn = card.querySelector('.save-time');
     const saveSchedulePubBtn = card.querySelector('.save-schedule-pub');
     const saveDraftBtn = card.querySelector('.save-draft-btn');

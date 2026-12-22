@@ -80,7 +80,11 @@ import {
   computeAttemptXp,
   computeStudentGamification,
   sanitizeStudentProfilePatch,
-  classifyExamScheduleStatus
+  classifyExamScheduleStatus,
+  buildMonthGridCells,
+  buildExamCalendarMarkers,
+  listMonthScheduledExams,
+  evaluateExamWindow
 } from '../assets/core/exam-core.js';
 import {
   renderMathInlineHtml,
@@ -1313,4 +1317,92 @@ test('classifyExamScheduleStatus classifies draft, scheduled, live, and closed e
     classifyExamScheduleStatus({ is_published: true, open_at: '2026-12-10T00:00:00Z', close_at: '2026-12-22T11:59:59Z' }, nowMs),
     'closed'
   );
+});
+
+test('buildMonthGridCells returns Saturday-first grid with exact leading nulls and leap year support', () => {
+  // Dec 2026: Dec 1 is Tuesday (JS getDay=2 -> Sat-first offset = (2+1)%7 = 3)
+  const dec2026 = buildMonthGridCells(2026, 11);
+  assert.equal(dec2026.length, 3 + 31);
+  assert.deepEqual(dec2026.slice(0, 3), [null, null, null]);
+  assert.deepEqual(dec2026[3], { day: 1, dateKey: '2026-12-01' });
+  assert.deepEqual(dec2026[dec2026.length - 1], { day: 31, dateKey: '2026-12-31' });
+
+  // Feb 2028 (leap year): Feb 1 is Tuesday (offset 3), 29 days
+  const feb2028 = buildMonthGridCells(2028, 1);
+  assert.equal(feb2028.filter(Boolean).length, 29);
+  assert.deepEqual(feb2028[feb2028.length - 1], { day: 29, dateKey: '2028-02-29' });
+
+  // Jan 2027: Jan 1 is Friday (JS getDay=5 -> Sat-first offset = (5+1)%7 = 6)
+  const jan2027 = buildMonthGridCells(2027, 0);
+  assert.equal(jan2027.slice(0, 6).every((c) => c === null), true);
+  assert.deepEqual(jan2027[6], { day: 1, dateKey: '2027-01-01' });
+});
+
+test('buildExamCalendarMarkers indexes open/close days, filters by canonical grade, excludes self, and skips invalid dates', () => {
+  const canon = (g) => {
+    if (g === 'الصف الثالث الثانوي' || g === '3s') return '3s';
+    if (g === 'الصف الأول الثانوي' || g === '1s') return '1s';
+    return String(g || '');
+  };
+  const exams = [
+    { id: 'self', title: 'امتحان حالي', grade_level: '3s', is_published: false, open_at: '2026-12-26T18:00:00', close_at: '2026-12-29T23:59:00' },
+    { id: 'g3-pub', title: 'هندسة فراغية', grade_level: 'الصف الثالث الثانوي', is_published: true, open_at: '2026-12-18T18:00:00', close_at: '2026-12-26T23:59:00' },
+    { id: 'g3-draft', title: 'استاتيكا مسودة', grade_level: '3s', is_published: false, open_at: '2026-12-30T19:00:00', close_at: '2026-12-31T23:59:00' },
+    { id: 'g1-pub', title: 'أولى ثانوي', grade_level: 'الصف الأول الثانوي', is_published: true, open_at: '2026-12-25T16:00:00', close_at: '2026-12-27T22:00:00' },
+    { id: 'bad', title: 'تالف', grade_level: '3s', is_published: true, open_at: null, close_at: 'not-a-date' }
+  ];
+
+  const only3s = buildExamCalendarMarkers(exams, { excludeExamId: 'self', gradeKey: '3s', canonicalGradeFn: canon });
+  assert.equal(only3s['2026-12-25'], undefined);
+  assert.equal(only3s['2026-12-18'].length, 1);
+  assert.equal(only3s['2026-12-18'][0].type, 'open');
+  assert.equal(only3s['2026-12-18'][0].isDraft, false);
+  assert.equal(only3s['2026-12-18'][0].time24, '18:00');
+  assert.equal(only3s['2026-12-26'].length, 1);
+  assert.equal(only3s['2026-12-26'][0].type, 'close');
+  assert.equal(only3s['2026-12-30'][0].isDraft, true);
+
+  const allGrades = buildExamCalendarMarkers(exams, { excludeExamId: 'self', gradeKey: '', canonicalGradeFn: canon });
+  assert.equal(allGrades['2026-12-25'].length, 1);
+  assert.equal(allGrades['2026-12-25'][0].exam.id, 'g1-pub');
+});
+
+test('listMonthScheduledExams lists unique exams opening or closing in a month sorted chronologically', () => {
+  const canon = (g) => (g === 'الصف الثالث الثانوي' || g === '3s' ? '3s' : String(g || ''));
+  const exams = [
+    { id: 'self', title: 'حالي', grade_level: '3s', is_published: false, open_at: '2026-12-26T18:00:00', close_at: '2026-12-29T23:59:00' },
+    { id: 'late', title: 'متأخر', grade_level: '3s', is_published: false, open_at: '2026-12-30T19:00:00', close_at: '2026-12-31T23:59:00' },
+    { id: 'span', title: 'فراغية', grade_level: 'الصف الثالث الثانوي', is_published: true, open_at: '2026-12-18T18:00:00', close_at: '2027-01-17T23:59:00' },
+    { id: 'other-grade', title: '١ث', grade_level: '1s', is_published: true, open_at: '2026-12-25T16:00:00', close_at: '2026-12-27T22:00:00' }
+  ];
+
+  const dec3s = listMonthScheduledExams(exams, 2026, 11, { excludeExamId: 'self', gradeKey: '3s', canonicalGradeFn: canon });
+  assert.deepEqual(dec3s.map((x) => x.exam.id), ['span', 'late']);
+  assert.equal(dec3s[0].opensInMonth, true);
+  assert.equal(dec3s[0].closesInMonth, false);
+
+  const jan3s = listMonthScheduledExams(exams, 2027, 0, { excludeExamId: 'self', gradeKey: '3s', canonicalGradeFn: canon });
+  assert.deepEqual(jan3s.map((x) => x.exam.id), ['span']);
+  assert.equal(jan3s[0].opensInMonth, false);
+  assert.equal(jan3s[0].closesInMonth, true);
+});
+
+test('evaluateExamWindow blocks reversed/equal windows and warns when window is shorter than exam duration', () => {
+  const reversed = evaluateExamWindow('2026-12-26T20:00', '2026-12-26T19:00', 60);
+  assert.equal(reversed.valid, false);
+  assert.match(reversed.error, /بعد موعد الفتح/);
+
+  const equal = evaluateExamWindow('2026-12-26T20:00', '2026-12-26T20:00', 60);
+  assert.equal(equal.valid, false);
+
+  const shortWin = evaluateExamWindow('2026-12-26T20:00', '2026-12-26T20:30', 90);
+  assert.equal(shortWin.valid, true);
+  assert.equal(shortWin.windowMinutes, 30);
+  assert.equal(shortWin.error, '');
+  assert.match(shortWin.warning, /أقل من مدة الامتحان/);
+
+  const okWin = evaluateExamWindow('2026-12-26T18:00', '2026-12-26T23:59', 90);
+  assert.equal(okWin.valid, true);
+  assert.equal(okWin.error, '');
+  assert.equal(okWin.warning, '');
 });

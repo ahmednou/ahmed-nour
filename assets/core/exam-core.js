@@ -1425,3 +1425,167 @@ export function classifyExamScheduleStatus(exam, nowMs) {
   if (Number.isFinite(closeMs) && now >= closeMs) return 'closed';
   return 'live';
 }
+
+function padTwoDigits(n) {
+  const num = Number(n) || 0;
+  return num < 10 ? '0' + String(num) : String(num);
+}
+
+function parseLocalDateParts(raw) {
+  if (!raw) return null;
+  const dt = raw instanceof Date ? raw : new Date(raw);
+  if (!dt || !Number.isFinite(dt.getTime())) return null;
+  const y = dt.getFullYear();
+  const m = dt.getMonth();
+  const d = dt.getDate();
+  const hh = dt.getHours();
+  const mm = dt.getMinutes();
+  return {
+    y,
+    m,
+    d,
+    hh,
+    mm,
+    dateKey: String(y) + '-' + padTwoDigits(m + 1) + '-' + padTwoDigits(d),
+    time24: padTwoDigits(hh) + ':' + padTwoDigits(mm),
+    ms: dt.getTime()
+  };
+}
+
+export function buildMonthGridCells(year, monthIndex) {
+  const y = Number(year);
+  const m = Number(monthIndex);
+  if (!Number.isFinite(y) || !Number.isFinite(m) || m < 0 || m > 11) return [];
+  const firstJsDay = new Date(y, m, 1).getDay(); // 0=Sun..6=Sat
+  const startOffset = (firstJsDay + 1) % 7; // Saturday-first: Sat(6)->0, Sun(0)->1 .. Fri(5)->6
+  const daysInMonth = new Date(y, m + 1, 0).getDate();
+  const cells = [];
+  for (let i = 0; i < startOffset; i++) {
+    cells.push(null);
+  }
+  const ymPrefix = String(y) + '-' + padTwoDigits(m + 1) + '-';
+  for (let d = 1; d <= daysInMonth; d++) {
+    cells.push({ day: d, dateKey: ymPrefix + padTwoDigits(d) });
+  }
+  return cells;
+}
+
+export function buildExamCalendarMarkers(exams, options) {
+  const list = Array.isArray(exams) ? exams : [];
+  const opts = options && typeof options === 'object' ? options : {};
+  const excludeId = opts.excludeExamId ? String(opts.excludeExamId) : '';
+  const gradeKey = opts.gradeKey ? String(opts.gradeKey) : '';
+  const canon = typeof opts.canonicalGradeFn === 'function'
+    ? opts.canonicalGradeFn
+    : function (v) { return String(v != null ? v : '').trim(); };
+
+  const map = {};
+  for (let i = 0; i < list.length; i++) {
+    const ex = list[i];
+    if (!ex) continue;
+    if (excludeId && String(ex.id) === excludeId) continue;
+    if (gradeKey && canon(ex.grade_level) !== gradeKey) continue;
+
+    const isDraft = !ex.is_published;
+    const op = parseLocalDateParts(ex.open_at);
+    if (op) {
+      if (!map[op.dateKey]) map[op.dateKey] = [];
+      map[op.dateKey].push({ type: 'open', exam: ex, isDraft, time24: op.time24 });
+    }
+    const cl = parseLocalDateParts(ex.close_at);
+    if (cl) {
+      if (!map[cl.dateKey]) map[cl.dateKey] = [];
+      map[cl.dateKey].push({ type: 'close', exam: ex, isDraft, time24: cl.time24 });
+    }
+  }
+  return map;
+}
+
+export function listMonthScheduledExams(exams, year, monthIndex, options) {
+  const list = Array.isArray(exams) ? exams : [];
+  const y = Number(year);
+  const m = Number(monthIndex);
+  if (!Number.isFinite(y) || !Number.isFinite(m) || m < 0 || m > 11) return [];
+  const opts = options && typeof options === 'object' ? options : {};
+  const excludeId = opts.excludeExamId ? String(opts.excludeExamId) : '';
+  const gradeKey = opts.gradeKey ? String(opts.gradeKey) : '';
+  const canon = typeof opts.canonicalGradeFn === 'function'
+    ? opts.canonicalGradeFn
+    : function (v) { return String(v != null ? v : '').trim(); };
+
+  const results = [];
+  for (let i = 0; i < list.length; i++) {
+    const ex = list[i];
+    if (!ex) continue;
+    if (excludeId && String(ex.id) === excludeId) continue;
+    if (gradeKey && canon(ex.grade_level) !== gradeKey) continue;
+
+    const op = parseLocalDateParts(ex.open_at);
+    const cl = parseLocalDateParts(ex.close_at);
+    const opensInMonth = Boolean(op && op.y === y && op.m === m);
+    const closesInMonth = Boolean(cl && cl.y === y && cl.m === m);
+    if (!opensInMonth && !closesInMonth) continue;
+
+    const sortMs = opensInMonth ? op.ms : (cl ? cl.ms : 0);
+    results.push({
+      exam: ex,
+      openDateKey: op ? op.dateKey : '',
+      openTime24: op ? op.time24 : '',
+      closeDateKey: cl ? cl.dateKey : '',
+      closeTime24: cl ? cl.time24 : '',
+      isDraft: !ex.is_published,
+      opensInMonth,
+      closesInMonth,
+      _sortMs: sortMs
+    });
+  }
+
+  results.sort(function (a, b) {
+    return a._sortMs - b._sortMs;
+  });
+  return results.map(function (item) {
+    return {
+      exam: item.exam,
+      openDateKey: item.openDateKey,
+      openTime24: item.openTime24,
+      closeDateKey: item.closeDateKey,
+      closeTime24: item.closeTime24,
+      isDraft: item.isDraft,
+      opensInMonth: item.opensInMonth,
+      closesInMonth: item.closesInMonth
+    };
+  });
+}
+
+export function evaluateExamWindow(openLocalStr, closeLocalStr, durationMinutes) {
+  const openMs = openLocalStr ? Date.parse(openLocalStr) : NaN;
+  const closeMs = closeLocalStr ? Date.parse(closeLocalStr) : NaN;
+  if (!Number.isFinite(openMs) || !Number.isFinite(closeMs)) {
+    return {
+      valid: false,
+      windowMinutes: 0,
+      error: 'اختر موعد فتح وإغلاق صحيحين قبل التأكيد.',
+      warning: ''
+    };
+  }
+  const diffMin = Math.round((closeMs - openMs) / 60000);
+  if (closeMs <= openMs) {
+    return {
+      valid: false,
+      windowMinutes: diffMin,
+      error: 'تأكد أن موعد الإغلاق بعد موعد الفتح قبل التأكيد.',
+      warning: ''
+    };
+  }
+  const dur = Number(durationMinutes);
+  let warning = '';
+  if (Number.isFinite(dur) && dur > 0 && diffMin < dur) {
+    warning = 'تنبيه: فترة إتاحة الامتحان (' + String(diffMin) + ' دقيقة) أقل من مدة الامتحان (' + String(dur) + ' دقيقة).';
+  }
+  return {
+    valid: true,
+    windowMinutes: diffMin,
+    error: '',
+    warning
+  };
+}
