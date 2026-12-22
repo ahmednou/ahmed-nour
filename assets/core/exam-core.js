@@ -814,6 +814,10 @@ export function filterQuestionsUnified(items = [], { typeFilter = 'all', statusF
     if (statusFilter === 'solved') return isAnswerSolved(item);
     if (statusFilter === 'unanswered' || statusFilter === 'unsolved') return !isAnswerSolved(item);
 
+    const isUngraded = !item.outcome && item.earned_score == null && item.teacher_score == null && item.ai_score == null;
+    if (isUngraded && (statusFilter === 'correct' || statusFilter === 'partial' || statusFilter === 'wrong')) {
+      return false;
+    }
     const earned = item.earned_score != null ? item.earned_score : (item.teacher_score != null ? item.teacher_score : (item.ai_score != null ? item.ai_score : 0));
     const maxPts = item.max_points != null ? item.max_points : 1;
     const outcome = item.outcome || classifyAnswerOutcome(earned, maxPts);

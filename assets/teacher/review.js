@@ -1117,10 +1117,18 @@ async function buildQuestionCardElement(
     getPhotoSignedUrl(supabase, ans.photo_path),
     getPhotoSignedUrl(supabase, ans.teacher_audio_path)
   ]);
+  const isUngraded = ans.teacher_score == null && ans.ai_score == null;
   const activeScore = Number(ans.teacher_score ?? ans.ai_score ?? 0);
-  const outcome = classifyAnswerOutcome(activeScore, ans.max_points);
-  const outcomeLabel = outcome === 'correct' ? 'صحيح ✓' : outcome === 'partial' ? 'درجة جزئية' : 'خطأ ✕';
-  const outcomeCls = outcome === 'correct' ? 'badge-ok' : outcome === 'partial' ? 'badge-warn' : 'badge-danger';
+  const outcome = isUngraded ? 'pending' : classifyAnswerOutcome(activeScore, ans.max_points);
+  const outcomeLabel = isUngraded
+    ? (readOnly ? '⏳ بانتظار التسليم' : '⏳ لم يُصحّح بعد')
+    : (outcome === 'correct' ? 'صحيح ✓' : outcome === 'partial' ? 'درجة جزئية' : 'خطأ ✕');
+  const outcomeCls = isUngraded
+    ? 'badge-info'
+    : (outcome === 'correct' ? 'badge-ok' : outcome === 'partial' ? 'badge-warn' : 'badge-danger');
+  const outcomeBadgeHtml = isUngraded
+    ? `<span class="badge score-outcome-badge ${outcomeCls}">${outcomeLabel}</span>`
+    : `<span class="badge score-outcome-badge ${outcomeCls} math-ltr">${escapeHtml(activeScore)} / ${escapeHtml(ans.max_points)} (${outcomeLabel})</span>`;
 
   const card = document.createElement('div');
   card.className = 'tinder-card';
@@ -1132,7 +1140,7 @@ async function buildQuestionCardElement(
         <span class="badge ai-status-badge ${ans.ai_uncertain ? 'badge-warn' : 'badge-ok'}">
           ${ans.ai_uncertain ? 'غير مؤكد AI' : 'واضح'}
         </span>
-        <span class="badge score-outcome-badge ${outcomeCls} math-ltr">${escapeHtml(activeScore)} / ${escapeHtml(ans.max_points)} (${outcomeLabel})</span>
+        ${outcomeBadgeHtml}
       </div>
       ${collapsible ? `
         <button type="button" class="btn-secondary q-expand-btn" style="padding:5px 12px;font-size:0.82rem;">
@@ -1409,10 +1417,15 @@ async function renderStudentGradingView(wrap, state, attempt, ctx, seq) {
 
   if (viewMode === 'list') {
     const updateCardInPlace = (ans, cardEl) => {
+      const isUngraded = ans.teacher_score == null && ans.ai_score == null;
       const nextScore = Number(ans.teacher_score ?? ans.ai_score ?? 0);
-      const nextOutcome = classifyAnswerOutcome(nextScore, ans.max_points);
-      const nextLabel = nextOutcome === 'correct' ? 'صحيح ✓' : nextOutcome === 'partial' ? 'درجة جزئية' : 'خطأ ✕';
-      const nextCls = nextOutcome === 'correct' ? 'badge-ok' : nextOutcome === 'partial' ? 'badge-warn' : 'badge-danger';
+      const nextOutcome = isUngraded ? 'pending' : classifyAnswerOutcome(nextScore, ans.max_points);
+      const nextLabel = isUngraded
+        ? (readOnly ? '⏳ بانتظار التسليم' : '⏳ لم يُصحّح بعد')
+        : (nextOutcome === 'correct' ? 'صحيح ✓' : nextOutcome === 'partial' ? 'درجة جزئية' : 'خطأ ✕');
+      const nextCls = isUngraded
+        ? 'badge-info'
+        : (nextOutcome === 'correct' ? 'badge-ok' : nextOutcome === 'partial' ? 'badge-warn' : 'badge-danger');
 
       const aiBadge = cardEl.querySelector('.ai-status-badge');
       if (aiBadge) {
@@ -1421,8 +1434,12 @@ async function renderStudentGradingView(wrap, state, attempt, ctx, seq) {
       }
       const scoreBadge = cardEl.querySelector('.score-outcome-badge');
       if (scoreBadge) {
-        scoreBadge.className = `badge score-outcome-badge ${nextCls} math-ltr`;
-        scoreBadge.textContent = `${nextScore} / ${ans.max_points} (${nextLabel})`;
+        scoreBadge.className = isUngraded
+          ? `badge score-outcome-badge ${nextCls}`
+          : `badge score-outcome-badge ${nextCls} math-ltr`;
+        scoreBadge.textContent = isUngraded
+          ? nextLabel
+          : `${nextScore} / ${ans.max_points} (${nextLabel})`;
       }
       const scoreHost = cardEl.querySelector('.tinder-score-section');
       if (scoreHost) {

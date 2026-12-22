@@ -466,6 +466,16 @@ test('filterQuestionsUnified filters by question_type and solved/outcome status'
   assert.deepEqual(filterQuestionsUnified(items, { typeFilter: 'all', statusFilter: 'unanswered' }).map((x) => x.id), ['4']);
   assert.deepEqual(filterQuestionsUnified(items, { typeFilter: 'all', statusFilter: 'solved' }).map((x) => x.id), ['1', '2', '3']);
   assert.deepEqual(filterQuestionsUnified(items, { typeFilter: 'all', statusFilter: 'flagged' }).map((x) => x.id), ['3', '4']);
+
+  const withUngraded = [
+    ...items,
+    { id: '5', question_type: 'mcq', selected_choice: '(-8 , 20)', teacher_score: null, ai_score: null, max_points: 1, ai_uncertain: false }
+  ];
+  assert.deepEqual(filterQuestionsUnified(withUngraded, { typeFilter: 'all', statusFilter: 'wrong' }).map((x) => x.id), ['2', '4']);
+  assert.deepEqual(filterQuestionsUnified(withUngraded, { typeFilter: 'all', statusFilter: 'correct' }).map((x) => x.id), ['1']);
+  assert.deepEqual(filterQuestionsUnified(withUngraded, { typeFilter: 'all', statusFilter: 'partial' }).map((x) => x.id), ['3']);
+  assert.deepEqual(filterQuestionsUnified(withUngraded, { typeFilter: 'all', statusFilter: 'solved' }).map((x) => x.id), ['1', '2', '3', '5']);
+  assert.deepEqual(filterQuestionsUnified(withUngraded, { typeFilter: 'all', statusFilter: 'all' }).map((x) => x.id), ['1', '2', '3', '4', '5']);
 });
 
 test('maskApiKey and getPacificDayKey format safely', () => {
