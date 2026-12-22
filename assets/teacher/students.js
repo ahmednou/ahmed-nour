@@ -233,7 +233,7 @@ async function deleteStudentRecord(student, { getSupabase, refreshAll }) {
 
 export function renderStudents(state, ctx = {}) {
   const q = (el('stu-search')?.value || '').trim().toLowerCase();
-  const gradeFilter = el('stu-grade-filter')?.value || '';
+  const gradeFilter = el('stu-grade-filter')?.dataset?.value || '';
   const tbody = el('stu-tbody');
   tbody.innerHTML = '';
 
@@ -292,9 +292,36 @@ export function renderStudents(state, ctx = {}) {
 
 export function wireStudentEvents(state, ctx) {
   populateGradeOptions(el('stu-grade'));
-  populateGradeOptions(el('stu-grade-filter'), '', 'جميع الصفوف');
+  const gWrap = el('stu-grade-filter');
+  if (gWrap) {
+    gWrap.dataset.value = '';
+    gWrap.innerHTML = '';
+    const opts = [{ id: '', short: 'الكل', label: 'جميع الصفوف' }, ...EGYPT_GRADES];
+    const setSelected = (val) => {
+      gWrap.dataset.value = val;
+      gWrap.querySelectorAll('.grade-chip').forEach((btn) => {
+        const isActive = (btn.dataset.grade || '') === val;
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+      });
+    };
+    for (const g of opts) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'grade-chip' + (g.id === '' ? ' active' : '');
+      btn.dataset.grade = g.id;
+      btn.title = g.label;
+      btn.textContent = g.short;
+      btn.setAttribute('aria-pressed', g.id === '' ? 'true' : 'false');
+      btn.onclick = () => {
+        const nextVal = g.id && gWrap.dataset.value === g.id ? '' : g.id;
+        setSelected(nextVal);
+        renderStudents(state, ctx);
+      };
+      gWrap.appendChild(btn);
+    }
+  }
   el('stu-search').oninput = () => renderStudents(state, ctx);
-  if (el('stu-grade-filter')) el('stu-grade-filter').onchange = () => renderStudents(state, ctx);
 
   const addStuBtn = el('btn-add-stu');
   addStuBtn.onclick = async () => {

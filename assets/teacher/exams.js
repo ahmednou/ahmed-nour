@@ -124,7 +124,7 @@ export function renderExams(state, { getSupabase, refreshAll }) {
   wrap.innerHTML = '';
 
   const q = (el('exam-search')?.value || '').trim().toLowerCase();
-  const gradeFilter = el('exam-grade-filter')?.value || '';
+  const gradeFilter = el('exam-grade-filter')?.dataset?.value || '';
   const statusFilter = el('exam-status-filter')?.value || 'all';
 
   const allExams = state.exams ?? [];
@@ -302,16 +302,34 @@ export function renderExams(state, { getSupabase, refreshAll }) {
 
 export function wireExamEvents(state, ctx) {
   const { getSupabase, refreshAll } = ctx;
-  const gSel = el('exam-grade-filter');
-  if (gSel) {
-    gSel.innerHTML = '<option value="">جميع الصفوف</option>';
-    for (const g of EGYPT_GRADES) {
-      const opt = document.createElement('option');
-      opt.value = g.id;
-      opt.textContent = `${g.label} (${g.short})`;
-      gSel.appendChild(opt);
+  const gWrap = el('exam-grade-filter');
+  if (gWrap) {
+    gWrap.dataset.value = '';
+    gWrap.innerHTML = '';
+    const opts = [{ id: '', short: 'الكل', label: 'جميع الصفوف' }, ...EGYPT_GRADES];
+    const setSelected = (val) => {
+      gWrap.dataset.value = val;
+      gWrap.querySelectorAll('.grade-chip').forEach((btn) => {
+        const isActive = (btn.dataset.grade || '') === val;
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+      });
+    };
+    for (const g of opts) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'grade-chip' + (g.id === '' ? ' active' : '');
+      btn.dataset.grade = g.id;
+      btn.title = g.label;
+      btn.textContent = g.short;
+      btn.setAttribute('aria-pressed', g.id === '' ? 'true' : 'false');
+      btn.onclick = () => {
+        const nextVal = g.id && gWrap.dataset.value === g.id ? '' : g.id;
+        setSelected(nextVal);
+        renderExams(state, ctx);
+      };
+      gWrap.appendChild(btn);
     }
-    gSel.onchange = () => renderExams(state, ctx);
   }
   if (el('exam-search')) el('exam-search').oninput = () => renderExams(state, ctx);
   if (el('exam-status-filter')) el('exam-status-filter').onchange = () => renderExams(state, ctx);

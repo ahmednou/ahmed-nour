@@ -1931,3 +1931,38 @@ html {
     font-size: 0.98rem;
   }
 }
+
+.grade-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  align-items: center;
+}
+
+.grade-chip {
+  min-width: 44px;
+  min-height: 36px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  border: 1.5px solid var(--slate-300);
+  background: #fff;
+  color: var(--slate-800);
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 900;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.grade-chip:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.grade-chip.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}

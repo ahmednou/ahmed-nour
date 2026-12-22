@@ -61,9 +61,9 @@
 
         <div class="filter-toolbar" aria-label="فلترة الطلاب">
           <input id="stu-search" class="exam-input filter-toolbar-search" type="search" placeholder="بحث بالاسم أو رقم الهاتف...">
-          <select id="stu-grade-filter" class="exam-input filter-toolbar-select"></select>
           <span id="stu-count" class="badge badge-info">0 طالب</span>
         </div>
+        <div id="stu-grade-filter" class="grade-chips" role="group" aria-label="اختيار الصف" data-value=""></div>
         <div style="overflow-x:auto;">
           <table class="data-table">
             <thead>
@@ -95,7 +95,6 @@
 
         <div class="filter-toolbar" aria-label="فلترة الامتحانات">
           <input id="exam-search" class="exam-input filter-toolbar-search" type="search" placeholder="بحث باسم الامتحان أو الكود...">
-          <select id="exam-grade-filter" class="exam-input filter-toolbar-select"></select>
           <select id="exam-status-filter" class="exam-input filter-toolbar-select">
             <option value="all">كل الحالات</option>
             <option value="published">منشور</option>
@@ -103,6 +102,7 @@
           </select>
           <span id="exam-count" class="badge badge-info">0 امتحان</span>
         </div>
+        <div id="exam-grade-filter" class="grade-chips" role="group" aria-label="اختيار الصف" data-value=""></div>
 
         <div id="exams-list" style="margin-top:12px;"></div>
         <div id="exam-preview-box" class="hidden" style="margin-top:14px;border-top:2px solid var(--slate-200);padding-top:12px;"></div>
