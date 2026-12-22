@@ -388,6 +388,15 @@ html {
   direction: ltr;
 }
 
+.template-box.template-box-wide {
+  width: 100%;
+  min-width: 220px;
+  flex: 1 1 220px;
+  padding: 8px 10px;
+  text-align: right;
+  direction: rtl;
+}
+
 .math-keypad {
   display: flex;
   flex-wrap: wrap;

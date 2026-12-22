@@ -21,6 +21,8 @@ import {
   validateFullNameAr,
   formatPointsAr,
   sanitizeMathInput,
+  isEquationTemplatePart,
+  sanitizeEquationInput,
   normalizeMathInput,
   parseFractionChoice,
   isArabicMathChoice,
@@ -1412,4 +1414,13 @@ test('needsSegmentedCanvasDraw routes LRI/PDI isolate lines through segmented ca
   assert.equal(needsSegmentedCanvasDraw('ما معادلة محور تماثل الدالة التربيعية \u2066f\u2069 حيث'), true);
   assert.equal(needsSegmentedCanvasDraw('أوجد قيمة س في المعادلة التالية'), false);
   assert.equal(needsSegmentedCanvasDraw('إذا كان س^٢ = ٩'), true);
+});
+
+test('isEquationTemplatePart and sanitizeEquationInput support Arabic equations with variables, +, =, and ²', () => {
+  assert.equal(isEquationTemplatePart({ type: 'box', id: 'eq', placeholder: '' }), true);
+  assert.equal(isEquationTemplatePart({ type: 'box', id: 'x', placeholder: 'اكتب المعادلة' }), true);
+  assert.equal(isEquationTemplatePart({ type: 'box', id: 'x', placeholder: '؟' }), false);
+  assert.equal(isEquationTemplatePart({ type: 'text', val: 'س =' }), false);
+  assert.equal(sanitizeEquationInput('س² + ٥س − ٦ = ٠'), 'س² + ٥س − ٦ = ٠');
+  assert.equal(sanitizeEquationInput('2س^2 + 9س + 10 = 0!@#'), '2س^2 + 9س + 10 = 0');
 });

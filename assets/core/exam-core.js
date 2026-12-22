@@ -616,6 +616,16 @@ export function sanitizeMathInput(raw) {
   return String(raw != null ? raw : '').replace(/[^0-9٠-٩\-−.,٫\/√π]/g, '');
 }
 
+export function isEquationTemplatePart(part) {
+  if (!part || part.type !== 'box') return false;
+  if (part.mode === 'equation' || part.id === 'eq') return true;
+  return /معادلة/.test(String(part.placeholder != null ? part.placeholder : ''));
+}
+
+export function sanitizeEquationInput(raw) {
+  return String(raw != null ? raw : '').replace(/[^0-9٠-٩سصعكلمن+\-−×*/=^²³().,٫√π\s]/g, '');
+}
+
 export function normalizeMathInput(raw) {
   return toAsciiDigits(sanitizeMathInput(raw))
     .replace(/٫/g, '.')

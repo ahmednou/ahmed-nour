@@ -9,6 +9,8 @@ import {
   mergeAnswerWithDraft,
   formatPointsAr,
   sanitizeMathInput,
+  isEquationTemplatePart,
+  sanitizeEquationInput,
   parseFractionChoice,
   isArabicMathChoice,
   isInAppBrowser,
@@ -561,6 +563,16 @@ function openQuestionAt(index) {
   state.activeTickStartMs = Date.now();
 
   renderCurrentQuestion();
+  const qCard = el('q-canvas') ? el('q-canvas').closest('.exam-card') : null;
+  const chrome = el('exam-chrome');
+  if (qCard) {
+    const chromeH = chrome ? chrome.getBoundingClientRect().height : 0;
+    const cardTop = qCard.getBoundingClientRect().top + window.scrollY;
+    const targetY = Math.max(0, Math.round(cardTop - chromeH - 8));
+    if (window.scrollY > targetY) {
+      window.scrollTo({ top: targetY, behavior: 'smooth' });
+    }
+  }
   scheduleDebouncedSync();
 }
 
@@ -634,6 +646,13 @@ async function renderCurrentQuestion() {
   if (q.question_type === 'written_steps' && Array.isArray(q.answer_template)) {
     tplWrap.classList.remove('hidden');
     const boxParts = q.answer_template.filter((p) => p.type === 'box');
+    const hasEquationBox = boxParts.some(isEquationTemplatePart);
+    const hintEl = el('q-template-hint');
+    if (hintEl) {
+      hintEl.textContent = hasEquationBox
+        ? 'اكتب المعادلة كاملة (مثال: س² + ٥س + ٦ = ٠):'
+        : 'اكتب الناتج النهائي داخل الخانات (أرقام أو الرموز − . ٫ / √ π):';
+    }
     let boxIdx = 0;
     for (const part of q.answer_template) {
       if (part.type === 'text') {
@@ -642,12 +661,13 @@ async function renderCurrentQuestion() {
         sp.textContent = part.val;
         tplRow.appendChild(sp);
       } else if (part.type === 'box') {
+        const isEq = isEquationTemplatePart(part);
         const inp = document.createElement('input');
         inp.type = 'text';
-        inp.inputMode = 'decimal';
+        inp.inputMode = isEq ? 'text' : 'decimal';
         inp.enterKeyHint = boxIdx === boxParts.length - 1 ? 'done' : 'next';
         boxIdx += 1;
-        inp.className = 'template-box';
+        inp.className = isEq ? 'template-box template-box-wide' : 'template-box';
         inp.placeholder = part.placeholder || '';
         inp.value = ans.template_values && ans.template_values[part.id] != null ? ans.template_values[part.id] : '';
         if (!state.activeTemplateInput) state.activeTemplateInput = inp;
@@ -656,10 +676,12 @@ async function renderCurrentQuestion() {
         };
         inp.oninput = () => {
           const rawVal = inp.value;
-          const clean = sanitizeMathInput(rawVal);
+          const clean = isEq ? sanitizeEquationInput(rawVal) : sanitizeMathInput(rawVal);
           if (clean !== rawVal) {
             inp.value = clean;
-            tplErr.textContent = 'تم تجاهل رمز غير مدعوم — يُسمح بالأرقام والرموز: − . ٫ / √ π';
+            tplErr.textContent = isEq
+              ? 'تم تجاهل رمز غير مدعوم — يُسمح بالأرقام والمتغيرات والرموز: س + − = ²'
+              : 'تم تجاهل رمز غير مدعوم — يُسمح بالأرقام والرموز: − . ٫ / √ π';
             tplErr.classList.remove('hidden');
           } else {
             tplErr.textContent = '';
@@ -677,7 +699,10 @@ async function renderCurrentQuestion() {
       }
     }
 
-    for (const sym of ['√', 'π', '/', '−', '٫']) {
+    const keypadSyms = hasEquationBox
+      ? ['س²', 'س', '+', '−', '=', '²']
+      : ['√', 'π', '/', '−', '٫'];
+    for (const sym of keypadSyms) {
       const kBtn = document.createElement('button');
       kBtn.type = 'button';
       kBtn.className = 'math-key-btn';
@@ -1767,6 +1792,13 @@ async function executeExamStart(payload, autoResume) {
       retries: state.authMode === 'register' ? 0 : 2
     });
     safeStorageSet(localStorage, 'exam_student_phone', res.student.student_phone);
+    if (payload && payload.pin_code) {
+      safeStorageSet(
+        sessionStorage,
+        PORTAL_SESSION_KEY,
+        JSON.stringify({ phone: res.student.student_phone, pin: payload.pin_code })
+      );
+    }
 
     state.student = res.student;
     state.exam = res.exam;
