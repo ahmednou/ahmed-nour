@@ -3,3 +3,4 @@ teacher_website.zip
 .env.*
 node_modules/
 supabase/.temp/
+scratch/

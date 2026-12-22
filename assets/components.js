@@ -1583,7 +1583,7 @@
     // STAGE 5: END
     renderEnd(container) {
       if (!this.endSummary) {
-        window.location.href = '../index.html';
+        window.location.href = '../lessons.html';
         return;
       }
 
@@ -1621,7 +1621,7 @@
 
         ${nextBtnHtml}
 
-        <a href="../index.html" class="btn-touch btn-touch w-full" style="width: 100%; text-decoration: none; display: inline-flex; justify-content: center; align-items: center; background: #f1f5f9; color: var(--slate-800); border: 2px solid var(--slate-300);">
+        <a href="../lessons.html" class="btn-touch btn-touch w-full" style="width: 100%; text-decoration: none; display: inline-flex; justify-content: center; align-items: center; background: #f1f5f9; color: var(--slate-800); border: 2px solid var(--slate-300);">
           العودة للرئيسية 🏠
         </a>
       `;

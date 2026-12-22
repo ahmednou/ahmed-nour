@@ -1,7 +1,7 @@
 import { EXAM_CONFIG } from '../core/config.js';
 import { renderStudents, wireStudentEvents } from './students.js';
 import { renderExams, wireExamEvents } from './exams.js';
-import { renderReviewWorkspace } from './review.js';
+import { renderReviewWorkspace, stopActiveRecorder, stopLiveAutoRefresh } from './review.js';
 import { renderTimingsForAttempt } from './timings.js';
 import { loadApiKeysPanel, wireApiKeyEvents } from './keys.js';
 
@@ -221,6 +221,7 @@ async function init() {
 
   document.querySelectorAll('.tab-btn').forEach((btn) => {
     btn.onclick = () => {
+      stopActiveRecorder();
       document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
       ['students', 'exams', 'review', 'timings', 'keys'].forEach((name) => {
@@ -279,6 +280,8 @@ el('login-form').onsubmit = async (e) => {
 };
 
 el('btn-logout').onclick = async () => {
+  stopActiveRecorder();
+  stopLiveAutoRefresh();
   if (supabase) await supabase.auth.signOut();
   window.location.href = 'index.html?logout=1';
 };

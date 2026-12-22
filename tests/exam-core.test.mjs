@@ -240,6 +240,10 @@ test('mergeAnswerWithDraft prefers dirty local edits over already-synced server 
 test('validateFullNameAr requires at least 3 Arabic/text words', () => {
   assert.equal(validateFullNameAr('احمد محمد'), false);
   assert.equal(validateFullNameAr('ا ب ج'), false);
+  assert.equal(validateFullNameAr('11 22 33'), false);
+  assert.equal(validateFullNameAr('@@ ## $$'), false);
+  assert.equal(validateFullNameAr('أحمد 123 علي'), false);
+  assert.equal(validateFullNameAr('اـ بـ جـ'), false);
   assert.equal(validateFullNameAr('يوسف محمد علي'), true);
   assert.equal(validateFullNameAr('  مريم   خالد   حسن  '), true);
 });

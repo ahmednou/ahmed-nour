@@ -803,6 +803,9 @@ async function uploadQuestionPhoto(q, ans, blob, dataUrl, sizeKB) {
   }
 
   state.uploadsInFlight += 1;
+  const uploadSeq = (ans.uploadSeq || 0) + 1;
+  ans.uploadSeq = uploadSeq;
+  const isLatestUpload = () => (ans.uploadSeq || 0) === uploadSeq;
   ans.uploading = true;
   ans.uploadError = '';
   if (ans.pending_preview_url && ans.pending_preview_url !== dataUrl && ans.pending_preview_url !== ans.local_preview_url) {
@@ -815,8 +818,10 @@ async function uploadQuestionPhoto(q, ans, blob, dataUrl, sizeKB) {
 
   try {
     const up = await callEdge('student-sync', { action: 'upload_url', question_id: q.id });
+    if (!isLatestUpload()) return;
     let putRes = null;
     for (let attempt = 0; attempt <= 1; attempt++) {
+      if (!isLatestUpload()) return;
       try {
         putRes = await fetchWithTimeout(
           up.signedUrl,
@@ -829,10 +834,12 @@ async function uploadQuestionPhoto(q, ans, blob, dataUrl, sizeKB) {
         );
         if (putRes.ok || putRes.status < 500) break;
       } catch (_e) {
+        if (!isLatestUpload()) return;
         if (attempt === 1) throw new Error('فشل رفع صورة الحل بسبب ضعف الاتصال — اضغط «إعادة محاولة الرفع».');
       }
       if (attempt === 0) await new Promise((r) => setTimeout(r, 700));
     }
+    if (!isLatestUpload()) return;
     if (!putRes || !putRes.ok) throw new Error('فشل رفع صورة الحل — اضغط «إعادة محاولة الرفع».');
 
     if (ans.local_preview_url && ans.local_preview_url !== dataUrl) {
@@ -854,11 +861,16 @@ async function uploadQuestionPhoto(q, ans, blob, dataUrl, sizeKB) {
     if (isCurrent()) updateQuestionStatusHint();
     await syncProgress();
   } catch (err) {
+    if (!isLatestUpload()) return;
     ans.uploadError = err.message || 'تعذر رفع صورة الحل — اضغط «إعادة محاولة الرفع».';
   } finally {
-    ans.uploading = false;
     state.uploadsInFlight = Math.max(0, state.uploadsInFlight - 1);
-    if (isCurrent()) updatePhotoSectionUI();
+    if (isLatestUpload()) {
+      ans.uploading = false;
+      if (isCurrent()) updatePhotoSectionUI();
+    } else if (dataUrl && dataUrl !== ans.pending_preview_url && dataUrl !== ans.local_preview_url) {
+      revokeBlobUrl(dataUrl);
+    }
   }
 }
 

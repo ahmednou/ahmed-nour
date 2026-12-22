@@ -587,7 +587,11 @@ export function mergeAnswerWithDraft(serverAns, draftAns) {
 
 export function validateFullNameAr(name) {
   const words = String(name != null ? name : '').trim().split(/\s+/).filter(Boolean);
-  return words.length >= 3 && words.every((w) => w.length >= 2);
+  if (words.length < 3) return false;
+  return words.every((w) => {
+    if (!/^[\u0621-\u064A\u064B-\u065F\u0670\u0640\u0671-\u06D3A-Za-z]+$/.test(w)) return false;
+    return w.replace(/[\u064B-\u065F\u0670\u0640]/g, '').length >= 2;
+  });
 }
 
 export function formatPointsAr(points) {

@@ -45,12 +45,21 @@ function drawRotatedImageToCanvas(canvas, img, angleDeg, scale = 1) {
   ctx.restore();
 }
 
-function stopActiveRecorder() {
+export function stopActiveRecorder() {
   if (typeof activeRecorderCleanup === 'function') {
     const fn = activeRecorderCleanup;
     activeRecorderCleanup = null;
     fn();
   }
+}
+
+export function stopLiveAutoRefresh() {
+  if (liveAutoTimer) {
+    clearInterval(liveAutoTimer);
+    liveAutoTimer = null;
+  }
+  const autoChk = el('chk-review-auto-refresh');
+  if (autoChk) autoChk.checked = false;
 }
 
 function collectAttemptStoragePaths(attempt) {
