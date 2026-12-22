@@ -5,7 +5,7 @@ import {
   splitCanvasParagraphs,
   parseSupRuns,
   parseCanvasLineSegments,
-  hasCanvasRichMath
+  needsSegmentedCanvasDraw
 } from '../core/exam-core.js';
 
 const MAIN_FONT = "700 20px 'Segoe UI', Tahoma, Cairo, sans-serif";
@@ -114,7 +114,7 @@ function measureToken(ctx, tok) {
 
 function measureLine(ctx, line) {
   const s = String(line != null ? line : '');
-  if (!hasCanvasRichMath(s)) {
+  if (!needsSegmentedCanvasDraw(s)) {
     ctx.save();
     ctx.font = MAIN_FONT;
     const w = ctx.measureText(stripVectorMarkup(s)).width;
@@ -281,7 +281,7 @@ function drawSqrt(ctx, leftX, width, baselineY, innerVal, dir) {
 }
 
 function drawRichRtlLine(ctx, line, startRightX, baselineY, maxWidth) {
-  if (!hasCanvasRichMath(line)) {
+  if (!needsSegmentedCanvasDraw(line)) {
     ctx.save();
     ctx.font = MAIN_FONT;
     ctx.direction = 'rtl';

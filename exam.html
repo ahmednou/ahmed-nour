@@ -92,10 +92,10 @@
         <input id="inp-guardian" class="exam-input math-ltr" type="tel" inputmode="tel" placeholder="01098765432">
 
         <label class="field-label" for="inp-reg-pin">اختر كوداً سرياً خاصاً بك (4–6 أرقام)</label>
-        <input id="inp-reg-pin" class="exam-input math-ltr" type="password" inputmode="numeric" maxlength="6" placeholder="••••">
+        <input id="inp-reg-pin" class="exam-input math-ltr key-secret-masked" type="text" inputmode="numeric" maxlength="6" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" placeholder="••••">
 
         <label class="field-label" for="inp-reg-pin2">تأكيد الكود السري (اكتبه مرة أخرى)</label>
-        <input id="inp-reg-pin2" class="exam-input math-ltr" type="password" inputmode="numeric" maxlength="6" placeholder="••••">
+        <input id="inp-reg-pin2" class="exam-input math-ltr key-secret-masked" type="text" inputmode="numeric" maxlength="6" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" placeholder="••••">
       </div>
 
       <div id="pane-login" class="hidden">
@@ -103,7 +103,7 @@
         <input id="inp-login-phone" class="exam-input math-ltr" type="tel" inputmode="tel" placeholder="01012345678">
 
         <label class="field-label" for="inp-login-pin">الكود السري الخاص بك (PIN)</label>
-        <input id="inp-login-pin" class="exam-input math-ltr" type="password" inputmode="numeric" maxlength="6" placeholder="••••">
+        <input id="inp-login-pin" class="exam-input math-ltr key-secret-masked" type="text" inputmode="numeric" maxlength="6" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" placeholder="••••">
       </div>
 
       <p id="login-error" style="color:var(--rose);font-weight:800;font-size:0.85rem;margin-top:8px;"></p>

@@ -53,6 +53,7 @@ import {
   parseMathTokens,
   parseCanvasLineSegments,
   hasCanvasRichMath,
+  needsSegmentedCanvasDraw,
   findFirstUngradedIndex,
   formatAttemptEventAr,
   safeStorageGet,
@@ -1405,4 +1406,10 @@ test('evaluateExamWindow blocks reversed/equal windows and warns when window is 
   assert.equal(okWin.valid, true);
   assert.equal(okWin.error, '');
   assert.equal(okWin.warning, '');
+});
+
+test('needsSegmentedCanvasDraw routes LRI/PDI isolate lines through segmented canvas renderer to prevent Android Chrome Arabic reversal', () => {
+  assert.equal(needsSegmentedCanvasDraw('ما معادلة محور تماثل الدالة التربيعية \u2066f\u2069 حيث'), true);
+  assert.equal(needsSegmentedCanvasDraw('أوجد قيمة س في المعادلة التالية'), false);
+  assert.equal(needsSegmentedCanvasDraw('إذا كان س^٢ = ٩'), true);
 });

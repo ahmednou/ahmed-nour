@@ -474,6 +474,12 @@ export function hasCanvasRichMath(line) {
   return false;
 }
 
+export function needsSegmentedCanvasDraw(line) {
+  const s = String(line != null ? line : '');
+  if (s.indexOf(LRI) !== -1 || s.indexOf(PDI) !== -1) return true;
+  return hasCanvasRichMath(s);
+}
+
 export function splitCanvasParagraphs(text) {
   return String(text != null ? text : '').replace(/\r\n?/g, '\n').split('\n');
 }
