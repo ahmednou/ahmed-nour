@@ -87,7 +87,11 @@ import {
   buildMonthGridCells,
   buildExamCalendarMarkers,
   listMonthScheduledExams,
-  evaluateExamWindow
+  evaluateExamWindow,
+  validateStudentPhones,
+  selectCommandCenterExams,
+  shouldTriggerCardSwipe,
+  validatePortalLoginInput
 } from '../assets/core/exam-core.js';
 import {
   renderMathInlineHtml,
@@ -1423,4 +1427,98 @@ test('isEquationTemplatePart and sanitizeEquationInput support Arabic equations 
   assert.equal(isEquationTemplatePart({ type: 'text', val: 'س =' }), false);
   assert.equal(sanitizeEquationInput('س² + ٥س − ٦ = ٠'), 'س² + ٥س − ٦ = ٠');
   assert.equal(sanitizeEquationInput('2س^2 + 9س + 10 = 0!@#'), '2س^2 + 9س + 10 = 0');
+});
+
+test('validateStudentPhones allows parent-phone-only only when opted in and blocks duplicate phones otherwise', () => {
+  const sameBlocked = validateStudentPhones({
+    studentPhone: '01012345678',
+    guardianPhone: '01012345678',
+    usesGuardianPhone: false
+  });
+  assert.equal(sameBlocked.ok, false);
+  assert.match(sameBlocked.error, /مختلفاً/);
+
+  const badGuardian = validateStudentPhones({
+    studentPhone: '',
+    guardianPhone: '01012',
+    usesGuardianPhone: true
+  });
+  assert.equal(badGuardian.ok, false);
+
+  const parentOnlyOk = validateStudentPhones({
+    studentPhone: 'invalid-ignored',
+    guardianPhone: '٠١٠٩٨٧٦٥٤٣٢',
+    usesGuardianPhone: true
+  });
+  assert.equal(parentOnlyOk.ok, true);
+  assert.equal(parentOnlyOk.studentPhone, '01098765432');
+  assert.equal(parentOnlyOk.guardianPhone, '01098765432');
+
+  const distinctOk = validateStudentPhones({
+    studentPhone: '01012345678',
+    guardianPhone: '01123456789',
+    usesGuardianPhone: false
+  });
+  assert.equal(distinctOk.ok, true);
+  assert.equal(distinctOk.studentPhone, '01012345678');
+  assert.equal(distinctOk.guardianPhone, '01123456789');
+});
+
+test('selectCommandCenterExams puts all live exams first (even >4), pads with scheduled up to 4, and skips closed/draft', () => {
+  const nowMs = Date.parse('2026-12-24T12:00:00Z');
+  const baseExams = [
+    { id: 'sched-late', is_published: true, open_at: '2026-12-27T10:00:00Z', close_at: '2026-12-28T10:00:00Z' },
+    { id: 'closed-1', is_published: true, open_at: '2026-12-10T10:00:00Z', close_at: '2026-12-16T10:00:00Z' },
+    { id: 'draft-1', is_published: false, open_at: '2026-12-25T10:00:00Z', close_at: '2026-12-26T10:00:00Z' },
+    { id: 'live-1', is_published: true, open_at: '2026-12-24T08:00:00Z', close_at: '2026-12-24T18:00:00Z' },
+    { id: 'sched-soon', is_published: true, open_at: '2026-12-25T10:00:00Z', close_at: '2026-12-26T10:00:00Z' },
+    { id: 'sched-3', is_published: true, open_at: '2026-12-26T10:00:00Z', close_at: '2026-12-27T10:00:00Z' },
+    { id: 'sched-4', is_published: true, open_at: '2026-12-28T10:00:00Z', close_at: '2026-12-29T10:00:00Z' }
+  ];
+  assert.deepEqual(
+    selectCommandCenterExams(baseExams, nowMs).map((e) => e.id),
+    ['live-1', 'sched-soon', 'sched-3', 'sched-late']
+  );
+
+  const fiveLive = [1, 2, 3, 4, 5].map((n) => ({
+    id: `live-${n}`,
+    is_published: true,
+    open_at: '2026-12-24T08:00:00Z',
+    close_at: `2026-12-2${3 + n}T18:00:00Z`
+  })).concat([{ id: 'sched-extra', is_published: true, open_at: '2026-12-29T10:00:00Z', close_at: '2026-12-30T10:00:00Z' }]);
+
+  assert.deepEqual(
+    selectCommandCenterExams(fiveLive, nowMs).map((e) => e.id),
+    ['live-1', 'live-2', 'live-3', 'live-4', 'live-5']
+  );
+});
+
+test('shouldTriggerCardSwipe requires deliberate long horizontal swipe and ignores accidental drift/interactive touches', () => {
+  assert.equal(shouldTriggerCardSwipe({ dx: -65, dy: 5, elapsedMs: 250, isMultiTouch: false, startedInteractive: false }), null);
+  assert.equal(shouldTriggerCardSwipe({ dx: -140, dy: 60, elapsedMs: 250, isMultiTouch: false, startedInteractive: false }), null);
+  assert.equal(shouldTriggerCardSwipe({ dx: -130, dy: 55, elapsedMs: 250, isMultiTouch: false, startedInteractive: false }), null);
+  assert.equal(shouldTriggerCardSwipe({ dx: -130, dy: 10, elapsedMs: 900, isMultiTouch: false, startedInteractive: false }), null);
+  assert.equal(shouldTriggerCardSwipe({ dx: -130, dy: 10, elapsedMs: 250, isMultiTouch: true, startedInteractive: false }), null);
+  assert.equal(shouldTriggerCardSwipe({ dx: -130, dy: 10, elapsedMs: 250, isMultiTouch: false, startedInteractive: true }), null);
+  assert.equal(shouldTriggerCardSwipe({ dx: -130, dy: 10, elapsedMs: 250, isMultiTouch: false, startedInteractive: false }), 'next');
+  assert.equal(shouldTriggerCardSwipe({ dx: 130, dy: -12, elapsedMs: 250, isMultiTouch: false, startedInteractive: false }), 'prev');
+});
+
+test('validatePortalLoginInput returns specific Egyptian phone length and PIN errors', () => {
+  const shortPhone = validatePortalLoginInput('01012', '12');
+  assert.equal(shortPhone.ok, false);
+  assert.match(shortPhone.error, /١١ رقماً/);
+
+  const badPin = validatePortalLoginInput('01012345678', '12');
+  assert.equal(badPin.ok, false);
+  assert.match(badPin.error, /٤ إلى ٦ أرقام/);
+
+  const goodStu = validatePortalLoginInput('٠١٠١٢٣٤٥٦٧٨', '4321');
+  assert.equal(goodStu.ok, true);
+  assert.equal(goodStu.kind, 'student');
+  assert.equal(goodStu.identifier, '01012345678');
+
+  const goodTeacher = validatePortalLoginInput('anour7234@gmail.com', 'secret');
+  assert.equal(goodTeacher.ok, true);
+  assert.equal(goodTeacher.kind, 'teacher');
 });

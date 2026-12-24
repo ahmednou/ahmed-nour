@@ -4,6 +4,8 @@ import {
   normalizeEgyptPhone,
   validateFullNameAr,
   validateStudentPin,
+  validateStudentPhones,
+  validatePortalLoginInput,
   fetchWithTimeout,
   safeStorageGet,
   safeStorageSet,
@@ -139,7 +141,7 @@ function syncSecretPrompt() {
   const label = el('secret-label');
   const secret = el('portal-secret');
   if (kind === 'student') {
-    label.innerHTML = 'الكود السري (<span class="math-ltr">PIN</span>)';
+    label.textContent = 'الكود السري';
     secret.placeholder = '••••';
     secret.inputMode = 'numeric';
     secret.autocomplete = 'current-password';
@@ -149,7 +151,7 @@ function syncSecretPrompt() {
     secret.inputMode = 'text';
     secret.autocomplete = 'current-password';
   } else {
-    label.innerHTML = 'الكود السري (<span class="math-ltr">PIN</span>) أو كلمة المرور';
+    label.textContent = 'الكود السري أو كلمة المرور';
     secret.placeholder = '••••';
     secret.inputMode = 'text';
     secret.autocomplete = 'current-password';
@@ -177,6 +179,25 @@ function init() {
     el('toggle-secret-btn').textContent = isPwd ? '🙈' : '👁️';
   });
 
+  let usesGuardianPhone = false;
+  const setPhoneChoice = (onlyParent) => {
+    usesGuardianPhone = Boolean(onlyParent);
+    const yesBtn = el('portal-has-phone-yes');
+    const noBtn = el('portal-has-phone-no');
+    const wrap = el('reg-phone-wrap');
+    const phoneInp = el('reg-phone');
+    if (yesBtn) yesBtn.classList.toggle('active', !usesGuardianPhone);
+    if (noBtn) noBtn.classList.toggle('active', usesGuardianPhone);
+    if (wrap) wrap.classList.toggle('hidden', usesGuardianPhone);
+    if (phoneInp) {
+      phoneInp.disabled = usesGuardianPhone;
+      phoneInp.required = !usesGuardianPhone;
+      if (usesGuardianPhone) phoneInp.value = '';
+    }
+  };
+  if (el('portal-has-phone-yes')) el('portal-has-phone-yes').addEventListener('click', () => setPhoneChoice(false));
+  if (el('portal-has-phone-no')) el('portal-has-phone-no').addEventListener('click', () => setPhoneChoice(true));
+
   el('open-register-btn').addEventListener('click', () => {
     el('portal-login-error').textContent = '';
     el('login-mode-box').classList.add('hidden');
@@ -195,10 +216,10 @@ function init() {
     errEl.textContent = '';
     const rawId = el('portal-identifier').value.trim();
     const secret = el('portal-secret').value;
-    const kind = detectLoginIdentifierKind(rawId);
+    const check = validatePortalLoginInput(rawId, secret);
 
-    if (kind === 'unknown') {
-      errEl.textContent = 'اكتب رقم هاتفك المصري أو بريد المعلم الإلكتروني.';
+    if (!check.ok) {
+      errEl.textContent = check.error;
       return;
     }
 
@@ -207,11 +228,10 @@ function init() {
     btn.textContent = 'جاري الدخول...';
 
     try {
-      if (kind === 'teacher') {
-        if (!secret) throw new Error('اكتب كلمة مرور المعلم.');
+      if (check.kind === 'teacher') {
         const supabase = await getSupabase();
-        const email = rawId.toLowerCase();
-        const { data, error } = await supabase.auth.signInWithPassword({ email, password: secret });
+        const email = check.identifier;
+        const { data, error } = await supabase.auth.signInWithPassword({ email, password: check.secret });
         if (error) throw new Error(error.message);
 
         const { data: allowed, error: allowErr } = await supabase
@@ -228,13 +248,10 @@ function init() {
         return;
       }
 
-      const phone = normalizeEgyptPhone(rawId);
-      const pinCheck = validateStudentPin(secret);
-      if (!phone || !pinCheck.ok) {
-        throw new Error('اكتب رقم هاتفك المصري والكود السري (٤ إلى ٦ أرقام).');
-      }
-      await callStudentDashboard({ student_phone: phone, pin_code: pinCheck.pin });
-      const saved = saveStudentSession(phone, pinCheck.pin);
+      const phone = check.identifier;
+      const pinVal = check.secret;
+      await callStudentDashboard({ student_phone: phone, pin_code: pinVal });
+      const saved = saveStudentSession(phone, pinVal);
       if (!saved) {
         throw new Error('متصفحك في وضع التصفح الخفي أو التخزين مقفول — افتح الموقع في نافذة متصفح عادية ثم سجّل الدخول.');
       }
@@ -253,8 +270,11 @@ function init() {
 
     const fullName = el('reg-name').value.trim().replace(/\s+/g, ' ');
     const gradeLevel = el('reg-grade').value;
-    const phone = normalizeEgyptPhone(el('reg-phone').value);
-    const guardian = normalizeEgyptPhone(el('reg-guardian').value);
+    const phoneCheck = validateStudentPhones({
+      studentPhone: el('reg-phone').value,
+      guardianPhone: el('reg-guardian').value,
+      usesGuardianPhone: usesGuardianPhone
+    });
     const pinCheck = validateStudentPin(el('reg-pin').value, el('reg-pin2').value);
 
     if (!validateFullNameAr(fullName)) {
@@ -265,12 +285,8 @@ function init() {
       errEl.textContent = 'اختر الصف الدراسي.';
       return;
     }
-    if (!phone || !guardian) {
-      errEl.textContent = 'تأكد من صحة رقم هاتف الطالب ورقم ولي الأمر المصري.';
-      return;
-    }
-    if (phone === guardian) {
-      errEl.textContent = 'رقم ولي الأمر يجب أن يكون مختلفاً عن رقم الطالب.';
+    if (!phoneCheck.ok) {
+      errEl.textContent = phoneCheck.error;
       return;
     }
     if (!pinCheck.ok) {
@@ -287,12 +303,13 @@ function init() {
         action: 'register',
         full_name: fullName,
         grade_level: gradeLevel,
-        student_phone: phone,
-        guardian_phone: guardian,
+        student_phone: phoneCheck.studentPhone,
+        guardian_phone: phoneCheck.guardianPhone,
+        uses_guardian_phone: usesGuardianPhone,
         pin_code: pinCheck.pin,
         pin_confirm: el('reg-pin2').value
       });
-      const saved = saveStudentSession(phone, pinCheck.pin);
+      const saved = saveStudentSession(phoneCheck.studentPhone, pinCheck.pin);
       if (!saved) {
         throw new Error('متصفحك في وضع التصفح الخفي أو التخزين مقفول — افتح الموقع في نافذة متصفح عادية ثم سجّل الدخول.');
       }
@@ -300,7 +317,7 @@ function init() {
     } catch (err) {
       errEl.textContent = err.message || 'تعذر إنشاء الحساب.';
       btn.disabled = false;
-      btn.textContent = 'إنشاء الحساب والدخول لبروفايلي ←';
+      btn.innerHTML = 'إنشاء الحساب والدخول <span class="nowrap-arrow">لبروفايلي ←</span>';
     }
   });
 

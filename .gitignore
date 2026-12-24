@@ -8,4 +8,8 @@ playwright-report/
 test-results/
 tests/mobile-e2e/reports/
 tests/mobile-e2e/screenshots/
+web-agent-testers/runs/
+web-agent-testers/run/
+web-agent-testers/report/
+web-agent-testers/signin/
 

@@ -1,0 +1,67 @@
+{
+  "schema": "ecr.trace/0",
+  "id": "ines-login-signup-toggle",
+  "adapter": {
+    "id": "web-playwright",
+    "version": "0.1.0"
+  },
+  "persona": {
+    "id": "ines",
+    "profile": "Teacher, 38, reads Spanish, prepares her lessons on the school's desktop computer, where Firefox is the only browser.",
+    "goal": "Do the main action end to end, and report anything that looks broken or does not respond in Firefox.",
+    "locale": "es-ES",
+    "context": {
+      "device": "Desktop Firefox"
+    }
+  },
+  "params": [],
+  "invariants": [],
+  "steps": [
+    {
+      "id": "s1",
+      "action": {
+        "kind": "goto",
+        "path": "/"
+      },
+      "checkpoints": [
+        {
+          "id": "s1-targetSize-1",
+          "check": {
+            "kind": "targetSize",
+            "target": {
+              "role": "button",
+              "name": "طالب جديد؟ أنشئ حسابك لأول مرة"
+            }
+          },
+          "observed": "failed"
+        }
+      ],
+      "intent": "Open the site",
+      "evidence": {
+        "screen": "D:\\01_Programming_Workspaces\\teacher_website\\web-agent-testers\\runs\\ines\\010.png"
+      }
+    },
+    {
+      "id": "s2",
+      "action": {
+        "kind": "click",
+        "target": {
+          "role": "button",
+          "name": "طالب جديد؟ أنشئ حسابك لأول مرة"
+        }
+      },
+      "checkpoints": [],
+      "intent": "open signup mode to check fields and PIN masking",
+      "evidence": {
+        "screen": "D:\\01_Programming_Workspaces\\teacher_website\\web-agent-testers\\runs\\ines\\013.png"
+      }
+    }
+  ],
+  "evidence": {
+    "origin": "http://127.0.0.1:4173"
+  },
+  "provenance": {
+    "exploredAt": "2026-12-24T04:32:46.171Z",
+    "agent": "web-agent-testers (Claude Code)"
+  }
+}

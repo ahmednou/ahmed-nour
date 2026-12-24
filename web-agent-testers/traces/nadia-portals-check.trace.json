@@ -1,0 +1,73 @@
+{
+  "schema": "ecr.trace/0",
+  "id": "nadia-portals-check",
+  "adapter": {
+    "id": "web-playwright",
+    "version": "0.1.0"
+  },
+  "persona": {
+    "id": "nadia",
+    "profile": "Accountant, 41, on a laptop at work, compares offers carefully and reads the small print.",
+    "goal": "Understand what the site offers and its price, then do the main action end to end.",
+    "locale": "en-GB",
+    "context": {
+      "device": "Desktop Chrome"
+    }
+  },
+  "params": [],
+  "invariants": [],
+  "steps": [
+    {
+      "id": "s1",
+      "action": {
+        "kind": "goto",
+        "path": "/"
+      },
+      "checkpoints": [],
+      "intent": "Open the site"
+    },
+    {
+      "id": "s2",
+      "action": {
+        "kind": "goto",
+        "path": "/exam.html"
+      },
+      "checkpoints": [],
+      "intent": "Inspect exam runner page",
+      "evidence": {
+        "screen": "D:\\01_Programming_Workspaces\\teacher_website\\web-agent-testers\\runs\\nadia\\020.png"
+      }
+    },
+    {
+      "id": "s3",
+      "action": {
+        "kind": "goto",
+        "path": "/student.html"
+      },
+      "checkpoints": [],
+      "intent": "Inspect student dashboard login",
+      "evidence": {
+        "screen": "D:\\01_Programming_Workspaces\\teacher_website\\web-agent-testers\\runs\\nadia\\021.png"
+      }
+    },
+    {
+      "id": "s4",
+      "action": {
+        "kind": "goto",
+        "path": "/teacher.html"
+      },
+      "checkpoints": [],
+      "intent": "Inspect teacher portal login",
+      "evidence": {
+        "screen": "D:\\01_Programming_Workspaces\\teacher_website\\web-agent-testers\\runs\\nadia\\022.png"
+      }
+    }
+  ],
+  "evidence": {
+    "origin": "http://127.0.0.1:4173"
+  },
+  "provenance": {
+    "exploredAt": "2026-12-24T04:28:25.876Z",
+    "agent": "web-agent-testers (Claude Code)"
+  }
+}

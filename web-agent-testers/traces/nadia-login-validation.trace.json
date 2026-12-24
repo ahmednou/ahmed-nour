@@ -1,0 +1,90 @@
+{
+  "schema": "ecr.trace/0",
+  "id": "nadia-login-validation",
+  "adapter": {
+    "id": "web-playwright",
+    "version": "0.1.0"
+  },
+  "persona": {
+    "id": "nadia",
+    "profile": "Accountant, 41, on a laptop at work, compares offers carefully and reads the small print.",
+    "goal": "Understand what the site offers and its price, then do the main action end to end.",
+    "locale": "en-GB",
+    "context": {
+      "device": "Desktop Chrome"
+    }
+  },
+  "params": [],
+  "invariants": [],
+  "steps": [
+    {
+      "id": "s1",
+      "action": {
+        "kind": "goto",
+        "path": "/"
+      },
+      "checkpoints": [],
+      "intent": "Open the site",
+      "evidence": {
+        "screen": "D:\\01_Programming_Workspaces\\teacher_website\\web-agent-testers\\runs\\nadia\\024.png"
+      }
+    },
+    {
+      "id": "s2",
+      "action": {
+        "kind": "click",
+        "target": {
+          "role": "button",
+          "name": "دخول ←"
+        }
+      },
+      "checkpoints": [
+        {
+          "id": "s2-visible-1",
+          "check": {
+            "kind": "visible",
+            "target": {
+              "text": "اكتب رقم هاتفك المصري أو بريد المعلم الإلكتروني."
+            }
+          }
+        }
+      ],
+      "intent": "Submit empty login form to verify validation",
+      "evidence": {
+        "screen": "D:\\01_Programming_Workspaces\\teacher_website\\web-agent-testers\\runs\\nadia\\025.png"
+      }
+    },
+    {
+      "id": "s3",
+      "action": {
+        "kind": "click",
+        "target": {
+          "role": "button",
+          "name": "طالب جديد؟ أنشئ حسابك لأول مرة"
+        }
+      },
+      "checkpoints": [
+        {
+          "id": "s3-visible-1",
+          "check": {
+            "kind": "visible",
+            "target": {
+              "text": "اسم الطالب ثلاثي"
+            }
+          }
+        }
+      ],
+      "intent": "Open new student signup form",
+      "evidence": {
+        "screen": "D:\\01_Programming_Workspaces\\teacher_website\\web-agent-testers\\runs\\nadia\\026.png"
+      }
+    }
+  ],
+  "evidence": {
+    "origin": "http://127.0.0.1:4173"
+  },
+  "provenance": {
+    "exploredAt": "2026-12-24T04:28:45.130Z",
+    "agent": "web-agent-testers (Claude Code)"
+  }
+}

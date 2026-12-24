@@ -1,0 +1,65 @@
+{
+  "schema": "ecr.trace/0",
+  "id": "arjun-lessons-teacher-pages",
+  "adapter": {
+    "id": "web-playwright",
+    "version": "0.1.0"
+  },
+  "persona": {
+    "id": "arjun",
+    "profile": "Student, 20, impatient, taps the first thing that looks clickable, increased contrast on.",
+    "goal": "Reach the main action of the site as fast as possible and report what slows him down.",
+    "locale": "en-IN",
+    "context": {
+      "device": "Galaxy S24",
+      "increaseContrast": true
+    }
+  },
+  "params": [],
+  "invariants": [],
+  "steps": [
+    {
+      "id": "s1",
+      "action": {
+        "kind": "goto",
+        "path": "/"
+      },
+      "checkpoints": [],
+      "intent": "Open the site",
+      "evidence": {
+        "screen": "D:\\01_Programming_Workspaces\\teacher_website\\web-agent-testers\\runs\\arjun\\022.png"
+      }
+    },
+    {
+      "id": "s2",
+      "action": {
+        "kind": "goto",
+        "path": "/lessons.html"
+      },
+      "checkpoints": [],
+      "intent": "Check lessons page speed, nav, and errors",
+      "evidence": {
+        "screen": "D:\\01_Programming_Workspaces\\teacher_website\\web-agent-testers\\runs\\arjun\\024.png"
+      }
+    },
+    {
+      "id": "s3",
+      "action": {
+        "kind": "goto",
+        "path": "/teacher.html"
+      },
+      "checkpoints": [],
+      "intent": "Check teacher login page",
+      "evidence": {
+        "screen": "D:\\01_Programming_Workspaces\\teacher_website\\web-agent-testers\\runs\\arjun\\026.png"
+      }
+    }
+  ],
+  "evidence": {
+    "origin": "http://127.0.0.1:4173"
+  },
+  "provenance": {
+    "exploredAt": "2026-12-24T04:28:21.064Z",
+    "agent": "web-agent-testers (Claude Code)"
+  }
+}

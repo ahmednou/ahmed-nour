@@ -1,0 +1,92 @@
+{
+  "schema": "ecr.trace/0",
+  "id": "tom-pages-check",
+  "adapter": {
+    "id": "web-playwright",
+    "version": "0.1.0"
+  },
+  "persona": {
+    "id": "tom",
+    "profile": "Plumber, 46, checks websites on an old small iPhone between jobs, has little time.",
+    "goal": "Find out what the site offers and how to get in touch, in under two minutes.",
+    "locale": "en-GB",
+    "context": {
+      "device": "iPhone SE"
+    }
+  },
+  "params": [],
+  "invariants": [],
+  "steps": [
+    {
+      "id": "s1",
+      "action": {
+        "kind": "goto",
+        "path": "/"
+      },
+      "checkpoints": [],
+      "intent": "Open the site",
+      "evidence": {
+        "screen": "D:\\01_Programming_Workspaces\\teacher_website\\web-agent-testers\\runs\\tom\\010.png"
+      }
+    },
+    {
+      "id": "s2",
+      "action": {
+        "kind": "goto",
+        "path": "/lessons.html"
+      },
+      "checkpoints": [
+        {
+          "id": "s2-zoom-1",
+          "check": {
+            "kind": "zoom"
+          },
+          "observed": "failed"
+        }
+      ],
+      "evidence": {
+        "screen": "D:\\01_Programming_Workspaces\\teacher_website\\web-agent-testers\\runs\\tom\\011.png"
+      }
+    },
+    {
+      "id": "s3",
+      "action": {
+        "kind": "goto",
+        "path": "/exam.html"
+      },
+      "checkpoints": [],
+      "evidence": {
+        "screen": "D:\\01_Programming_Workspaces\\teacher_website\\web-agent-testers\\runs\\tom\\013.png"
+      }
+    },
+    {
+      "id": "s4",
+      "action": {
+        "kind": "goto",
+        "path": "/student.html"
+      },
+      "checkpoints": [],
+      "evidence": {
+        "screen": "D:\\01_Programming_Workspaces\\teacher_website\\web-agent-testers\\runs\\tom\\014.png"
+      }
+    },
+    {
+      "id": "s5",
+      "action": {
+        "kind": "goto",
+        "path": "/teacher.html"
+      },
+      "checkpoints": [],
+      "evidence": {
+        "screen": "D:\\01_Programming_Workspaces\\teacher_website\\web-agent-testers\\runs\\tom\\015.png"
+      }
+    }
+  ],
+  "evidence": {
+    "origin": "http://127.0.0.1:4173"
+  },
+  "provenance": {
+    "exploredAt": "2026-12-24T04:28:14.369Z",
+    "agent": "web-agent-testers (Claude Code)"
+  }
+}

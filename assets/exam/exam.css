@@ -1421,18 +1421,21 @@ html {
 }
 
 .register-toggle-link {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 100%;
-  margin-top: 14px;
-  background: none;
-  border: none;
+  min-height: 44px;
+  padding: 10px 12px;
+  margin-top: 12px;
+  background: #eff6ff;
+  border: 1.5px dashed #93c5fd;
+  border-radius: 10px;
   color: var(--primary);
   font-family: inherit;
-  font-size: 0.86rem;
+  font-size: 0.88rem;
   font-weight: 900;
   cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 4px;
 }
 
 /* Student Profile 3-Stat Grid & Empty State */
@@ -3572,4 +3575,183 @@ body.cal-modal-open {
   .cal-dual-tab-val {
     font-size: 0.74rem;
   }
+}
+
+/* Portal Polish, Phone Choice Pills & Compact Exam Notice */
+.nowrap-arrow {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.topbar-home-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 800;
+  text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.phone-choice-pills {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.phone-choice-pill {
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1.5px solid var(--slate-200);
+  background: #f8fafc;
+  color: var(--slate-900);
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 900;
+  cursor: pointer;
+  white-space: normal;
+  line-height: 1.35;
+}
+
+.phone-choice-pill.active {
+  background: #0e2a47;
+  color: #ffffff;
+  border-color: #0e2a47;
+}
+
+.caution-head-strip {
+  background: #fffbeb;
+  border: 1.5px solid var(--amber);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  color: #78350f;
+  font-size: 0.84rem;
+  line-height: 1.65;
+}
+
+.caution-head-strip details {
+  margin-top: 6px;
+}
+
+.caution-head-strip summary {
+  font-weight: 900;
+  cursor: pointer;
+  color: #92400e;
+  list-style: none;
+  min-height: 28px;
+}
+
+.caution-head-strip ul {
+  margin: 6px 18px 0 0;
+}
+
+.reg-top-back {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--slate-200);
+}
+
+/* Teacher Command Center Selector & 2-Column Exam Grid */
+.cmd-context-bar {
+  background: #ffffff;
+  border: 1.5px solid #0e2a47;
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cmd-context-label {
+  font-size: 0.84rem;
+  font-weight: 900;
+  color: #0e2a47;
+  white-space: nowrap;
+}
+
+.cmd-context-bar .exam-input {
+  flex: 1 1 240px;
+  width: auto;
+  min-width: 0;
+}
+
+.cmd-exams-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 720px) {
+  .cmd-exams-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.cmd-exam-card {
+  background: #ffffff;
+  border: 1.5px solid var(--slate-200);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.cmd-exam-card.is-live {
+  border-right: 4px solid #0f9d58;
+}
+
+.cmd-exam-card.is-scheduled {
+  border-right: 4px solid #1d4ed8;
+}
+
+.cmd-exam-card.is-selected {
+  border-color: #0e2a47;
+  background: #f8fbff;
+  box-shadow: 0 0 0 2px rgba(29, 78, 216, 0.14);
+}
+
+/* Teacher Grading Card Collapsed Steps Toggle */
+.steps-toggle-details {
+  margin-top: 12px;
+}
+
+.steps-toggle-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.steps-toggle-summary::-webkit-details-marker {
+  display: none;
+}
+
+.steps-toggle-body {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }

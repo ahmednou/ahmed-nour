@@ -1,11 +1,11 @@
 import {
-  normalizeEgyptPhone,
   escapeHtml,
   validateFullNameAr,
   validateStudentPin,
+  validateStudentPhones,
   normalizeArabicName,
   classifyAttemptLifecycle
-} from '../core/exam-core.js';
+} from '../core/exam-core.js?v=20261224a';
 import { EGYPT_GRADES, getGradeLabel } from '../core/grades.js';
 
 const el = (id) => document.getElementById(id);
@@ -117,8 +117,9 @@ async function openStudentProfileModal(student, getSupabase) {
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
       ${student.grade_level ? `<span class="badge badge-info">${escapeHtml(getGradeLabel(student.grade_level))}</span>` : '<span class="badge badge-warn">الصف غير محدد</span>'}
-      <span class="badge">الطالب: <span class="math-ltr">${escapeHtml(student.student_phone)}</span></span>
-      <span class="badge">ولي الأمر: <span class="math-ltr">${escapeHtml(student.guardian_phone)}</span></span>
+      ${student.student_phone === student.guardian_phone
+        ? `<span class="badge">ولي الأمر والطالب: <span class="math-ltr">${escapeHtml(student.guardian_phone)}</span></span>`
+        : `<span class="badge">الطالب: <span class="math-ltr">${escapeHtml(student.student_phone)}</span></span><span class="badge">ولي الأمر: <span class="math-ltr">${escapeHtml(student.guardian_phone)}</span></span>`}
       <span class="badge">PIN: <code class="math-ltr">${escapeHtml(student.pin_code)}</code></span>
     </div>
     <h4 style="font-size:0.95rem;font-weight:900;margin-top:12px;">سجل الامتحانات (${(attempts ?? []).length})</h4>
@@ -128,6 +129,7 @@ async function openStudentProfileModal(student, getSupabase) {
 }
 
 function openEditStudentModal(student, state, { getSupabase, refreshAll }) {
+  const sharedPhoneInitial = Boolean(student.student_phone && student.student_phone === student.guardian_phone);
   const modal = showModal(`
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
       <h3 style="font-size:1.1rem;font-weight:900;">تعديل بيانات الطالب</h3>
@@ -137,10 +139,16 @@ function openEditStudentModal(student, state, { getSupabase, refreshAll }) {
     <input id="edit-stu-name" class="exam-input" value="${escapeHtml(student.full_name)}" />
     <label class="field-label">الصف الدراسي</label>
     <select id="edit-stu-grade" class="exam-input"></select>
-    <label class="field-label">هاتف الطالب</label>
-    <input id="edit-stu-phone" class="exam-input math-ltr" value="${escapeHtml(student.student_phone)}" />
     <label class="field-label">هاتف ولي الأمر</label>
     <input id="edit-stu-guardian" class="exam-input math-ltr" value="${escapeHtml(student.guardian_phone)}" />
+    <label style="display:inline-flex;align-items:center;gap:8px;margin-top:8px;font-size:0.84rem;font-weight:800;cursor:pointer;">
+      <input type="checkbox" id="edit-stu-uses-guardian" ${sharedPhoneInitial ? 'checked' : ''} />
+      <span>الطالب بدون رقم شخصي (استخدام رقم ولي الأمر فقط)</span>
+    </label>
+    <div id="edit-stu-phone-wrap" class="${sharedPhoneInitial ? 'hidden' : ''}">
+      <label class="field-label">هاتف الطالب</label>
+      <input id="edit-stu-phone" class="exam-input math-ltr" value="${escapeHtml(student.student_phone)}" ${sharedPhoneInitial ? 'disabled' : ''} />
+    </div>
     <label class="field-label">الكود السري (PIN)</label>
     <input id="edit-stu-pin" class="exam-input math-ltr" maxlength="6" value="${escapeHtml(student.pin_code)}" />
     <p id="edit-stu-err" style="color:var(--rose);font-weight:800;font-size:0.84rem;margin-top:8px;"></p>
@@ -152,6 +160,16 @@ function openEditStudentModal(student, state, { getSupabase, refreshAll }) {
 
   populateGradeOptions(modal.querySelector('#edit-stu-grade'), student.grade_level || '');
   modal.querySelectorAll('.close-modal-btn').forEach((b) => { b.onclick = () => modal.remove(); });
+  const editSharedChk = modal.querySelector('#edit-stu-uses-guardian');
+  const editPhoneWrap = modal.querySelector('#edit-stu-phone-wrap');
+  const editPhoneInp = modal.querySelector('#edit-stu-phone');
+  if (editSharedChk && editPhoneWrap && editPhoneInp) {
+    editSharedChk.onchange = () => {
+      const onlyParent = editSharedChk.checked;
+      editPhoneWrap.classList.toggle('hidden', onlyParent);
+      editPhoneInp.disabled = onlyParent;
+    };
+  }
 
   const saveBtn = modal.querySelector('#btn-save-stu-edit');
   saveBtn.onclick = async () => {
@@ -160,8 +178,11 @@ function openEditStudentModal(student, state, { getSupabase, refreshAll }) {
     errEl.textContent = '';
     const fullName = modal.querySelector('#edit-stu-name').value.trim();
     const gradeLevel = modal.querySelector('#edit-stu-grade').value;
-    const studentPhone = normalizeEgyptPhone(modal.querySelector('#edit-stu-phone').value);
-    const guardianPhone = normalizeEgyptPhone(modal.querySelector('#edit-stu-guardian').value);
+    const phoneCheck = validateStudentPhones({
+      studentPhone: modal.querySelector('#edit-stu-phone').value,
+      guardianPhone: modal.querySelector('#edit-stu-guardian').value,
+      usesGuardianPhone: Boolean(editSharedChk && editSharedChk.checked)
+    });
     const pinRes = validateStudentPin(modal.querySelector('#edit-stu-pin').value);
 
     if (!validateFullNameAr(fullName)) {
@@ -176,8 +197,8 @@ function openEditStudentModal(student, state, { getSupabase, refreshAll }) {
       errEl.textContent = 'هذا الاسم مسجّل بالفعل لطالب آخر.';
       return;
     }
-    if (!studentPhone || !guardianPhone || studentPhone === guardianPhone) {
-      errEl.textContent = 'تأكد من صحة أرقام الهواتف المصرية وأنها مختلفة.';
+    if (!phoneCheck.ok) {
+      errEl.textContent = phoneCheck.error;
       return;
     }
     if (!pinRes.ok) {
@@ -192,8 +213,8 @@ function openEditStudentModal(student, state, { getSupabase, refreshAll }) {
         .update({
           full_name: fullName.replace(/\s+/g, ' '),
           grade_level: gradeLevel,
-          student_phone: studentPhone,
-          guardian_phone: guardianPhone,
+          student_phone: phoneCheck.studentPhone,
+          guardian_phone: phoneCheck.guardianPhone,
           pin_code: pinRes.pin
         })
         .eq('id', student.id);
@@ -260,10 +281,11 @@ export function renderStudents(state, ctx = {}) {
   for (const s of filtered) {
     const tr = document.createElement('tr');
     const gradeTxt = s.grade_level ? getGradeLabel(s.grade_level) : '—';
+    const isSharedPhone = Boolean(s.student_phone && s.student_phone === s.guardian_phone);
     tr.innerHTML = `
       <td><strong>${escapeHtml(s.full_name)}</strong></td>
       <td><span class="badge ${s.grade_level ? 'badge-info' : ''}">${escapeHtml(gradeTxt)}</span></td>
-      <td><span class="math-ltr">${escapeHtml(s.student_phone)}</span></td>
+      <td>${isSharedPhone ? '<span class="badge badge-info">📱 نفس رقم ولي الأمر</span>' : `<span class="math-ltr">${escapeHtml(s.student_phone)}</span>`}</td>
       <td><span class="math-ltr">${escapeHtml(s.guardian_phone)}</span></td>
       <td><span class="math-ltr"><code>${escapeHtml(s.pin_code)}</code></span></td>
       <td>
@@ -343,18 +365,39 @@ export function wireStudentEvents(state, ctx) {
   }
   el('stu-search').oninput = () => renderStudents(state, ctx);
 
+  const addSharedChk = el('stu-uses-guardian');
+  if (addSharedChk) {
+    addSharedChk.onchange = () => {
+      const onlyParent = addSharedChk.checked;
+      const phoneEl = el('stu-phone');
+      if (phoneEl) {
+        phoneEl.disabled = onlyParent;
+        phoneEl.classList.toggle('hidden', onlyParent);
+        if (onlyParent) phoneEl.value = '';
+      }
+    };
+  }
+
   const addStuBtn = el('btn-add-stu');
   addStuBtn.onclick = async () => {
     if (addStuBtn.disabled) return;
     el('stu-msg').textContent = '';
     const fullName = el('stu-name').value.trim().replace(/\s+/g, ' ');
     const gradeLevel = el('stu-grade')?.value ?? '';
-    const studentPhone = normalizeEgyptPhone(el('stu-phone').value);
-    const guardianPhone = normalizeEgyptPhone(el('stu-guardian').value);
+    const phoneCheck = validateStudentPhones({
+      studentPhone: el('stu-phone').value,
+      guardianPhone: el('stu-guardian').value,
+      usesGuardianPhone: Boolean(addSharedChk && addSharedChk.checked)
+    });
 
-    if (!validateFullNameAr(fullName) || !studentPhone || !guardianPhone || studentPhone === guardianPhone) {
+    if (!validateFullNameAr(fullName)) {
       el('stu-msg').style.color = 'var(--rose)';
-      el('stu-msg').textContent = 'تأكد من الاسم ثلاثياً وأرقام الهواتف المصرية الصحيحة والمختلفة.';
+      el('stu-msg').textContent = 'اكتب اسم الطالب ثلاثياً على الأقل (٣ كلمات صحيحة).';
+      return;
+    }
+    if (!phoneCheck.ok) {
+      el('stu-msg').style.color = 'var(--rose)';
+      el('stu-msg').textContent = phoneCheck.error;
       return;
     }
 
@@ -371,8 +414,8 @@ export function wireStudentEvents(state, ctx) {
       const { error } = await ctx.getSupabase().from('students').insert({
         full_name: fullName,
         grade_level: gradeLevel,
-        student_phone: studentPhone,
-        guardian_phone: guardianPhone,
+        student_phone: phoneCheck.studentPhone,
+        guardian_phone: phoneCheck.guardianPhone,
         pin_code: '0000'
       });
       if (error) {
@@ -388,6 +431,10 @@ export function wireStudentEvents(state, ctx) {
       if (el('stu-grade')) el('stu-grade').value = '';
       el('stu-phone').value = '';
       el('stu-guardian').value = '';
+      if (addSharedChk) {
+        addSharedChk.checked = false;
+        addSharedChk.onchange();
+      }
     } finally {
       addStuBtn.disabled = false;
     }

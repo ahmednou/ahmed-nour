@@ -1,5 +1,5 @@
-import { escapeHtml, normalizeExamShortCode, normalizeMaxCheatExits, classifyExamScheduleStatus } from '../core/exam-core.js';
-import { renderMathInlineHtml, renderModelAnswerBlocksHtml } from '../core/math-html.js';
+import { escapeHtml, normalizeExamShortCode, normalizeMaxCheatExits, classifyExamScheduleStatus } from '../core/exam-core.js?v=20261224a';
+import { renderMathInlineHtml, renderModelAnswerBlocksHtml } from '../core/math-html.js?v=20261224a';
 import { EGYPT_GRADES } from '../core/grades.js';
 import { openExamCalendarPicker, formatTriggerDateAr } from './calendar-picker.js';
 

@@ -1,10 +1,15 @@
 import { EXAM_CONFIG } from '../core/config.js';
-import { escapeHtml, classifyAttemptLifecycle, classifyExamScheduleStatus } from '../core/exam-core.js';
-import { renderStudents, wireStudentEvents } from './students.js?v=20261222b';
-import { renderExams, wireExamEvents } from './exams.js?v=20261222b';
-import { renderReviewWorkspace, stopActiveRecorder, stopLiveAutoRefresh } from './review.js';
-import { renderTimingsForAttempt } from './timings.js';
-import { loadApiKeysPanel, wireApiKeyEvents } from './keys.js';
+import {
+  escapeHtml,
+  classifyAttemptLifecycle,
+  classifyExamScheduleStatus,
+  selectCommandCenterExams
+} from '../core/exam-core.js?v=20261224a';
+import { renderStudents, wireStudentEvents } from './students.js?v=20261224a';
+import { renderExams, wireExamEvents } from './exams.js?v=20261224a';
+import { renderReviewWorkspace, stopActiveRecorder, stopLiveAutoRefresh } from './review.js?v=20261224a';
+import { renderTimingsForAttempt } from './timings.js?v=20261224a';
+import { loadApiKeysPanel, wireApiKeyEvents } from './keys.js?v=20261224a';
 
 let supabase = null;
 let authInitialized = false;
@@ -171,19 +176,33 @@ function renderCommandCenter() {
   }).join('');
 
   const allExamsList = state.exams ?? [];
+  const selectedExamObj = allExamsList.find((ex) => ex.id === state.selectedExamId) || null;
+  const cmdExamOptions = allExamsList.map((ex) => {
+    const st = classifyExamScheduleStatus(ex);
+    const stLabel =
+      st === 'live'
+        ? 'مفتوح الآن'
+        : st === 'scheduled'
+          ? 'مجدول'
+          : st === 'closed'
+            ? 'منتهي'
+            : 'مسودة';
+    return `<option value="${escapeHtml(ex.id)}" ${ex.id === state.selectedExamId ? 'selected' : ''}>${escapeHtml(ex.title)} (${stLabel})</option>`;
+  }).join('');
+
   const draftExams = allExamsList.filter((ex) => classifyExamScheduleStatus(ex) === 'draft');
-  const openExamsHtml = allExamsList.filter((ex) => ex.is_published).slice(0, 3).map((ex) => {
+  const visibleExams = selectCommandCenterExams(allExamsList);
+  const openExamsHtml = visibleExams.map((ex) => {
     const link = ex.short_code
       ? `https://ahmednou.github.io/ahmed-nour/e/?c=${encodeURIComponent(ex.short_code)}`
       : `https://ahmednou.github.io/ahmed-nour/exam.html?exam=${encodeURIComponent(ex.id)}`;
     const st = classifyExamScheduleStatus(ex);
     const stBadge = st === 'scheduled'
       ? '<span class="badge badge-info">📅 مجدول</span>'
-      : st === 'closed'
-        ? '<span class="badge badge-danger">🔒 منتهي</span>'
-        : '<span class="badge badge-ok">🟢 مفتوح الآن</span>';
+      : '<span class="badge badge-ok">🟢 مفتوح الآن</span>';
+    const isSel = ex.id === state.selectedExamId;
     return `
-      <div class="review-queue-card" style="margin-bottom:8px;">
+      <div class="cmd-exam-card ${st === 'live' ? 'is-live' : 'is-scheduled'}${isSel ? ' is-selected' : ''}">
         <div>
           <strong style="font-size:0.92rem;">${escapeHtml(ex.title)}</strong>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:0.78rem;color:var(--slate-600);margin-top:4px;">
@@ -193,7 +212,7 @@ function renderCommandCenter() {
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           <button type="button" class="btn-secondary cmd-copy-exam-btn" data-url="${escapeHtml(link)}" style="padding:6px 10px;font-size:0.8rem;">نسخ الرابط</button>
-          <button type="button" class="btn-secondary cmd-pick-exam-btn" data-exam-id="${escapeHtml(ex.id)}" style="padding:6px 10px;font-size:0.8rem;">عرض المحاولات</button>
+          <button type="button" class="btn-secondary cmd-pick-exam-btn" data-exam-id="${escapeHtml(ex.id)}" ${isSel ? 'disabled style="padding:6px 10px;font-size:0.8rem;opacity:0.75;cursor:default;"' : 'style="padding:6px 10px;font-size:0.8rem;"'}>${isSel ? '✓ معروض حالياً' : 'عرض المحاولات'}</button>
         </div>
       </div>
     `;
@@ -213,6 +232,11 @@ function renderCommandCenter() {
 
   const keysLeft = state.apiKeysData?.summary?.remaining ?? null;
   host.innerHTML = `
+    <div class="cmd-context-bar">
+      <label for="cmd-exam-select" class="cmd-context-label">الامتحان المعروض في الإحصائيات:</label>
+      <select id="cmd-exam-select" class="exam-input">${cmdExamOptions || '<option value="">لا توجد امتحانات</option>'}</select>
+    </div>
+
     <div class="radar-strip">
       <div class="radar-dot-wrap"><span class="radar-ring"></span><span class="radar-dot"></span></div>
       <div style="min-width:0;flex:1;">
@@ -230,7 +254,7 @@ function renderCommandCenter() {
     </div>
 
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-      <h2 style="font-size:1rem;font-weight:900;">آخر المحاولات للامتحان المختار</h2>
+      <h2 style="font-size:1rem;font-weight:900;">آخر المحاولات${selectedExamObj ? `: ${escapeHtml(selectedExamObj.title)}` : ' للامتحان المختار'}</h2>
       <button type="button" class="btn-secondary" id="btn-cmd-go-review" style="padding:6px 10px;font-size:0.8rem;">فتح شاشة التصحيح الكاملة</button>
     </div>
     <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px;">
@@ -238,12 +262,20 @@ function renderCommandCenter() {
     </div>
 
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-      <h2 style="font-size:1rem;font-weight:900;">الامتحانات المنشورة والمجدولة</h2>
+      <h2 style="font-size:1rem;font-weight:900;">الامتحانات المفتوحة الآن والمجدولة</h2>
       ${keysLeft !== null ? `<span class="badge badge-info">رصيد AI المتبقي: ${escapeHtml(keysLeft)}</span>` : ''}
     </div>
     ${draftsBannerHtml}
-    ${openExamsHtml || '<div class="empty-state-box">لا توجد امتحانات منشورة حالياً.</div>'}
+    ${openExamsHtml ? `<div class="cmd-exams-grid">${openExamsHtml}</div>` : '<div class="empty-state-box">لا توجد امتحانات مفتوحة أو مجدولة حالياً.</div>'}
   `;
+
+  el('cmd-exam-select')?.addEventListener('change', (e) => {
+    const nextExamId = e.target.value;
+    if (window.location.hash.startsWith('#attempt=')) {
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+    loadAttemptsForExam(nextExamId);
+  });
 
   el('btn-cmd-open-drafts')?.addEventListener('click', () => {
     const sel = el('exam-status-filter');
@@ -385,7 +417,11 @@ async function refreshAll() {
   if (exRes.error) errs.push(`تعذر تحميل الامتحانات: ${exRes.error.message}`);
   else state.exams = exRes.data ?? [];
   showDashError(errs.join(' — '));
-  if (!state.selectedExamId && state.exams[0]) state.selectedExamId = state.exams[0].id;
+  const selectedStillExists = state.selectedExamId && state.exams.some((ex) => ex.id === state.selectedExamId);
+  if (!selectedStillExists && state.exams.length > 0) {
+    const firstLive = state.exams.find((ex) => classifyExamScheduleStatus(ex) === 'live');
+    state.selectedExamId = (firstLive || state.exams[0]).id;
+  }
   renderStudents(state, ctx);
   renderExams(state, ctx);
   await Promise.all([loadAttemptsForExam(state.selectedExamId), loadApiKeysPanel(state, ctx)]);

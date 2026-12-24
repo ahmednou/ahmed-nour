@@ -385,3 +385,41 @@ export function sanitizeStudentProfilePatch(input: unknown): Record<string, stri
   if (typeof src.hide_from_honor_board === 'boolean') patch.hide_from_honor_board = src.hide_from_honor_board;
   return patch;
 }
+
+export function validateStudentPhones(opts: {
+  studentPhone?: unknown;
+  guardianPhone?: unknown;
+  usesGuardianPhone?: unknown;
+}): { ok: boolean; studentPhone: string | null; guardianPhone: string | null; error: string } {
+  const usesGuardian = opts?.usesGuardianPhone === true;
+  const guardian = normalizeEgyptPhone(opts?.guardianPhone);
+  if (!guardian) {
+    return {
+      ok: false,
+      studentPhone: null,
+      guardianPhone: null,
+      error: 'اكتب رقم هاتف ولي الأمر المصري بشكل صحيح.'
+    };
+  }
+  if (usesGuardian) {
+    return { ok: true, studentPhone: guardian, guardianPhone: guardian, error: '' };
+  }
+  const student = normalizeEgyptPhone(opts?.studentPhone);
+  if (!student) {
+    return {
+      ok: false,
+      studentPhone: null,
+      guardianPhone: guardian,
+      error: 'اكتب رقم هاتف مصري صحيح.'
+    };
+  }
+  if (student === guardian) {
+    return {
+      ok: false,
+      studentPhone: student,
+      guardianPhone: guardian,
+      error: 'رقم ولي الأمر يجب أن يكون مختلفاً عن رقم الطالب.'
+    };
+  }
+  return { ok: true, studentPhone: student, guardianPhone: guardian, error: '' };
+}

@@ -13,9 +13,10 @@ import {
   buildWhatsAppExamReport,
   isModelAnswerUnlocked,
   normalizeRotationDeg,
-  computeRotatedBoxSize
-} from '../core/exam-core.js';
-import { renderMathInlineHtml, renderModelAnswerBlocksHtml } from '../core/math-html.js';
+  computeRotatedBoxSize,
+  shouldTriggerCardSwipe
+} from '../core/exam-core.js?v=20261224a';
+import { renderMathInlineHtml, renderModelAnswerBlocksHtml, formatCorrectAnswerValue } from '../core/math-html.js?v=20261224a';
 
 const el = (id) => document.getElementById(id);
 let reviewRenderSeq = 0;
@@ -172,8 +173,16 @@ function formatStudentAnswerText(ans) {
   return '<span style="color:var(--slate-500);">بدون إجابة نصية</span>';
 }
 
-function formatModelAnswerHtml(ans) {
-  return renderModelAnswerBlocksHtml(ans.correct_answer, ans.reference_steps);
+function formatModelFinalOnlyHtml(ans) {
+  if (!formatCorrectAnswerValue(ans.correct_answer).trim()) {
+    return '<div class="model-box"><div class="model-final">انظر خطوات الحل بالأسفل</div></div>';
+  }
+  return renderModelAnswerBlocksHtml(ans.correct_answer, '');
+}
+
+function formatModelStepsOnlyHtml(ans) {
+  if (!String(ans.reference_steps ?? '').trim()) return '';
+  return renderModelAnswerBlocksHtml('', ans.reference_steps);
 }
 
 function openPhotoLightbox(url, opts = {}) {
@@ -564,7 +573,7 @@ function buildWhatsAppSharePanel(state, attempt) {
         <span class="math-ltr wa-phone-sub">${escapeHtml(guardianPhone || 'غير مسجل')}</span>
       </button>
       <button type="button" class="wa-tab-btn" data-wa-rec="student">
-        🎓 الطالب
+        ${studentPhone && guardianPhone && studentPhone === guardianPhone ? '🎓 الطالب (نفس رقم ولي الأمر)' : '🎓 الطالب'}
         <span class="math-ltr wa-phone-sub">${escapeHtml(studentPhone || 'غير مسجل')}</span>
       </button>
     </div>
@@ -1172,16 +1181,25 @@ async function buildQuestionCardElement(
         </div>
 
         <div class="tinder-model-wrap">
-          <div style="font-size:0.86rem;color:#065f46;font-weight:900;margin-bottom:6px;">نموذج الإجابة والخطوات:</div>
-          ${formatModelAnswerHtml(ans)}
+          <div style="font-size:0.86rem;color:#065f46;font-weight:900;margin-bottom:6px;">الإجابة الصحيحة:</div>
+          ${formatModelFinalOnlyHtml(ans)}
         </div>
       </div>
 
-      ${ans.ai_question_for_teacher ? `<div class="tinder-ai-question">❓ سؤال AI للمعلم: ${renderBiDiPromptHtml(ans.ai_question_for_teacher)}</div>` : ''}
-      <div class="tinder-ai-feedback"><strong>تعليق AI:</strong> ${renderBiDiPromptHtml(ans.ai_feedback_ar || '-')}</div>
-
-      <div class="teacher-note-panel"></div>
       <div class="tinder-score-section"></div>
+
+      <details class="steps-toggle-details">
+        <summary class="btn-secondary steps-toggle-summary">
+          <span>📖 عرض خطوات الحل والملاحظات</span>
+          <span aria-hidden="true">▾</span>
+        </summary>
+        <div class="steps-toggle-body">
+          ${formatModelStepsOnlyHtml(ans) || '<div style="font-size:0.86rem;color:var(--slate-500);">لا توجد خطوات مسجّلة لهذا السؤال.</div>'}
+          ${ans.ai_question_for_teacher ? `<div class="tinder-ai-question">❓ سؤال AI للمعلم: ${renderBiDiPromptHtml(ans.ai_question_for_teacher)}</div>` : ''}
+          <div class="tinder-ai-feedback"><strong>تعليق AI:</strong> ${renderBiDiPromptHtml(ans.ai_feedback_ar || '-')}</div>
+          <div class="teacher-note-panel"></div>
+        </div>
+      </details>
     </div>
 
     ${showNav ? `
@@ -1274,18 +1292,35 @@ async function buildQuestionCardElement(
 
     let touchStartX = 0;
     let touchStartY = 0;
+    let touchStartMs = 0;
+    let isMultiTouch = false;
+    let startedInteractive = false;
     card.addEventListener('touchstart', (e) => {
-      if (e.touches.length !== 1) return;
+      isMultiTouch = e.touches.length !== 1;
+      startedInteractive = Boolean(
+        e.target &&
+          e.target.closest &&
+          e.target.closest('button, a, input, textarea, select, summary, canvas, img, .score-pills-grid, .teacher-note-panel, .photo-inline-tools, .eq-line, .model-steps')
+      );
+      if (isMultiTouch) return;
       touchStartX = e.touches[0].clientX;
       touchStartY = e.touches[0].clientY;
+      touchStartMs = Date.now();
+    }, { passive: true });
+    card.addEventListener('touchmove', (e) => {
+      if (e.touches.length > 1) isMultiTouch = true;
     }, { passive: true });
     card.addEventListener('touchend', (e) => {
       if (e.changedTouches.length !== 1) return;
-      const dx = e.changedTouches[0].clientX - touchStartX;
-      const dy = e.changedTouches[0].clientY - touchStartY;
-      if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
-      if (dx < 0) onNext();
-      else if (!isFirst) onPrev();
+      const dir = shouldTriggerCardSwipe({
+        dx: e.changedTouches[0].clientX - touchStartX,
+        dy: e.changedTouches[0].clientY - touchStartY,
+        elapsedMs: Date.now() - touchStartMs,
+        isMultiTouch,
+        startedInteractive
+      });
+      if (dir === 'next') onNext();
+      else if (dir === 'prev' && !isFirst) onPrev();
     }, { passive: true });
   }
 

@@ -1,4 +1,4 @@
-import { escapeHtml, validateApiKeyFormInput } from '../core/exam-core.js';
+import { escapeHtml, validateApiKeyFormInput } from '../core/exam-core.js?v=20261224a';
 
 const el = (id) => document.getElementById(id);
 let keysLoadSeq = 0;

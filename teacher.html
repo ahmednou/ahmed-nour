@@ -10,7 +10,7 @@
   <meta name="theme-color" content="#0e2a47">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <link rel="stylesheet" href="assets/style.css">
-  <link rel="stylesheet" href="assets/exam/exam.css?v=20261222c">
+  <link rel="stylesheet" href="assets/exam/exam.css?v=20261224a">
 </head>
 <body class="exam-body">
   <div class="teacher-shell">
@@ -22,7 +22,10 @@
           <div id="teacher-email" style="font-size:0.75rem;color:#cbd5e1;"></div>
         </div>
       </div>
-      <button id="btn-logout" type="button" class="btn-secondary hidden" style="padding:6px 12px;">تسجيل خروج</button>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <a href="index.html" class="topbar-home-link">الرئيسية</a>
+        <button id="btn-logout" type="button" class="btn-secondary hidden" style="padding:6px 12px;">تسجيل خروج</button>
+      </div>
     </header>
 
     <section id="gate-login" class="exam-card" style="max-width:440px;margin:40px auto;">
@@ -62,9 +65,13 @@
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;">
           <input id="stu-name" class="exam-input" placeholder="اسم الطالب ثلاثي">
           <select id="stu-grade" class="exam-input"></select>
-          <input id="stu-phone" class="exam-input math-ltr" placeholder="هاتف الطالب (010...)">
           <input id="stu-guardian" class="exam-input math-ltr" placeholder="هاتف ولي الأمر (010...)">
+          <input id="stu-phone" class="exam-input math-ltr" placeholder="هاتف الطالب (010...)">
         </div>
+        <label style="display:inline-flex;align-items:center;gap:8px;margin-top:8px;font-size:0.84rem;font-weight:800;cursor:pointer;">
+          <input type="checkbox" id="stu-uses-guardian">
+          <span>الطالب بدون رقم شخصي (استخدام رقم ولي الأمر فقط)</span>
+        </label>
         <button id="btn-add-stu" type="button" class="btn-primary" style="margin-top:10px;max-width:220px;">حفظ الطالب</button>
         <p id="stu-msg" style="font-size:0.84rem;font-weight:800;margin-top:6px;"></p>
 
@@ -224,7 +231,7 @@
     </nav>
   </div>
 
-  <script type="module" src="assets/teacher/main.js?v=20261222c"></script>
+  <script type="module" src="assets/teacher/main.js?v=20261224a"></script>
   <script>if ('serviceWorker' in navigator) { navigator.serviceWorker.register('./sw.js').catch(function () {}); }</script>
 </body>
 </html>

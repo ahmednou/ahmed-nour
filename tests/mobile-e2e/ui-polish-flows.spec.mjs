@@ -1,0 +1,250 @@
+import { test, expect } from '@playwright/test';
+import {
+  attachPageMonitors,
+  assertNoHorizontalOverflow,
+  installExamMocks,
+  MOCK_EXAM_ID
+} from './helpers/mock-exam.mjs';
+
+test.describe('Frozen Regression Suite — UI Polish, Parent-Phone-Only, Command Center & Mobile Grading', () => {
+  test('Main portal (/): >=24px register toggle, specific validation, top back button & parent-phone-only signup', async ({ page }) => {
+    const monitors = attachPageMonitors(page);
+    const tracker = await installExamMocks(page);
+
+    await page.goto('/index.html', { waitUntil: 'load' });
+    await assertNoHorizontalOverflow(page, 'portal-login');
+
+    const regBtn = page.locator('#open-register-btn');
+    const box = await regBtn.boundingBox();
+    expect(box && box.height, 'register toggle height must be >= 24px').toBeGreaterThanOrEqual(24);
+
+    // Specific short phone error
+    await page.fill('#portal-identifier', '01012');
+    await page.fill('#portal-secret', '12');
+    await page.click('#btn-portal-login');
+    await expect(page.locator('#portal-login-error')).toContainText('١١ رقماً');
+
+    // Open register mode -> back button visible above fold -> switch to parent-phone-only
+    await regBtn.click();
+    await expect(page.locator('#back-to-login-btn')).toBeVisible();
+    await assertNoHorizontalOverflow(page, 'portal-register');
+
+    await page.fill('#reg-name', 'يوسف محمد علي');
+    await page.selectOption('#reg-grade', '1s');
+    await page.fill('#reg-guardian', '01098765432');
+    await page.click('#portal-has-phone-no');
+    await expect(page.locator('#reg-phone')).toBeHidden();
+    await page.fill('#reg-pin', '4321');
+    await page.fill('#reg-pin2', '4321');
+
+    // Prevent leaving page on redirect assertion by intercepting navigation or waiting for payload
+    await Promise.all([
+      page.waitForURL(/student\.html/, { timeout: 10000 }),
+      page.click('#btn-portal-register')
+    ]);
+
+    expect(tracker.dashboardCalls.length).toBeGreaterThan(0);
+    const regCall = tracker.dashboardCalls.find((c) => c.action === 'register');
+    expect(regCall).toBeTruthy();
+    expect(regCall.uses_guardian_phone).toBe(true);
+    expect(regCall.student_phone).toBe('01098765432');
+    expect(regCall.guardian_phone).toBe('01098765432');
+    monitors.assertClean();
+  });
+
+  test('Exam entry (/exam.html): home link hides in gate/exam, compact notice, parent-phone-only register', async ({ page }) => {
+    const monitors = attachPageMonitors(page);
+    const tracker = await installExamMocks(page);
+
+    await page.goto(`/exam.html?exam=${MOCK_EXAM_ID}`, { waitUntil: 'load' });
+    await expect(page.locator('#btn-exam-home')).toBeVisible();
+    await assertNoHorizontalOverflow(page, 'exam-login');
+
+    await page.fill('#inp-name', 'عمر طارق إبراهيم');
+    await page.selectOption('#inp-grade', '1s');
+    await page.fill('#inp-guardian', '01123456789');
+    await page.click('#exam-has-phone-no');
+    await expect(page.locator('#inp-phone')).toBeHidden();
+    await page.fill('#inp-reg-pin', '5678');
+    await page.fill('#inp-reg-pin2', '5678');
+    await page.click('#btn-start');
+
+    await expect(page.locator('#screen-gate')).toBeVisible();
+    await expect(page.locator('#btn-exam-home')).toBeHidden();
+    const gateChecks = page.locator('#screen-gate .rule-chk');
+    const gateCount = await gateChecks.count();
+    for (let i = 0; i < gateCount; i++) {
+      await gateChecks.nth(i).check();
+    }
+    await expect(page.locator('#btn-gate-start')).toBeEnabled({ timeout: 8000 });
+    await page.click('#btn-gate-start');
+    await expect(page.locator('#screen-exam')).toBeVisible();
+    await expect(page.locator('#btn-exam-home')).toBeHidden();
+    const authCall = tracker.authCalls[0];
+    expect(authCall.uses_guardian_phone).toBe(true);
+    expect(authCall.student_phone).toBe('01123456789');
+    expect(authCall.guardian_phone).toBe('01123456789');
+    monitors.assertClean();
+  });
+
+  test('Student portal (/student.html): has back-to-home link and updated phone label', async ({ page }) => {
+    const monitors = attachPageMonitors(page);
+    await page.goto('/student.html', { waitUntil: 'load' });
+    await expect(page.locator('a[href="index.html"]')).toBeVisible();
+    await expect(page.locator('#dash-login')).toContainText('ولي الأمر');
+    await assertNoHorizontalOverflow(page, 'student-login');
+    monitors.assertClean();
+  });
+
+  test('Teacher dashboard (/teacher.html): Command Center exam sync + live-first grid & Review card zero-scroll order', async ({ page }) => {
+    const monitors = attachPageMonitors(page);
+
+    const nowMs = Date.now();
+    const isoOffset = (mins) => new Date(nowMs + mins * 60000).toISOString();
+    const MOCK_EXAMS = [
+      { id: 'ex-sched-1', title: 'امتحان مجدول ٢', grade_level: '1s', short_code: '1s2', duration_minutes: 60, is_published: true, open_at: isoOffset(120), close_at: isoOffset(300), created_at: isoOffset(-5) },
+      { id: 'ex-live-1', title: 'امتحان مفتوح الآن ١', grade_level: '1s', short_code: '1s1', duration_minutes: 60, is_published: true, open_at: isoOffset(-60), close_at: isoOffset(120), created_at: isoOffset(-10) },
+      { id: 'ex-closed-1', title: 'امتحان منتهي قديم', grade_level: '3s', short_code: '3s', duration_minutes: 90, is_published: true, open_at: isoOffset(-500), close_at: isoOffset(-100), created_at: isoOffset(-20) }
+    ];
+    const MOCK_ATTEMPTS_LIVE = [
+      {
+        id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        exam_id: 'ex-live-1',
+        status: 'awaiting_teacher',
+        started_at: isoOffset(-40),
+        submitted_at: isoOffset(-10),
+        cheat_exit_count: 0,
+        student: { full_name: 'ملك ممدوح عبدالصبور', student_phone: '01012345678', guardian_phone: '01098765432' },
+        version: { version_number: 1, questions: [{ id: 'q-1', max_points: 3 }, { id: 'q-2', max_points: 1 }] },
+        answers: [
+          {
+            id: 'ans-1',
+            question_id: 'q-1',
+            selected_choice: null,
+            template_values: { x: '4' },
+            ai_score: null,
+            teacher_score: null,
+            ai_uncertain: true,
+            ai_feedback_ar: 'خطوات واضحة',
+            question: {
+              order_index: 1,
+              question_type: 'written_steps',
+              prompt_text: 'أوجد قيمة س: ٢س = ٨',
+              max_points: 3,
+              correct_answer: 'س = ٤',
+              reference_steps: '[law] اقسم الطرفين على ٢ [/law]\nالخطوة ١: س = ٤'
+            }
+          },
+          {
+            id: 'ans-2',
+            question_id: 'q-2',
+            selected_choice: '٥',
+            ai_score: 1,
+            teacher_score: 1,
+            ai_uncertain: false,
+            question: { order_index: 2, question_type: 'written_steps', prompt_text: 'سؤال ٢', max_points: 1, correct_answer: '٥', reference_steps: '' }
+          }
+        ],
+        events: []
+      }
+    ];
+
+    // Mock Supabase JS client & Auth/REST for teacher.html offline E2E check
+    await page.addInitScript(() => {
+      localStorage.setItem('sb-vwllrylmwvazedvyakfz-auth-token', JSON.stringify({
+        access_token: 'mock-jwt',
+        refresh_token: 'mock-refresh',
+        expires_at: Math.floor(Date.now() / 1000) + 3600,
+        user: { id: 'teacher-1', email: 'teacher@example.com' }
+      }));
+    });
+
+    await page.route('https://vwllrylmwvazedvyakfz.supabase.co/**', async (route) => {
+      const url = route.request().url();
+      if (url.includes('/auth/v1/user')) {
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 'teacher-1', email: 'teacher@example.com' }) });
+      }
+      if (url.includes('/rest/v1/teacher_allowlist')) {
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ email: 'teacher@example.com' }) });
+      }
+      if (url.includes('/rest/v1/students')) {
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([]) });
+      }
+      if (url.includes('/rest/v1/exams')) {
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MOCK_EXAMS) });
+      }
+      if (url.includes('/rest/v1/exam_attempts')) {
+        const isLive = url.includes('ex-live-1');
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(isLive ? MOCK_ATTEMPTS_LIVE : []) });
+      }
+      if (url.includes('/functions/v1/teacher-api-keys')) {
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ keys: [], summary: { remaining: 20 } }) });
+      }
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([]) });
+    });
+
+    await page.goto('/teacher.html', { waitUntil: 'load' });
+    await expect(page.locator('#dash-main')).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('a[href="index.html"]')).toBeVisible();
+
+    // Command center defaults to the LIVE exam (not newest scheduled) & renders live first
+    const cmdSel = page.locator('#cmd-exam-select');
+    await expect(cmdSel).toHaveValue('ex-live-1');
+    await expect(page.locator('#command-workspace')).toContainText('ملك ممدوح عبدالصبور');
+
+    const gridCards = page.locator('#command-workspace .cmd-exam-card');
+    await expect(gridCards).toHaveCount(2); // closed exam excluded
+    await expect(gridCards.nth(0)).toContainText('امتحان مفتوح الآن ١');
+
+    // Switching Command Center dropdown clears/updates attempts list
+    await cmdSel.selectOption('ex-sched-1');
+    await expect(page.locator('#command-workspace')).toContainText('لا توجد محاولات مسجّلة');
+
+    // Switch back to live exam & wait for attempts to reload, then open mobile grading card
+    await cmdSel.selectOption('ex-live-1');
+    await expect(page.locator('#command-workspace')).toContainText('ملك ممدوح عبدالصبور');
+    await page.locator('.cmd-open-att-btn').first().click();
+    await expect(page.locator('.tinder-card')).toBeVisible();
+
+    // Right answer visible immediately, steps hidden inside collapsed <details>, score pills ABOVE <details>
+    await expect(page.locator('.tinder-model-wrap .model-final')).toContainText('س = ٤');
+    const stepsDetails = page.locator('.tinder-card details.steps-toggle-details');
+    await expect(stepsDetails).toBeVisible();
+    await expect(stepsDetails).not.toHaveAttribute('open', '');
+
+    const scoreBox = await page.locator('.tinder-score-section').boundingBox();
+    const detailsBox = await stepsDetails.boundingBox();
+    expect(scoreBox && detailsBox && scoreBox.y < detailsBox.y, 'grade controls must appear above collapsed steps').toBe(true);
+
+    const canSynthTouch = await page.evaluate(() => {
+      try {
+        new Touch({ identifier: 0, target: document.body, clientX: 0, clientY: 0 });
+        return true;
+      } catch (_e) {
+        return false;
+      }
+    });
+    if (canSynthTouch) {
+      // Small 60px touch swipe must NOT advance from Question 1 to Question 2
+      await page.locator('.tinder-card').evaluate((el) => {
+        const mkTouch = (x, y) => new Touch({ identifier: 1, target: el, clientX: x, clientY: y });
+        el.dispatchEvent(new TouchEvent('touchstart', { touches: [mkTouch(250, 200)], bubbles: true }));
+        el.dispatchEvent(new TouchEvent('touchend', { changedTouches: [mkTouch(190, 200)], bubbles: true }));
+      });
+      await expect(page.locator('.tinder-prompt')).toContainText('أوجد قيمة س');
+
+      // Deliberate 140px horizontal swipe DOES advance to Question 2
+      await page.locator('.tinder-card').evaluate((el) => {
+        const mkTouch = (x, y) => new Touch({ identifier: 1, target: el, clientX: x, clientY: y });
+        el.dispatchEvent(new TouchEvent('touchstart', { touches: [mkTouch(280, 200)], bubbles: true }));
+        el.dispatchEvent(new TouchEvent('touchend', { changedTouches: [mkTouch(130, 205)], bubbles: true }));
+      });
+      await expect(page.locator('.tinder-prompt')).toContainText('سؤال ٢');
+      await page.locator('.tinder-card details.steps-toggle-details summary').click();
+      await expect(page.locator('.tinder-card details.steps-toggle-details')).toContainText('لا توجد خطوات مسجّلة لهذا السؤال.');
+    }
+
+    await assertNoHorizontalOverflow(page, 'teacher-command-review');
+    monitors.assertClean();
+  });
+});

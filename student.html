@@ -13,7 +13,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#0e2a47">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <link rel="stylesheet" href="assets/exam/exam.css">
+  <link rel="stylesheet" href="assets/exam/exam.css?v=20261224a">
 </head>
 <body class="exam-body">
   <div class="exam-shell bp-surface">
@@ -26,6 +26,7 @@
         </div>
       </div>
       <div style="display:flex;gap:6px;align-items:center;">
+        <a href="index.html" class="topbar-home-link">الرئيسية</a>
         <span id="hdr-stu-xp" class="badge badge-warn hidden math-ltr">0 XP</span>
         <button id="btn-dash-logout" type="button" class="btn-secondary hidden" style="padding:6px 10px;font-size:0.8rem;">خروج</button>
       </div>
@@ -35,13 +36,13 @@
     <section id="dash-login" class="exam-card" style="max-width:440px;margin:28px auto;width:calc(100% - 28px);">
       <h1 style="font-size:1.15rem;font-weight:900;margin-bottom:6px;">دخول لوحة درجاتي</h1>
       <p style="font-size:0.88rem;color:var(--slate-600);margin-bottom:12px;">
-        ادخل برقم هاتفك والكود السري (<span class="math-ltr">PIN</span>) لعرض نتائج امتحاناتك ونماذج الإجابة.
+        ادخل برقم هاتفك المسجّل (أو رقم ولي الأمر) والكود السري لعرض نتائج امتحاناتك ونماذج الإجابة.
       </p>
       <form id="dash-login-form">
-        <label class="field-label" for="dash-phone">رقم هاتف الطالب</label>
+        <label class="field-label" for="dash-phone">رقم الهاتف المسجّل (الطالب أو ولي الأمر)</label>
         <input id="dash-phone" class="exam-input math-ltr" type="tel" inputmode="tel" required>
 
-        <label class="field-label" for="dash-pin">الكود السري (PIN)</label>
+        <label class="field-label" for="dash-pin">الكود السري</label>
         <input id="dash-pin" class="exam-input math-ltr" type="password" inputmode="numeric" maxlength="6" required placeholder="••••">
 
         <p id="dash-login-error" style="color:var(--rose);font-weight:800;font-size:0.85rem;margin-top:8px;"></p>
@@ -104,7 +105,7 @@
     </div>
   </div>
 
-  <script type="module" src="assets/exam/student-dash.js"></script>
+  <script type="module" src="assets/exam/student-dash.js?v=20261224a"></script>
   <script>if ('serviceWorker' in navigator) { navigator.serviceWorker.register('./sw.js').catch(function () {}); }</script>
 </body>
 </html>

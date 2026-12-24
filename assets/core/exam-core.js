@@ -1605,3 +1605,114 @@ export function evaluateExamWindow(openLocalStr, closeLocalStr, durationMinutes)
     warning
   };
 }
+
+export function validateStudentPhones(opts) {
+  const o = opts || {};
+  const usesGuardian = Boolean(o.usesGuardianPhone);
+  const guardian = normalizeEgyptPhone(o.guardianPhone);
+  if (!guardian) {
+    return {
+      ok: false,
+      studentPhone: null,
+      guardianPhone: null,
+      error: 'اكتب رقم هاتف ولي الأمر المصري بشكل صحيح (١١ رقماً يبدأ بـ 01).'
+    };
+  }
+  if (usesGuardian) {
+    return { ok: true, studentPhone: guardian, guardianPhone: guardian, error: '' };
+  }
+  const student = normalizeEgyptPhone(o.studentPhone);
+  if (!student) {
+    return {
+      ok: false,
+      studentPhone: null,
+      guardianPhone: guardian,
+      error: 'اكتب رقم هاتف الطالب المصري بشكل صحيح، أو اختر استخدام رقم ولي الأمر فقط.'
+    };
+  }
+  if (student === guardian) {
+    return {
+      ok: false,
+      studentPhone: student,
+      guardianPhone: guardian,
+      error: 'رقم ولي الأمر يجب أن يكون مختلفاً عن رقم الطالب.'
+    };
+  }
+  return { ok: true, studentPhone: student, guardianPhone: guardian, error: '' };
+}
+
+export function selectCommandCenterExams(exams, nowMs) {
+  const list = Array.isArray(exams) ? exams : [];
+  const now = typeof nowMs === 'number' && Number.isFinite(nowMs) ? nowMs : Date.now();
+  const live = [];
+  const scheduled = [];
+
+  for (let i = 0; i < list.length; i++) {
+    const ex = list[i];
+    if (!ex) continue;
+    const status = classifyExamScheduleStatus(ex, now);
+    if (status === 'live') live.push(ex);
+    else if (status === 'scheduled') scheduled.push(ex);
+  }
+
+  live.sort(function (a, b) {
+    const ca = a.close_at ? Date.parse(a.close_at) : Number.POSITIVE_INFINITY;
+    const cb = b.close_at ? Date.parse(b.close_at) : Number.POSITIVE_INFINITY;
+    return ca - cb;
+  });
+  scheduled.sort(function (a, b) {
+    const oa = a.open_at ? Date.parse(a.open_at) : Number.POSITIVE_INFINITY;
+    const ob = b.open_at ? Date.parse(b.open_at) : Number.POSITIVE_INFINITY;
+    return oa - ob;
+  });
+
+  if (live.length >= 4) return live;
+  return live.concat(scheduled.slice(0, 4 - live.length));
+}
+
+export function shouldTriggerCardSwipe(opts) {
+  const o = opts || {};
+  if (o.isMultiTouch || o.startedInteractive) return null;
+  const elapsed = Number(o.elapsedMs);
+  if (Number.isFinite(elapsed) && elapsed > 700) return null;
+  const dx = Number(o.dx) || 0;
+  const dy = Number(o.dy) || 0;
+  const absDx = Math.abs(dx);
+  const absDy = Math.abs(dy);
+  if (absDx < 120 || absDy > 45 || absDx < absDy * 2.5) return null;
+  return dx < 0 ? 'next' : 'prev';
+}
+
+export function validatePortalLoginInput(rawIdentifier, rawSecret) {
+  const s = String(rawIdentifier != null ? rawIdentifier : '').trim();
+  const sec = String(rawSecret != null ? rawSecret : '');
+  if (!s) {
+    return { ok: false, kind: 'unknown', identifier: '', secret: '', error: 'اكتب رقم هاتفك المصري أو بريد المعلم الإلكتروني.' };
+  }
+  const kind = detectLoginIdentifierKind(s);
+  if (kind === 'teacher') {
+    if (!sec) {
+      return { ok: false, kind: 'teacher', identifier: s.toLowerCase(), secret: '', error: 'اكتب كلمة مرور المعلم.' };
+    }
+    return { ok: true, kind: 'teacher', identifier: s.toLowerCase(), secret: sec, error: '' };
+  }
+  if (kind === 'student') {
+    const phone = normalizeEgyptPhone(s);
+    const pinRes = validateStudentPin(sec);
+    if (!pinRes.ok) {
+      return { ok: false, kind: 'student', identifier: phone, secret: '', error: pinRes.error };
+    }
+    return { ok: true, kind: 'student', identifier: phone, secret: pinRes.pin, error: '' };
+  }
+  const asciiNoSpace = toAsciiDigits(s).replace(/[\s\-().+]/g, '');
+  if (/^\d+$/.test(asciiNoSpace)) {
+    return {
+      ok: false,
+      kind: 'unknown',
+      identifier: '',
+      secret: '',
+      error: 'رقم الهاتف المصري يجب أن يكون ١١ رقماً يبدأ بـ 010 أو 011 أو 012 أو 015.'
+    };
+  }
+  return { ok: false, kind: 'unknown', identifier: '', secret: '', error: 'اكتب رقم هاتفك المصري أو بريد المعلم الإلكتروني.' };
+}

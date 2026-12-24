@@ -10,7 +10,8 @@ import {
   normalizeEgyptPhone,
   sanitizeStudentProfilePatch,
   validateFullNameAr,
-  validateStudentPin
+  validateStudentPin,
+  validateStudentPhones
 } from '../_shared/exam-core.ts';
 
 const GRADE_CANONICAL: Record<string, string> = {
@@ -41,27 +42,27 @@ serve(async (req) => {
     let student: any = null;
 
     if (body.action === 'register') {
-      const phone = normalizeEgyptPhone(body.student_phone);
-      if (!phone) {
-        return jsonResponse({ error: 'اكتب رقم هاتف مصري صحيح.' }, 400);
-      }
       const pinCheck = validateStudentPin(body.pin_code, body.pin_confirm);
       if (!pinCheck.ok) {
         return jsonResponse({ error: pinCheck.error }, 400);
       }
       const cleanName = String(body.full_name ?? '').trim().replace(/\s+/g, ' ');
-      const guardian = normalizeEgyptPhone(body.guardian_phone);
       const gradeLevel = String(body.grade_level ?? '').trim();
 
       if (!validateFullNameAr(cleanName)) {
         return jsonResponse({ error: 'اكتب الاسم ثلاثياً على الأقل (٣ كلمات صحيحة).' }, 400);
       }
-      if (!guardian) {
-        return jsonResponse({ error: 'اكتب رقم هاتف ولي الأمر المصري بشكل صحيح.' }, 400);
+
+      const phoneCheck = validateStudentPhones({
+        studentPhone: body.student_phone,
+        guardianPhone: body.guardian_phone,
+        usesGuardianPhone: body.uses_guardian_phone === true
+      });
+      if (!phoneCheck.ok || !phoneCheck.studentPhone || !phoneCheck.guardianPhone) {
+        return jsonResponse({ error: phoneCheck.error }, 400);
       }
-      if (guardian === phone) {
-        return jsonResponse({ error: 'رقم ولي الأمر يجب أن يكون مختلفاً عن رقم الطالب.' }, 400);
-      }
+      const phone = phoneCheck.studentPhone;
+      const guardian = phoneCheck.guardianPhone;
 
       const { data: existingPhone } = await admin
         .from('students')

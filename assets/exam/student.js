@@ -2,6 +2,7 @@ import { EXAM_CONFIG } from '../core/config.js';
 import {
   normalizeEgyptPhone,
   validateStudentPin,
+  validateStudentPhones,
   validateFullNameAr,
   validateSubmissionReadiness,
   getQuestionMissingReasonAr,
@@ -1730,6 +1731,29 @@ function stopGateTimer() {
   }
 }
 
+function setExamHomeLinkVisible(visible) {
+  const link = el('btn-exam-home');
+  if (link) link.classList.toggle('hidden', !visible);
+}
+
+function setExamUsesGuardianPhone(onlyParent) {
+  state.usesGuardianPhone = Boolean(onlyParent);
+  const yesBtn = el('exam-has-phone-yes');
+  const noBtn = el('exam-has-phone-no');
+  const wrap = el('exam-stu-phone-wrap');
+  const phoneInp = el('inp-phone');
+  if (yesBtn) yesBtn.classList.toggle('active', !state.usesGuardianPhone);
+  if (noBtn) noBtn.classList.toggle('active', state.usesGuardianPhone);
+  if (wrap) wrap.classList.toggle('hidden', state.usesGuardianPhone);
+  if (phoneInp) {
+    phoneInp.disabled = state.usesGuardianPhone;
+    if (state.usesGuardianPhone) phoneInp.value = '';
+  }
+}
+
+if (el('exam-has-phone-yes')) el('exam-has-phone-yes').addEventListener('click', () => setExamUsesGuardianPhone(false));
+if (el('exam-has-phone-no')) el('exam-has-phone-no').addEventListener('click', () => setExamUsesGuardianPhone(true));
+
 function openRulesGate() {
   populateGateFacts();
   const gateErr = el('gate-error');
@@ -1753,6 +1777,7 @@ function openRulesGate() {
     }
   }, 1000);
   el('screen-login').classList.add('hidden');
+  setExamHomeLinkVisible(false);
   el('screen-gate').classList.remove('hidden');
 }
 
@@ -1824,6 +1849,7 @@ async function executeExamStart(payload, autoResume) {
     if (res.attempt.status !== 'in_progress') {
       clearActiveExamResume();
       el('screen-login').classList.add('hidden');
+      setExamHomeLinkVisible(false);
       if (el('screen-gate')) el('screen-gate').classList.add('hidden');
       hideExamHud();
       el('cheat-banner').classList.add('hidden');
@@ -1864,6 +1890,7 @@ async function executeExamStart(payload, autoResume) {
     saveActiveExamResume(res.student.student_phone, payload.pin_code);
     stopGateTimer();
     el('screen-login').classList.add('hidden');
+    setExamHomeLinkVisible(false);
     if (el('screen-gate')) el('screen-gate').classList.add('hidden');
     el('screen-exam').classList.remove('hidden');
     showViolationBanner();
@@ -1879,6 +1906,7 @@ async function executeExamStart(payload, autoResume) {
     stopGateTimer();
     if (el('screen-gate')) el('screen-gate').classList.add('hidden');
     el('screen-login').classList.remove('hidden');
+    setExamHomeLinkVisible(true);
     if (autoResume) {
       clearActiveExamResume();
       el('login-error').textContent = '';
@@ -1908,20 +1936,19 @@ async function startExamFlow(opts) {
   let payload;
   if (state.authMode === 'register') {
     const fullName = el('inp-name').value.trim();
-    const phone = normalizeEgyptPhone(el('inp-phone').value);
-    const guardian = normalizeEgyptPhone(el('inp-guardian').value);
+    const phoneCheck = validateStudentPhones({
+      studentPhone: el('inp-phone').value,
+      guardianPhone: el('inp-guardian').value,
+      usesGuardianPhone: Boolean(state.usesGuardianPhone)
+    });
     const pinCheck = validateStudentPin(el('inp-reg-pin').value, el('inp-reg-pin2').value);
 
     if (!validateFullNameAr(fullName)) {
       el('login-error').textContent = 'اكتب الاسم ثلاثياً على الأقل (٣ كلمات صحيحة).';
       return;
     }
-    if (!phone || !guardian) {
-      el('login-error').textContent = 'اكتب رقم هاتفك ورقم هاتف ولي الأمر المصري بشكل صحيح.';
-      return;
-    }
-    if (phone === guardian) {
-      el('login-error').textContent = 'رقم ولي الأمر يجب أن يكون مختلفاً عن رقم الطالب.';
+    if (!phoneCheck.ok) {
+      el('login-error').textContent = phoneCheck.error;
       return;
     }
     if (!pinCheck.ok) {
@@ -1934,8 +1961,9 @@ async function startExamFlow(opts) {
       exam_code: examCode,
       full_name: fullName,
       grade_level: (el('inp-grade') && el('inp-grade').value) || '',
-      student_phone: phone,
-      guardian_phone: guardian,
+      student_phone: phoneCheck.studentPhone,
+      guardian_phone: phoneCheck.guardianPhone,
+      uses_guardian_phone: Boolean(state.usesGuardianPhone),
       pin_code: pinCheck.pin,
       pin_confirm: pinCheck.pin
     };
@@ -1973,6 +2001,7 @@ if (el('btn-gate-back')) {
     stopGateTimer();
     if (el('screen-gate')) el('screen-gate').classList.add('hidden');
     el('screen-login').classList.remove('hidden');
+    setExamHomeLinkVisible(true);
   });
 }
 if (el('btn-gate-start')) {
@@ -2076,6 +2105,7 @@ async function initTeacherPreview() {
     el('hdr-student').textContent = data.student.full_name;
     if (el('preview-banner')) el('preview-banner').classList.remove('hidden');
     el('screen-login').classList.add('hidden');
+    setExamHomeLinkVisible(false);
     el('screen-exam').classList.remove('hidden');
     startCountdownTimer();
     prefetchExamDiagrams(state.questions.map((q) => q.diagram_url));

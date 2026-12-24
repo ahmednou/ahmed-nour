@@ -1,0 +1,97 @@
+{
+  "schema": "ecr.trace/0",
+  "id": "arjun-login-register-portal",
+  "adapter": {
+    "id": "web-playwright",
+    "version": "0.1.0"
+  },
+  "persona": {
+    "id": "arjun",
+    "profile": "Student, 20, impatient, taps the first thing that looks clickable, increased contrast on.",
+    "goal": "Reach the main action of the site as fast as possible and report what slows him down.",
+    "locale": "en-IN",
+    "context": {
+      "device": "Galaxy S24",
+      "increaseContrast": true
+    }
+  },
+  "params": [],
+  "invariants": [],
+  "steps": [
+    {
+      "id": "s1",
+      "action": {
+        "kind": "goto",
+        "path": "/"
+      },
+      "checkpoints": [
+        {
+          "id": "s1-targetSize-1",
+          "check": {
+            "kind": "targetSize",
+            "target": {
+              "role": "button",
+              "name": "طالب جديد؟ أنشئ حسابك لأول مرة"
+            }
+          },
+          "observed": "failed"
+        },
+        {
+          "id": "s1-accessibleName-2",
+          "check": {
+            "kind": "accessibleName",
+            "target": {
+              "role": "textbox",
+              "name": "رقم هاتف الطالب أو بريد المعلم"
+            }
+          }
+        },
+        {
+          "id": "s1-accessibleName-3",
+          "check": {
+            "kind": "accessibleName",
+            "target": {
+              "label": "الكود السري (PIN) أو كلمة المرور"
+            }
+          }
+        },
+        {
+          "id": "s1-accessibleName-4",
+          "check": {
+            "kind": "accessibleName",
+            "target": {
+              "role": "button",
+              "name": "إظهار أو إخفاء"
+            }
+          }
+        }
+      ],
+      "intent": "Open the site",
+      "evidence": {
+        "screen": "D:\\01_Programming_Workspaces\\teacher_website\\web-agent-testers\\runs\\arjun\\005.png"
+      }
+    },
+    {
+      "id": "s2",
+      "action": {
+        "kind": "click",
+        "target": {
+          "role": "button",
+          "name": "طالب جديد؟ أنشئ حسابك لأول مرة"
+        }
+      },
+      "checkpoints": [],
+      "intent": "Switching to student registration form to test it",
+      "evidence": {
+        "screen": "D:\\01_Programming_Workspaces\\teacher_website\\web-agent-testers\\runs\\arjun\\014.png"
+      }
+    }
+  ],
+  "evidence": {
+    "origin": "http://127.0.0.1:4173"
+  },
+  "provenance": {
+    "exploredAt": "2026-12-24T04:27:57.416Z",
+    "agent": "web-agent-testers (Claude Code)"
+  }
+}

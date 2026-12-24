@@ -13,7 +13,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#0e2a47">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <link rel="stylesheet" href="assets/exam/exam.css">
+  <link rel="stylesheet" href="assets/exam/exam.css?v=20261224a">
 </head>
 <body class="exam-body">
   <main class="login-hero-wrap">
@@ -27,10 +27,10 @@
       <!-- Unified Login Mode -->
       <div id="login-mode-box">
         <form id="portal-login-form" novalidate>
-          <label class="field-label" for="portal-identifier" style="margin-top:0;">رقم هاتف الطالب أو بريد المعلم</label>
+          <label class="field-label" for="portal-identifier" style="margin-top:0;">رقم الهاتف المسجّل (الطالب أو ولي الأمر) أو بريد المعلم</label>
           <input id="portal-identifier" class="exam-input math-ltr" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" required>
 
-          <label class="field-label" for="portal-secret" id="secret-label">الكود السري (<span class="math-ltr">PIN</span>) أو كلمة المرور</label>
+          <label class="field-label" for="portal-secret" id="secret-label">الكود السري أو كلمة المرور</label>
           <div class="secret-wrap">
             <input id="portal-secret" class="exam-input math-ltr" type="password" autocomplete="current-password" required>
             <button type="button" id="toggle-secret-btn" class="btn-secondary" style="padding:10px 12px;flex-shrink:0;" aria-label="إظهار أو إخفاء">👁️</button>
@@ -38,7 +38,7 @@
           <p style="font-size:0.78rem;color:var(--slate-600);margin-top:6px;">نسيت الكود السري؟ تواصل مع أ/ أحمد لإعادة ضبطه.</p>
 
           <p id="portal-login-error" style="color:var(--rose);font-size:0.84rem;font-weight:800;margin-top:8px;min-height:20px;"></p>
-          <button id="btn-portal-login" type="submit" class="btn-primary" style="margin-top:6px;">دخول ←</button>
+          <button id="btn-portal-login" type="submit" class="btn-primary" style="margin-top:6px;">دخول <span class="nowrap-arrow">←</span></button>
         </form>
 
         <button type="button" class="register-toggle-link" id="open-register-btn">
@@ -48,6 +48,10 @@
 
       <!-- New Student Registration Mode (does NOT start any exam) -->
       <div id="register-mode-box" class="hidden">
+        <div class="reg-top-back">
+          <strong style="font-size:0.92rem;color:#0e2a47;">إنشاء حساب طالب جديد</strong>
+          <button type="button" class="btn-secondary" id="back-to-login-btn" style="padding:6px 12px;font-size:0.82rem;">→ العودة للدخول</button>
+        </div>
         <form id="portal-register-form" novalidate>
           <label class="field-label" for="reg-name" style="margin-top:0;">اسم الطالب ثلاثي</label>
           <input id="reg-name" class="exam-input" type="text" autocomplete="name" required>
@@ -55,15 +59,23 @@
           <label class="field-label" for="reg-grade">الصف الدراسي</label>
           <select id="reg-grade" class="exam-input" required></select>
 
-          <label class="field-label" for="reg-phone">رقم هاتف الطالب (عليه واتساب)</label>
-          <input id="reg-phone" class="exam-input math-ltr" type="tel" inputmode="tel" required>
-
           <label class="field-label" for="reg-guardian">رقم هاتف ولي الأمر (عليه واتساب)</label>
           <input id="reg-guardian" class="exam-input math-ltr" type="tel" inputmode="tel" required>
 
+          <label class="field-label">هل لديك رقم هاتف شخصي؟</label>
+          <div class="phone-choice-pills">
+            <button type="button" class="phone-choice-pill active" id="portal-has-phone-yes">لدي رقم شخصي</button>
+            <button type="button" class="phone-choice-pill" id="portal-has-phone-no">رقم ولي الأمر فقط</button>
+          </div>
+
+          <div id="reg-phone-wrap">
+            <label class="field-label" for="reg-phone" style="margin-top:0;">رقم هاتف الطالب (عليه واتساب)</label>
+            <input id="reg-phone" class="exam-input math-ltr" type="tel" inputmode="tel" required>
+          </div>
+
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
             <div>
-              <label class="field-label" for="reg-pin">كود سري (<span class="math-ltr">PIN</span>)</label>
+              <label class="field-label" for="reg-pin">الكود السري</label>
               <input id="reg-pin" class="exam-input math-ltr" type="password" inputmode="numeric" maxlength="6" required>
             </div>
             <div>
@@ -74,17 +86,13 @@
           <p style="font-size:0.78rem;color:var(--slate-600);margin-top:6px;">احفظ هذا الكود — ستستخدمه لدخول امتحاناتك ومراجعة درجاتك.</p>
 
           <p id="portal-reg-error" style="color:var(--rose);font-size:0.84rem;font-weight:800;margin-top:8px;min-height:18px;"></p>
-          <button id="btn-portal-register" type="submit" class="btn-primary" style="margin-top:6px;">إنشاء الحساب والدخول لبروفايلي ←</button>
+          <button id="btn-portal-register" type="submit" class="btn-primary" style="margin-top:6px;">إنشاء الحساب والدخول <span class="nowrap-arrow">لبروفايلي ←</span></button>
         </form>
-
-        <button type="button" class="register-toggle-link" id="back-to-login-btn">
-          → العودة لتسجيل الدخول
-        </button>
       </div>
     </section>
   </main>
 
-  <script type="module" src="assets/core/portal-login.js"></script>
+  <script type="module" src="assets/core/portal-login.js?v=20261224a"></script>
   <script>if ('serviceWorker' in navigator) { navigator.serviceWorker.register('./sw.js').catch(function () {}); }</script>
 </body>
 </html>
