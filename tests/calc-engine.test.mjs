@@ -541,6 +541,15 @@ test('EQN solveQuadraticExact: compound surds, complex roots, repeated root, ver
   assert.equal(qNegAB0.roots[0].exactText, '√2');
   assertApprox(qNegAB0.roots[1].re, -Math.SQRT2, 1e-12);
   assert.equal(qNegAB0.roots[1].exactText, '-√2');
+
+  // Rational roots with denominator > 10000 must not throw TypeError
+  const qBigDen = solveQuadraticExact(997 / 1000, 1 / 13, 0);
+  assert.equal(qBigDen.ok, true);
+  assert.equal(qBigDen.roots.length, 2);
+  assertApprox(qBigDen.roots[0].re, 0, 1e-12);
+  assert.equal(qBigDen.roots[0].exactText, '0');
+  assertApprox(qBigDen.roots[1].re, -1000 / 12961, 1e-12);
+  assert.equal(qBigDen.roots[1].exactText, '-1000/12961');
 });
 
 test('EQN solveCubic: 3 distinct real roots via Vieta, complex conjugate pair, repeated roots', () => {
@@ -580,6 +589,37 @@ test('EQN solveCubic: 3 distinct real roots via Vieta, complex conjugate pair, r
   assertApprox(reRep[0], -2, 1e-9);
   assertApprox(reRep[1], 1, 1e-9);
   assertApprox(reRep[2], 1, 1e-9);
+
+  // p === 0 with small q must not divide by zero or return NaN
+  const cSmallQ = solveCubic(1, 0, 0, 1e-6);
+  assert.equal(cSmallQ.ok, true);
+  assert.equal(cSmallQ.roots.length, 3);
+  for (const r of cSmallQ.roots) {
+    assert.ok(Number.isFinite(r.re) && Number.isFinite(r.im));
+  }
+  const cSmallQReal = cSmallQ.roots.find((r) => r.im === 0);
+  assert.ok(cSmallQReal);
+  assertApprox(cSmallQReal.re, -0.01, 1e-11);
+
+  const cNearTriple = solveCubic(1, -3, 3, -1.000001);
+  assert.equal(cNearTriple.ok, true);
+  assert.equal(cNearTriple.roots.length, 3);
+  for (const r of cNearTriple.roots) {
+    assert.ok(Number.isFinite(r.re) && Number.isFinite(r.im));
+  }
+  const cNearReal = cNearTriple.roots.find((r) => r.im === 0);
+  assert.ok(cNearReal);
+  assertApprox(cNearReal.re, 1.01, 1e-11);
+
+  // Small-coefficient cubic with D > 0 must yield 1 real + 2 complex conjugates
+  const cSmallCoeffs = solveCubic(1, 0, 1e-7, 1e-12);
+  assert.equal(cSmallCoeffs.ok, true);
+  assert.equal(cSmallCoeffs.roots.length, 3);
+  const realSmall = cSmallCoeffs.roots.filter((r) => r.im === 0);
+  const compSmall = cSmallCoeffs.roots.filter((r) => r.im !== 0);
+  assert.equal(realSmall.length, 1);
+  assert.equal(compSmall.length, 2);
+  assertApprox(Math.pow(realSmall[0].re, 3) + 1e-7 * realSmall[0].re + 1e-12, 0, 1e-15);
 });
 
 test('MATRIX matrixOp: add, sub, mul, det, inv, trn, Dimension ERROR, Math ERROR', () => {

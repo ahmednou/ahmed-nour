@@ -2006,6 +2006,19 @@ export function solveLinear3x3(rows) {
   };
 }
 
+function formatIntegerFraction(num, den) {
+  if (num === 0) return { exactText: '0', exactHtml: '0' };
+  var g = gcd(Math.abs(num), den);
+  var n = num / g;
+  var d = den / g;
+  if (d === 1) return { exactText: String(n), exactHtml: String(n) };
+  var sign = n < 0 ? '-' : '';
+  return {
+    exactText: n + '/' + d,
+    exactHtml: sign + buildFractionHtml(String(Math.abs(n)), String(d))
+  };
+}
+
 function buildQuadraticSymbolicPair(a, b, c) {
   var ra = toSignedRational(a, 1000, 1e-9);
   var rb = toSignedRational(b, 1000, 1e-9);
@@ -2033,12 +2046,7 @@ function buildQuadraticSymbolicPair(a, b, c) {
   var P = -B;
 
   if (delta === 0) {
-    var g0 = gcd(Math.abs(P), D);
-    var p0 = P / g0;
-    var s0 = D / g0;
-    var rText = s0 === 1 ? String(p0) : p0 + '/' + s0;
-    var rHtml = s0 === 1 ? String(p0) : (p0 < 0 ? '-' : '') + buildFractionHtml(String(Math.abs(p0)), String(s0));
-    return [{ exactText: rText, exactHtml: rHtml }];
+    return [formatIntegerFraction(P, D)];
   }
 
   var isComplex = delta < 0;
@@ -2053,13 +2061,9 @@ function buildQuadraticSymbolicPair(a, b, c) {
   // Rational roots or rational complex parts (r === 1)
   if (r === 1) {
     if (!isComplex) {
-      var val1 = (p + q) / s;
-      var val2 = (p - q) / s;
-      var ex1 = formatExactRationalOrSurd(val1);
-      var ex2 = formatExactRationalOrSurd(val2);
       return [
-        { exactText: ex1.text, exactHtml: ex1.html },
-        { exactText: ex2.text, exactHtml: ex2.html }
+        formatIntegerFraction(p + q, s),
+        formatIntegerFraction(p - q, s)
       ];
     }
     var qCoef = q === 1 ? '' : String(q);
@@ -2221,20 +2225,22 @@ export function solveCubic(a, b, c, d) {
   var p = c1 - (b1 * b1) / 3;
   var q = (2 * b1 * b1 * b1) / 27 - (b1 * c1) / 3 + d1;
   var D = (q * q) / 4 + (p * p * p) / 27;
-  var discScale = Math.max(1, (q * q) / 4, Math.abs((p * p * p) / 27));
+  var discScale = Math.max((q * q) / 4, Math.abs((p * p * p) / 27));
+  var epsP = 1e-12 * Math.max(Math.abs(c1), (b1 * b1) / 3);
+  var epsQ = 1e-12 * Math.max(Math.abs(d1), Math.abs(b1 * c1) / 3, (2 * Math.abs(b1 * b1 * b1)) / 27);
   var rawRoots = [];
 
-  if (Math.abs(p) < 1e-12 * Math.max(1, Math.abs(b1), Math.abs(c1)) && Math.abs(q) < 1e-12 * Math.max(1, Math.abs(d1), Math.abs(b1 * c1))) {
+  if (Math.abs(p) <= epsP && Math.abs(q) <= epsQ) {
     var xTriple = cleanNearZero(shift);
     rawRoots.push({ re: xTriple, im: 0 }, { re: xTriple, im: 0 }, { re: xTriple, im: 0 });
-  } else if (Math.abs(D) <= 1e-12 * discScale) {
+  } else if (Math.abs(p) > epsP && Math.abs(D) <= 1e-12 * discScale) {
     var tSingle = (3 * q) / p;
     var tDouble = (-3 * q) / (2 * p);
     var xs = polishCubicRealRoot(a, b, c, d, tSingle + shift);
     var xd = polishCubicRealRoot(a, b, c, d, tDouble + shift);
     rawRoots.push({ re: xs, im: 0 }, { re: xd, im: 0 }, { re: xd, im: 0 });
     rawRoots.sort(function (u, v) { return u.re - v.re; });
-  } else if (D < 0) {
+  } else if (D < 0 && Math.abs(p) > epsP) {
     // Vieta trigonometric method for 3 distinct real roots (zero imaginary noise)
     var r = 2 * Math.sqrt(-p / 3);
     var cosArg = (-q / 2) / Math.sqrt((-p * p * p) / 27);
