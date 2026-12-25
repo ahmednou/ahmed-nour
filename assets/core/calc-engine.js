@@ -194,8 +194,9 @@ export function formatExactRationalOrSurd(val) {
   var sign = val < 0 ? '-' : '';
   var absVal = Math.abs(val);
 
-  if (Math.abs(absVal - Math.round(absVal)) < 1e-10 && absVal <= 1e12) {
-    var intStr = sign + String(Math.round(absVal));
+  var roundedInt = Math.round(absVal);
+  if (roundedInt > 0 && Math.abs(absVal - roundedInt) < 1e-10 && absVal <= 1e12) {
+    var intStr = sign + String(roundedInt);
     return { text: intStr, html: intStr, insertable: intStr, mixedText: intStr };
   }
 

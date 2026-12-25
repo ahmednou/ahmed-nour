@@ -174,6 +174,14 @@ test('formatExactRationalOrSurd recovers fractions, pi multiples, and single sur
   assert.equal(tinyNeg.exact, null);
   assert.equal(tinyNeg.insertable, '-0.0000000001');
   assert.equal(getInsertableScalar(tinyNeg), '-0.0000000001');
+
+  assert.equal(formatExactRationalOrSurd(5e-11), null);
+  assert.equal(formatExactRationalOrSurd(-5e-11), null);
+  const tiny11 = evaluateExpression('-10^-11');
+  assert.equal(tiny11.ok, true);
+  assert.equal(tiny11.exact, null);
+  assert.equal(tiny11.insertable, '-0.00000000001');
+  assert.equal(getInsertableScalar(tiny11), '-0.00000000001');
 });
 
 test('Calculus (d/dx, integral) and SOLVE strictly honor Deg/Rad', () => {
