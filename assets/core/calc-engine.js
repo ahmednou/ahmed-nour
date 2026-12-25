@@ -291,9 +291,11 @@ function isAlphaNumChar(ch) {
   return isAlphaChar(ch) || isDigitChar(ch) || ch === '_';
 }
 
-function matchKeywordAt(str, pos) {
-  for (var i = 0; i < KEYWORDS.length; i += 1) {
-    var kw = KEYWORDS[i];
+var COMPLEX_KEYWORDS = ['Conjg', 'conjg', 'arg'];
+
+function matchKeywordFromList(list, str, pos) {
+  for (var i = 0; i < list.length; i += 1) {
+    var kw = list[i];
     if (str.slice(pos, pos + kw.length) === kw) {
       return kw;
     }
@@ -301,7 +303,12 @@ function matchKeywordAt(str, pos) {
   return null;
 }
 
-export function tokenize(rawExpr) {
+function matchKeywordAt(str, pos) {
+  return matchKeywordFromList(KEYWORDS, str, pos);
+}
+
+export function tokenize(rawExpr, tokenOpts) {
+  var isComplex = Boolean(tokenOpts && tokenOpts.complex);
   var s = normalizeExprString(rawExpr);
   var tokens = [];
   var i = 0;
@@ -426,7 +433,21 @@ export function tokenize(rawExpr) {
       continue;
     }
 
+    if (isComplex && ch === '∠') {
+      tokens.push({ type: 'ANGLE', value: '∠' });
+      i += 1;
+      continue;
+    }
+
     if (isAlphaChar(ch)) {
+      if (isComplex) {
+        var ckw = matchKeywordFromList(COMPLEX_KEYWORDS, s, i);
+        if (ckw) {
+          i += ckw.length;
+          tokens.push({ type: 'FUNC', value: ckw.toLowerCase() });
+          continue;
+        }
+      }
       var kw = matchKeywordAt(s, i);
       if (kw) {
         i += kw.length;
@@ -462,6 +483,11 @@ export function tokenize(rawExpr) {
       }
       if (ch === 'e') {
         tokens.push({ type: 'CONST', value: 'e' });
+        i += 1;
+        continue;
+      }
+      if (isComplex && ch === 'i') {
+        tokens.push({ type: 'IMAG', value: 'i' });
         i += 1;
         continue;
       }
@@ -674,6 +700,7 @@ function canStartOperand(tok) {
   return (
     tok.type === 'NUMBER' ||
     tok.type === 'CONST' ||
+    tok.type === 'IMAG' ||
     tok.type === 'VAR' ||
     tok.type === 'FUNC' ||
     tok.type === 'LPAREN' ||
@@ -686,6 +713,7 @@ function canStartImplicitMul(prevTok, currTok) {
   var prevEndsValue =
     prevTok.type === 'NUMBER' ||
     prevTok.type === 'CONST' ||
+    prevTok.type === 'IMAG' ||
     prevTok.type === 'VAR' ||
     prevTok.type === 'RPAREN' ||
     prevTok.type === 'POSTFIX' ||
@@ -701,6 +729,7 @@ function canStartImplicitMul(prevTok, currTok) {
     currTok.type === 'LPAREN' ||
     currTok.type === 'FUNC' ||
     currTok.type === 'CONST' ||
+    currTok.type === 'IMAG' ||
     currTok.type === 'VAR' ||
     currTok.type === 'C_TOK'
   );
@@ -1380,7 +1409,15 @@ export function getInsertableScalar(result) {
     result.type === 'complex' ||
     result.type === 'matrix' ||
     result.type === 'vector' ||
-    result.type === 'table'
+    result.type === 'table' ||
+    result.type === 'eqn' ||
+    Array.isArray(result.roots) ||
+    Array.isArray(result.rows) ||
+    Array.isArray(result.matrix) ||
+    Array.isArray(result.vector) ||
+    typeof result.re === 'number' ||
+    typeof result.status === 'string' ||
+    typeof result.scalar === 'number'
   ) {
     return null;
   }
@@ -1393,4 +1430,1088 @@ export function getInsertableScalar(result) {
   var dec = formatDecimalScalar(result.value);
   if (!dec || dec.indexOf('e') !== -1 || dec.indexOf('E') !== -1) return null;
   return dec;
+}
+
+// ---------------------------------------------------------------------------
+// Task 2: CMPLX, EQN (Linear 2x2/3x3, Quadratic Exact, Cubic), MATRIX, VECTOR, TABLE
+// ---------------------------------------------------------------------------
+
+function cleanNearZero(val) {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return val;
+  return Math.abs(val) < 1e-12 ? 0 : val;
+}
+
+function formatScalarExactOrDec(val) {
+  var v = cleanNearZero(val);
+  if (typeof v !== 'number' || !Number.isFinite(v)) return null;
+  var ex = formatExactRationalOrSurd(v);
+  return ex ? ex.text : formatDecimalScalar(v);
+}
+
+function toSignedRational(val, maxDen, tol) {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return null;
+  if (Math.abs(val) < 1e-12) return { num: 0, den: 1 };
+  var sign = val < 0 ? -1 : 1;
+  var rat = approxRational(Math.abs(val), maxDen || 1000, tol || 1e-9);
+  if (!rat) return null;
+  return { num: sign * rat.num, den: rat.den };
+}
+
+function lcmInt(a, b) {
+  a = Math.abs(a);
+  b = Math.abs(b);
+  if (a === 0 || b === 0) return 0;
+  return (a / gcd(a, b)) * b;
+}
+
+function formatComplexDecimal(reIn, imIn) {
+  var re = cleanNearZero(reIn);
+  var im = cleanNearZero(imIn);
+  if (im === 0) return formatDecimalScalar(re);
+  if (re === 0) {
+    if (Math.abs(im - 1) < 1e-12) return 'i';
+    if (Math.abs(im + 1) < 1e-12) return '-i';
+    return formatDecimalScalar(im) + 'i';
+  }
+  var reStr = formatDecimalScalar(re);
+  var absIm = Math.abs(im);
+  var imPart = Math.abs(absIm - 1) < 1e-12 ? 'i' : formatDecimalScalar(absIm) + 'i';
+  return reStr + (im > 0 ? '+' : '-') + imPart;
+}
+
+function formatComplexExactOrDec(reIn, imIn) {
+  var re = cleanNearZero(reIn);
+  var im = cleanNearZero(imIn);
+  var reExact = re === 0 ? { text: '0' } : formatExactRationalOrSurd(re);
+  var imExact = im === 0 ? { text: '0' } : formatExactRationalOrSurd(im);
+  if (!reExact || !imExact) return formatComplexDecimal(re, im);
+
+  if (im === 0) return reExact.text;
+  if (re === 0) {
+    if (Math.abs(im - 1) < 1e-12) return 'i';
+    if (Math.abs(im + 1) < 1e-12) return '-i';
+    return imExact.text + 'i';
+  }
+  var absIm = Math.abs(im);
+  var imPart;
+  if (Math.abs(absIm - 1) < 1e-12) {
+    imPart = 'i';
+  } else {
+    var absImExact = formatExactRationalOrSurd(absIm);
+    if (!absImExact) return formatComplexDecimal(re, im);
+    imPart = absImExact.text + 'i';
+  }
+  return reExact.text + (im > 0 ? '+' : '-') + imPart;
+}
+
+function cAdd(a, b) {
+  return { re: a.re + b.re, im: a.im + b.im };
+}
+
+function cSub(a, b) {
+  return { re: a.re - b.re, im: a.im - b.im };
+}
+
+function cMul(a, b) {
+  return { re: a.re * b.re - a.im * b.im, im: a.re * b.im + a.im * b.re };
+}
+
+function cDiv(a, b) {
+  var denom = b.re * b.re + b.im * b.im;
+  if (denom === 0 || !Number.isFinite(denom)) throw new CalcError('Math ERROR');
+  var re = (a.re * b.re + a.im * b.im) / denom;
+  var im = (a.im * b.re - a.re * b.im) / denom;
+  if (!Number.isFinite(re) || !Number.isFinite(im)) throw new CalcError('Math ERROR');
+  return { re: re, im: im };
+}
+
+function cPowInt(base, n) {
+  if (base.re === 0 && base.im === 0) {
+    if (n <= 0) throw new CalcError('Math ERROR');
+    return { re: 0, im: 0 };
+  }
+  if (n === 0) return { re: 1, im: 0 };
+  var neg = n < 0;
+  var exp = Math.abs(n);
+  var acc = { re: 1, im: 0 };
+  var cur = { re: base.re, im: base.im };
+  while (exp > 0) {
+    if (exp % 2 === 1) acc = cMul(acc, cur);
+    exp = Math.floor(exp / 2);
+    if (exp > 0) cur = cMul(cur, cur);
+  }
+  if (!Number.isFinite(acc.re) || !Number.isFinite(acc.im)) throw new CalcError('Math ERROR');
+  return neg ? cDiv({ re: 1, im: 0 }, acc) : acc;
+}
+
+function cSqrt(z) {
+  var re = cleanNearZero(z.re);
+  var im = cleanNearZero(z.im);
+  if (im === 0) {
+    if (re >= 0) return { re: Math.sqrt(re), im: 0 };
+    return { re: 0, im: Math.sqrt(-re) };
+  }
+  var r = Math.hypot(re, im);
+  var outRe = Math.sqrt((r + re) / 2);
+  var outIm = (im < 0 ? -1 : 1) * Math.sqrt((r - re) / 2);
+  return { re: outRe, im: outIm };
+}
+
+function cPow(base, exp) {
+  var bIm = cleanNearZero(base.im);
+  var eIm = cleanNearZero(exp.im);
+  if (eIm !== 0) throw new CalcError('Math ERROR');
+  if (Math.abs(exp.re - Math.round(exp.re)) < 1e-12 && Math.abs(exp.re) <= 1e9) {
+    return cPowInt(base, Math.round(exp.re));
+  }
+  if (bIm !== 0) throw new CalcError('Math ERROR');
+  if (base.re === 0 && exp.re <= 0) throw new CalcError('Math ERROR');
+  if (base.re < 0) {
+    if (Math.abs(exp.re - 0.5) < 1e-12) return { re: 0, im: Math.sqrt(-base.re) };
+    throw new CalcError('Math ERROR');
+  }
+  var val = Math.pow(base.re, exp.re);
+  if (!Number.isFinite(val)) throw new CalcError('Math ERROR');
+  return { re: val, im: 0 };
+}
+
+function resolveComplexVar(name, vars) {
+  var key = null;
+  if (vars) {
+    if (Object.prototype.hasOwnProperty.call(vars, name)) key = name;
+    else if (Object.prototype.hasOwnProperty.call(vars, name.toUpperCase())) key = name.toUpperCase();
+    else if (Object.prototype.hasOwnProperty.call(vars, name.toLowerCase())) key = name.toLowerCase();
+  }
+  if (!key) return { re: 0, im: 0 };
+  var raw = vars[key];
+  if (raw && typeof raw === 'object' && typeof raw.re === 'number') {
+    var r0 = Number(raw.re);
+    var i0 = Number(raw.im || 0);
+    if (!Number.isFinite(r0) || !Number.isFinite(i0)) throw new CalcError('Math ERROR');
+    return { re: r0, im: i0 };
+  }
+  var v = Number(raw);
+  if (!Number.isFinite(v)) throw new CalcError('Math ERROR');
+  return { re: v, im: 0 };
+}
+
+function applyComplexFunctionCall(name, args, deg) {
+  if (name === 'conjg') {
+    if (args.length !== 1) throw new CalcError('Syntax ERROR');
+    return { re: args[0].re, im: -args[0].im };
+  }
+  if (name === 'abs') {
+    if (args.length !== 1) throw new CalcError('Syntax ERROR');
+    return { re: Math.hypot(args[0].re, args[0].im), im: 0 };
+  }
+  if (name === 'arg') {
+    if (args.length !== 1) throw new CalcError('Syntax ERROR');
+    var zr = cleanNearZero(args[0].re);
+    var zi = cleanNearZero(args[0].im);
+    if (zr === 0 && zi === 0) throw new CalcError('Math ERROR');
+    var angRad = Math.atan2(zi, zr);
+    var ang = deg ? (angRad * 180) / Math.PI : angRad;
+    return { re: cleanNearZero(ang), im: 0 };
+  }
+  if (name === 'sqrt') {
+    if (args.length !== 1) throw new CalcError('Syntax ERROR');
+    return cSqrt(args[0]);
+  }
+  if (name === 'exp' && args.length === 1) {
+    var ea = Math.exp(args[0].re);
+    var outRe = ea * Math.cos(args[0].im);
+    var outIm = ea * Math.sin(args[0].im);
+    if (!Number.isFinite(outRe) || !Number.isFinite(outIm)) throw new CalcError('Math ERROR');
+    return { re: outRe, im: outIm };
+  }
+  var realArgs = [];
+  for (var i = 0; i < args.length; i += 1) {
+    if (Math.abs(args[i].im) >= 1e-12) throw new CalcError('Math ERROR');
+    realArgs.push(args[i].re);
+  }
+  return { re: applyFunctionCall(name, realArgs, deg), im: 0 };
+}
+
+function createComplexParser(tokens, opts) {
+  var pos = 0;
+  var deg = opts && opts.deg !== undefined ? Boolean(opts.deg) : true;
+  var vars = (opts && opts.vars) || {};
+  var ansRaw = opts && opts.ans !== undefined && opts.ans !== null ? opts.ans : 0;
+  var preAnsRaw = opts && opts.preAns !== undefined && opts.preAns !== null ? opts.preAns : 0;
+
+  function toComplexConst(val) {
+    if (val && typeof val === 'object' && typeof val.re === 'number') {
+      var r = Number(val.re);
+      var im = Number(val.im || 0);
+      if (!Number.isFinite(r) || !Number.isFinite(im)) throw new CalcError('Math ERROR');
+      return { re: r, im: im };
+    }
+    var n = Number(val);
+    if (!Number.isFinite(n)) throw new CalcError('Math ERROR');
+    return { re: n, im: 0 };
+  }
+
+  function peek(offset) {
+    var idx = pos + (offset || 0);
+    return idx < tokens.length ? tokens[idx] : null;
+  }
+
+  function consume() {
+    var t = tokens[pos];
+    pos += 1;
+    return t;
+  }
+
+  function parseExpression() {
+    return parseAddSub();
+  }
+
+  function parseAddSub() {
+    var left = parseMulDiv();
+    while (true) {
+      var t = peek();
+      if (!t || t.type !== 'OP' || (t.value !== '+' && t.value !== '-')) break;
+      consume();
+      var right = parseMulDiv();
+      left = t.value === '+' ? cAdd(left, right) : cSub(left, right);
+    }
+    return left;
+  }
+
+  function parseMulDiv() {
+    var left = parseUnary();
+    while (true) {
+      var t = peek();
+      if (!t) break;
+      if (t.type === 'OP' && (t.value === '*' || t.value === '/')) {
+        consume();
+        var right = parseUnary();
+        left = t.value === '*' ? cMul(left, right) : cDiv(left, right);
+      } else {
+        var prev = pos > 0 ? tokens[pos - 1] : null;
+        if (!canStartImplicitMul(prev, t)) break;
+        var rightImp = parseUnary();
+        left = cMul(left, rightImp);
+      }
+    }
+    return left;
+  }
+
+  function parseUnary() {
+    var t = peek();
+    if (t && t.type === 'OP' && (t.value === '+' || t.value === '-')) {
+      consume();
+      var val = parseUnary();
+      return t.value === '-' ? { re: -val.re, im: -val.im } : val;
+    }
+    return parseAngle();
+  }
+
+  function parseAngle() {
+    var left = parsePower();
+    var t = peek();
+    if (t && t.type === 'ANGLE') {
+      consume();
+      var right = parseUnary();
+      if (Math.abs(left.im) >= 1e-12 || Math.abs(right.im) >= 1e-12) {
+        throw new CalcError('Math ERROR');
+      }
+      var r = left.re;
+      var ang = right.re;
+      var cx = r * calcTrig('cos', ang, deg);
+      var cy = r * calcTrig('sin', ang, deg);
+      if (!Number.isFinite(cx) || !Number.isFinite(cy)) throw new CalcError('Math ERROR');
+      return { re: cx, im: cy };
+    }
+    return left;
+  }
+
+  function parsePower() {
+    var base = parsePostfix();
+    var t = peek();
+    if (t && t.type === 'OP' && t.value === '^') {
+      consume();
+      var exp = parseUnary();
+      return cPow(base, exp);
+    }
+    if (t && t.type === 'NTH_ROOT') {
+      consume();
+      var radicand = parseUnary();
+      if (Math.abs(base.im) >= 1e-12 || Math.abs(radicand.im) >= 1e-12) throw new CalcError('Math ERROR');
+      return { re: calcNthRoot(base.re, radicand.re), im: 0 };
+    }
+    return base;
+  }
+
+  function parsePostfix() {
+    var val = parsePrimary();
+    while (true) {
+      var t = peek();
+      if (!t || t.type !== 'POSTFIX') break;
+      consume();
+      if (t.value === '^2') {
+        val = cMul(val, val);
+      } else if (t.value === '^3') {
+        val = cMul(cMul(val, val), val);
+      } else if (t.value === '^-1') {
+        val = cDiv({ re: 1, im: 0 }, val);
+      } else if (t.value === '!') {
+        if (Math.abs(val.im) >= 1e-12) throw new CalcError('Math ERROR');
+        val = { re: calcFactorial(val.re), im: 0 };
+      } else if (t.value === '%') {
+        if (Math.abs(val.im) >= 1e-12) throw new CalcError('Math ERROR');
+        val = { re: val.re / 100, im: 0 };
+      }
+      if (!Number.isFinite(val.re) || !Number.isFinite(val.im)) throw new CalcError('Math ERROR');
+    }
+    return val;
+  }
+
+  function parsePrimary() {
+    var t = peek();
+    if (!t) throw new CalcError('Syntax ERROR');
+
+    if (t.type === 'NUMBER') {
+      consume();
+      var val = t.value;
+      if (peek() && peek().type === 'DEG_MARK') {
+        consume();
+        var mins = 0;
+        var secs = 0;
+        if (peek() && peek().type === 'NUMBER' && peek(1) && (peek(1).type === 'MIN_MARK' || peek(1).type === 'DEG_MARK')) {
+          mins = consume().value;
+          consume();
+          if (peek() && peek().type === 'NUMBER' && peek(1) && (peek(1).type === 'SEC_MARK' || peek(1).type === 'MIN_MARK' || peek(1).type === 'DEG_MARK')) {
+            secs = consume().value;
+            consume();
+          }
+        }
+        val = val + mins / 60 + secs / 3600;
+      }
+      return { re: val, im: 0 };
+    }
+
+    if (t.type === 'IMAG') {
+      consume();
+      return { re: 0, im: 1 };
+    }
+
+    if (t.type === 'CONST') {
+      consume();
+      if (t.value === 'pi') return { re: Math.PI, im: 0 };
+      if (t.value === 'e') return { re: Math.E, im: 0 };
+      if (t.value === 'Ans') return toComplexConst(ansRaw);
+      if (t.value === 'PreAns') return toComplexConst(preAnsRaw);
+      throw new CalcError('Syntax ERROR');
+    }
+
+    if (t.type === 'VAR' || t.type === 'C_TOK') {
+      consume();
+      return resolveComplexVar(t.value, vars);
+    }
+
+    if (t.type === 'FUNC') {
+      var fnName = consume().value;
+      if (peek() && peek().type === 'LPAREN') {
+        consume();
+        if (peek() && peek().type === 'RPAREN') throw new CalcError('Syntax ERROR');
+        var args = [parseExpression()];
+        while (peek() && peek().type === 'COMMA') {
+          consume();
+          args.push(parseExpression());
+        }
+        if (peek()) {
+          if (peek().type !== 'RPAREN') throw new CalcError('Syntax ERROR');
+          consume();
+        }
+        return applyComplexFunctionCall(fnName, args, deg);
+      }
+      var singleArg = parseUnary();
+      return applyComplexFunctionCall(fnName, [singleArg], deg);
+    }
+
+    if (t.type === 'LPAREN') {
+      consume();
+      if (peek() && peek().type === 'RPAREN') throw new CalcError('Syntax ERROR');
+      var inner = parseExpression();
+      if (peek()) {
+        if (peek().type !== 'RPAREN') throw new CalcError('Syntax ERROR');
+        consume();
+      }
+      return inner;
+    }
+
+    throw new CalcError('Syntax ERROR');
+  }
+
+  return {
+    parseAll: function () {
+      if (tokens.length === 0) throw new CalcError('Syntax ERROR');
+      var res = parseExpression();
+      if (pos < tokens.length) throw new CalcError('Syntax ERROR');
+      if (!Number.isFinite(res.re) || !Number.isFinite(res.im)) throw new CalcError('Math ERROR');
+      return res;
+    }
+  };
+}
+
+export function evaluateComplexExpression(exprStr, opts) {
+  try {
+    var options = opts || {};
+    var deg = options.deg !== undefined ? Boolean(options.deg) : true;
+    var raw = String(exprStr != null ? exprStr : '');
+    if (!raw.trim()) {
+      return { ok: false, re: NaN, im: NaN, displayExact: null, displayDec: null, polarText: null, error: 'Syntax ERROR' };
+    }
+    var tokens = tokenize(raw, { complex: true });
+    var res = createComplexParser(tokens, options).parseAll();
+    var re = cleanNearZero(res.re);
+    var im = cleanNearZero(res.im);
+    var r = cleanNearZero(Math.hypot(re, im));
+    var thetaRad = r === 0 ? 0 : Math.atan2(im, re);
+    var theta = cleanNearZero(deg ? (thetaRad * 180) / Math.PI : thetaRad);
+    var polarText = formatDecimalScalar(r) + '∠' + formatDecimalScalar(theta) + (deg ? '°' : '');
+    var displayDec = formatComplexDecimal(re, im);
+    var displayExact = formatComplexExactOrDec(re, im);
+    return {
+      ok: true,
+      re: re,
+      im: im,
+      displayExact: displayExact,
+      displayDec: displayDec,
+      polarText: polarText,
+      error: null
+    };
+  } catch (err) {
+    var errType = err && err.name === 'CalcError' ? err.errorType : 'Syntax ERROR';
+    return { ok: false, re: NaN, im: NaN, displayExact: null, displayDec: null, polarText: null, error: errType };
+  }
+}
+
+export function solveLinear2x2(a1, b1, c1, a2, b2, c2) {
+  var vals = [a1, b1, c1, a2, b2, c2];
+  for (var i = 0; i < vals.length; i += 1) {
+    if (typeof vals[i] !== 'number' || !Number.isFinite(vals[i])) {
+      return { ok: false, status: 'none', x: NaN, y: NaN, xExact: null, yExact: null, error: 'Math ERROR' };
+    }
+  }
+  var det = a1 * b2 - a2 * b1;
+  var dx = c1 * b2 - c2 * b1;
+  var dy = a1 * c2 - a2 * c1;
+  var detScale = Math.max(1, Math.abs(a1 * b2) + Math.abs(a2 * b1));
+  if (Math.abs(det) < 1e-12 * detScale) {
+    var allA = Math.max(Math.abs(a1), Math.abs(b1), Math.abs(a2), Math.abs(b2));
+    if (allA < 1e-12) {
+      var status0 = Math.abs(c1) < 1e-12 && Math.abs(c2) < 1e-12 ? 'infinite' : 'none';
+      return { ok: true, status: status0, x: null, y: null, xExact: null, yExact: null, error: null };
+    }
+    var rhsScale = Math.max(1, Math.abs(c1 * b2) + Math.abs(c2 * b1), Math.abs(a1 * c2) + Math.abs(a2 * c1));
+    var isInf = Math.abs(dx) < 1e-11 * rhsScale && Math.abs(dy) < 1e-11 * rhsScale;
+    return { ok: true, status: isInf ? 'infinite' : 'none', x: null, y: null, xExact: null, yExact: null, error: null };
+  }
+  var x = cleanNearZero(dx / det);
+  var y = cleanNearZero(dy / det);
+  return {
+    ok: true,
+    status: 'unique',
+    x: x,
+    y: y,
+    xExact: formatScalarExactOrDec(x),
+    yExact: formatScalarExactOrDec(y),
+    error: null
+  };
+}
+
+export function solveLinear3x3(rows) {
+  if (!Array.isArray(rows) || rows.length !== 3) {
+    return { ok: false, status: 'none', x: NaN, y: NaN, z: NaN, xExact: null, yExact: null, zExact: null, error: 'Math ERROR' };
+  }
+  var M = [];
+  var maxAbsA = 0;
+  var maxAbsAll = 0;
+  for (var r = 0; r < 3; r += 1) {
+    if (!Array.isArray(rows[r]) || rows[r].length !== 4) {
+      return { ok: false, status: 'none', x: NaN, y: NaN, z: NaN, xExact: null, yExact: null, zExact: null, error: 'Math ERROR' };
+    }
+    var rowCopy = [];
+    for (var c = 0; c < 4; c += 1) {
+      var v = rows[r][c];
+      if (typeof v !== 'number' || !Number.isFinite(v)) {
+        return { ok: false, status: 'none', x: NaN, y: NaN, z: NaN, xExact: null, yExact: null, zExact: null, error: 'Math ERROR' };
+      }
+      rowCopy.push(v);
+      var av = Math.abs(v);
+      if (c < 3 && av > maxAbsA) maxAbsA = av;
+      if (av > maxAbsAll) maxAbsAll = av;
+    }
+    M.push(rowCopy);
+  }
+
+  var epsA = 1e-11 * Math.max(1, maxAbsA);
+  var epsAll = 1e-10 * Math.max(1, maxAbsAll);
+  var pivotRow = 0;
+
+  for (var col = 0; col < 3; col += 1) {
+    var bestRow = pivotRow;
+    var bestVal = Math.abs(M[pivotRow][col]);
+    for (var r2 = pivotRow + 1; r2 < 3; r2 += 1) {
+      if (Math.abs(M[r2][col]) > bestVal) {
+        bestVal = Math.abs(M[r2][col]);
+        bestRow = r2;
+      }
+    }
+    if (bestVal <= epsA) continue;
+    if (bestRow !== pivotRow) {
+      var tmp = M[pivotRow];
+      M[pivotRow] = M[bestRow];
+      M[bestRow] = tmp;
+    }
+    var pivot = M[pivotRow][col];
+    for (var k = col; k < 4; k += 1) {
+      M[pivotRow][k] = M[pivotRow][k] / pivot;
+    }
+    for (var r3 = 0; r3 < 3; r3 += 1) {
+      if (r3 === pivotRow) continue;
+      var factor = M[r3][col];
+      if (factor === 0) continue;
+      for (var k2 = col; k2 < 4; k2 += 1) {
+        M[r3][k2] -= factor * M[pivotRow][k2];
+      }
+    }
+    pivotRow += 1;
+  }
+
+  for (var rr = pivotRow; rr < 3; rr += 1) {
+    if (Math.abs(M[rr][3]) > epsAll) {
+      return { ok: true, status: 'none', x: null, y: null, z: null, xExact: null, yExact: null, zExact: null, error: null };
+    }
+  }
+  if (pivotRow < 3) {
+    return { ok: true, status: 'infinite', x: null, y: null, z: null, xExact: null, yExact: null, zExact: null, error: null };
+  }
+
+  var x = cleanNearZero(M[0][3]);
+  var y = cleanNearZero(M[1][3]);
+  var z = cleanNearZero(M[2][3]);
+  return {
+    ok: true,
+    status: 'unique',
+    x: x,
+    y: y,
+    z: z,
+    xExact: formatScalarExactOrDec(x),
+    yExact: formatScalarExactOrDec(y),
+    zExact: formatScalarExactOrDec(z),
+    error: null
+  };
+}
+
+function buildQuadraticSymbolicPair(a, b, c) {
+  var ra = toSignedRational(a, 1000, 1e-9);
+  var rb = toSignedRational(b, 1000, 1e-9);
+  var rc = toSignedRational(c, 1000, 1e-9);
+  if (!ra || !rb || !rc) return null;
+  if (Math.abs(a - ra.num / ra.den) > 1e-9 || Math.abs(b - rb.num / rb.den) > 1e-9 || Math.abs(c - rc.num / rc.den) > 1e-9) {
+    return null;
+  }
+  var L = lcmInt(lcmInt(ra.den, rb.den), rc.den);
+  if (!(L > 0) || L > 1e6) return null;
+  var A = ra.num * (L / ra.den);
+  var B = rb.num * (L / rb.den);
+  var C = rc.num * (L / rc.den);
+  if (A === 0) return null;
+  if (A < 0) {
+    A = -A;
+    B = -B;
+    C = -C;
+  }
+  if (Math.abs(A) > 1e6 || Math.abs(B) > 1e6 || Math.abs(C) > 1e6) return null;
+  var delta = B * B - 4 * A * C;
+  if (Math.abs(delta) > 1e12) return null;
+
+  var D = 2 * A;
+  var P = -B;
+
+  if (delta === 0) {
+    var g0 = gcd(Math.abs(P), D);
+    var p0 = P / g0;
+    var s0 = D / g0;
+    var rText = s0 === 1 ? String(p0) : p0 + '/' + s0;
+    var rHtml = s0 === 1 ? String(p0) : (p0 < 0 ? '-' : '') + buildFractionHtml(String(Math.abs(p0)), String(s0));
+    return [{ exactText: rText, exactHtml: rHtml }];
+  }
+
+  var isComplex = delta < 0;
+  var fac = factorSquarePart(Math.abs(delta));
+  var Q = fac.sq;
+  var r = fac.sf;
+  var g = gcd(gcd(Math.abs(P), Q), D);
+  var p = P / g;
+  var q = Q / g;
+  var s = D / g;
+
+  // Rational roots or rational complex parts (r === 1)
+  if (r === 1) {
+    if (!isComplex) {
+      var val1 = (p + q) / s;
+      var val2 = (p - q) / s;
+      var ex1 = formatExactRationalOrSurd(val1);
+      var ex2 = formatExactRationalOrSurd(val2);
+      return [
+        { exactText: ex1.text, exactHtml: ex1.html },
+        { exactText: ex2.text, exactHtml: ex2.html }
+      ];
+    }
+    var qCoef = q === 1 ? '' : String(q);
+    if (p === 0) {
+      var imText = s === 1 ? qCoef + 'i' : q + '/' + s + 'i';
+      var imHtml = s === 1 ? qCoef + 'i' : buildFractionHtml(String(q), String(s)) + 'i';
+      return [
+        { exactText: imText, exactHtml: imHtml },
+        { exactText: '-' + imText, exactHtml: '-' + imHtml }
+      ];
+    }
+    if (s === 1) {
+      return [
+        { exactText: p + '+' + qCoef + 'i', exactHtml: p + '+' + qCoef + 'i' },
+        { exactText: p + '-' + qCoef + 'i', exactHtml: p + '-' + qCoef + 'i' }
+      ];
+    }
+    return [
+      { exactText: '(' + p + '+' + qCoef + 'i)/' + s, exactHtml: buildFractionHtml(p + '+' + qCoef + 'i', String(s)) },
+      { exactText: '(' + p + '-' + qCoef + 'i)/' + s, exactHtml: buildFractionHtml(p + '-' + qCoef + 'i', String(s)) }
+    ];
+  }
+
+  // Compound surd roots: (p ± q√r)/s or (p ± q√r i)/s
+  var iSuffix = isComplex ? 'i' : '';
+  var surdCoef = q === 1 ? '' : String(q);
+  var surdText = surdCoef + '√' + r + iSuffix;
+  var surdHtml = surdCoef + buildSqrtHtml(r) + iSuffix;
+
+  if (p === 0) {
+    var t0 = s === 1 ? surdText : surdText + '/' + s;
+    var h0 = s === 1 ? surdHtml : buildFractionHtml(surdHtml, String(s));
+    return [
+      { exactText: t0, exactHtml: h0 },
+      { exactText: '-' + t0, exactHtml: '-' + h0 }
+    ];
+  }
+  if (s === 1) {
+    return [
+      { exactText: p + '+' + surdText, exactHtml: p + '+' + surdHtml },
+      { exactText: p + '-' + surdText, exactHtml: p + '-' + surdHtml }
+    ];
+  }
+  return [
+    { exactText: '(' + p + '+' + surdText + ')/' + s, exactHtml: buildFractionHtml(p + '+' + surdHtml, String(s)) },
+    { exactText: '(' + p + '-' + surdText + ')/' + s, exactHtml: buildFractionHtml(p + '-' + surdHtml, String(s)) }
+  ];
+}
+
+export function solveQuadraticExact(a, b, c) {
+  if (
+    typeof a !== 'number' || !Number.isFinite(a) ||
+    typeof b !== 'number' || !Number.isFinite(b) ||
+    typeof c !== 'number' || !Number.isFinite(c) ||
+    Math.abs(a) < 1e-15
+  ) {
+    return { ok: false, roots: [], vertex: null, error: 'Math ERROR' };
+  }
+
+  var vx = cleanNearZero(-b / (2 * a));
+  var vy = cleanNearZero(c - (b * b) / (4 * a));
+  var vertex = {
+    x: vx,
+    y: vy,
+    xExact: formatScalarExactOrDec(vx),
+    yExact: formatScalarExactOrDec(vy)
+  };
+
+  var disc = b * b - 4 * a * c;
+  var discScale = Math.max(1, b * b, 4 * Math.abs(a * c));
+  var numericRoots = [];
+
+  if (Math.abs(disc) < 1e-12 * discScale) {
+    numericRoots.push({ re: vx, im: 0 });
+  } else if (disc > 0) {
+    var sqrtD = Math.sqrt(disc);
+    var rHigh;
+    var rLow;
+    if (b !== 0) {
+      // Avoid catastrophic cancellation when b^2 >> 4ac; match symbolic A > 0 order (larger root first)
+      var qStable = -0.5 * (b + (b >= 0 ? 1 : -1) * sqrtD);
+      var s1 = qStable / a;
+      var s2 = c / qStable;
+      rHigh = Math.max(s1, s2);
+      rLow = Math.min(s1, s2);
+    } else {
+      rHigh = Math.abs(sqrtD / (2 * a));
+      rLow = -rHigh;
+    }
+    numericRoots.push({ re: cleanNearZero(rHigh), im: 0 });
+    numericRoots.push({ re: cleanNearZero(rLow), im: 0 });
+  } else {
+    var imMag = Math.abs(Math.sqrt(-disc) / (2 * a));
+    numericRoots.push({ re: vx, im: imMag });
+    numericRoots.push({ re: vx, im: -imMag });
+  }
+
+  var sym = buildQuadraticSymbolicPair(a, b, c);
+  var roots = [];
+  for (var i = 0; i < numericRoots.length; i += 1) {
+    var nr = numericRoots[i];
+    var decText = formatComplexDecimal(nr.re, nr.im);
+    var exactText;
+    var exactHtml;
+    if (sym && sym.length === numericRoots.length) {
+      exactText = sym[i].exactText;
+      exactHtml = sym[i].exactHtml;
+    } else if (nr.im === 0) {
+      var ex = formatExactRationalOrSurd(nr.re);
+      exactText = ex ? ex.text : decText;
+      exactHtml = ex ? ex.html : decText;
+    } else {
+      exactText = formatComplexExactOrDec(nr.re, nr.im);
+      exactHtml = exactText;
+    }
+    roots.push({
+      re: nr.re,
+      im: nr.im,
+      exactText: exactText,
+      exactHtml: exactHtml,
+      decText: decText
+    });
+  }
+
+  return {
+    ok: true,
+    roots: roots,
+    vertex: vertex,
+    error: null
+  };
+}
+
+function polishCubicRealRoot(a, b, c, d, x0) {
+  var x = x0;
+  for (var i = 0; i < 4; i += 1) {
+    var fx = ((a * x + b) * x + c) * x + d;
+    var dfx = (3 * a * x + 2 * b) * x + c;
+    if (Math.abs(dfx) < 1e-12) break;
+    x = x - fx / dfx;
+  }
+  return cleanNearZero(x);
+}
+
+export function solveCubic(a, b, c, d) {
+  if (
+    typeof a !== 'number' || !Number.isFinite(a) ||
+    typeof b !== 'number' || !Number.isFinite(b) ||
+    typeof c !== 'number' || !Number.isFinite(c) ||
+    typeof d !== 'number' || !Number.isFinite(d) ||
+    Math.abs(a) < 1e-15
+  ) {
+    return { ok: false, roots: [], error: 'Math ERROR' };
+  }
+
+  var b1 = b / a;
+  var c1 = c / a;
+  var d1 = d / a;
+  var shift = -b1 / 3;
+  var p = c1 - (b1 * b1) / 3;
+  var q = (2 * b1 * b1 * b1) / 27 - (b1 * c1) / 3 + d1;
+  var D = (q * q) / 4 + (p * p * p) / 27;
+  var discScale = Math.max(1, (q * q) / 4, Math.abs((p * p * p) / 27));
+  var rawRoots = [];
+
+  if (Math.abs(p) < 1e-12 * Math.max(1, Math.abs(b1), Math.abs(c1)) && Math.abs(q) < 1e-12 * Math.max(1, Math.abs(d1), Math.abs(b1 * c1))) {
+    var xTriple = cleanNearZero(shift);
+    rawRoots.push({ re: xTriple, im: 0 }, { re: xTriple, im: 0 }, { re: xTriple, im: 0 });
+  } else if (Math.abs(D) <= 1e-12 * discScale) {
+    var tSingle = (3 * q) / p;
+    var tDouble = (-3 * q) / (2 * p);
+    var xs = polishCubicRealRoot(a, b, c, d, tSingle + shift);
+    var xd = polishCubicRealRoot(a, b, c, d, tDouble + shift);
+    rawRoots.push({ re: xs, im: 0 }, { re: xd, im: 0 }, { re: xd, im: 0 });
+    rawRoots.sort(function (u, v) { return u.re - v.re; });
+  } else if (D < 0) {
+    // Vieta trigonometric method for 3 distinct real roots (zero imaginary noise)
+    var r = 2 * Math.sqrt(-p / 3);
+    var cosArg = (-q / 2) / Math.sqrt((-p * p * p) / 27);
+    if (cosArg > 1) cosArg = 1;
+    if (cosArg < -1) cosArg = -1;
+    var phi = Math.acos(cosArg);
+    for (var k = 0; k < 3; k += 1) {
+      var tk = r * Math.cos((phi + 2 * Math.PI * k) / 3);
+      var xk = polishCubicRealRoot(a, b, c, d, tk + shift);
+      rawRoots.push({ re: xk, im: 0 });
+    }
+    rawRoots.sort(function (u, v) { return u.re - v.re; });
+  } else {
+    var sqrtD = Math.sqrt(D);
+    var u = Math.cbrt(-q / 2 + sqrtD);
+    var v = Math.cbrt(-q / 2 - sqrtD);
+    var xReal = polishCubicRealRoot(a, b, c, d, u + v + shift);
+    var cRe = cleanNearZero(-0.5 * (u + v) + shift);
+    var cIm = cleanNearZero((Math.sqrt(3) / 2) * Math.abs(u - v));
+    rawRoots.push({ re: xReal, im: 0 });
+    rawRoots.push({ re: cRe, im: cIm });
+    rawRoots.push({ re: cRe, im: -cIm });
+  }
+
+  var roots = [];
+  for (var j = 0; j < rawRoots.length; j += 1) {
+    var rr = rawRoots[j];
+    var re = cleanNearZero(rr.re);
+    var im = cleanNearZero(rr.im);
+    var decText = formatComplexDecimal(re, im);
+    var exactText = im === 0 ? formatScalarExactOrDec(re) : formatComplexExactOrDec(re, im);
+    roots.push({
+      re: re,
+      im: im,
+      exactText: exactText,
+      decText: decText
+    });
+  }
+
+  return { ok: true, roots: roots, error: null };
+}
+
+function validateMatrix(mat) {
+  if (!Array.isArray(mat) || mat.length < 1 || mat.length > 3) return { error: 'Dimension ERROR' };
+  var cols = null;
+  var copy = [];
+  for (var r = 0; r < mat.length; r += 1) {
+    if (!Array.isArray(mat[r]) || mat[r].length < 1 || mat[r].length > 3) {
+      return { error: 'Dimension ERROR' };
+    }
+    if (cols === null) cols = mat[r].length;
+    else if (mat[r].length !== cols) return { error: 'Dimension ERROR' };
+    var row = [];
+    for (var c = 0; c < cols; c += 1) {
+      var v = mat[r][c];
+      if (typeof v !== 'number' || !Number.isFinite(v)) return { error: 'Math ERROR' };
+      row.push(v);
+    }
+    copy.push(row);
+  }
+  return { rows: mat.length, cols: cols, data: copy };
+}
+
+function detSquare(M) {
+  var n = M.length;
+  if (n === 1) return M[0][0];
+  if (n === 2) return M[0][0] * M[1][1] - M[0][1] * M[1][0];
+  return (
+    M[0][0] * (M[1][1] * M[2][2] - M[1][2] * M[2][1]) -
+    M[0][1] * (M[1][0] * M[2][2] - M[1][2] * M[2][0]) +
+    M[0][2] * (M[1][0] * M[2][1] - M[1][1] * M[2][0])
+  );
+}
+
+export function matrixOp(op, matA, matB) {
+  var vA = validateMatrix(matA);
+  if (vA.error) return { ok: false, error: vA.error };
+  var A = vA.data;
+  var rA = vA.rows;
+  var cA = vA.cols;
+
+  if (op === 'trn') {
+    var trn = [];
+    for (var c = 0; c < cA; c += 1) {
+      var tRow = [];
+      for (var r = 0; r < rA; r += 1) {
+        tRow.push(cleanNearZero(A[r][c]));
+      }
+      trn.push(tRow);
+    }
+    return { ok: true, matrix: trn, error: null };
+  }
+
+  if (op === 'det') {
+    if (rA !== cA) return { ok: false, error: 'Dimension ERROR' };
+    var d = cleanNearZero(detSquare(A));
+    return { ok: true, scalar: d, scalarExact: formatScalarExactOrDec(d), error: null };
+  }
+
+  if (op === 'inv') {
+    if (rA !== cA) return { ok: false, error: 'Dimension ERROR' };
+    var det = detSquare(A);
+    if (Math.abs(det) < 1e-12) return { ok: false, error: 'Math ERROR' };
+    var inv;
+    if (rA === 1) {
+      inv = [[cleanNearZero(1 / det)]];
+    } else if (rA === 2) {
+      inv = [
+        [cleanNearZero(A[1][1] / det), cleanNearZero(-A[0][1] / det)],
+        [cleanNearZero(-A[1][0] / det), cleanNearZero(A[0][0] / det)]
+      ];
+    } else {
+      inv = [
+        [
+          cleanNearZero((A[1][1] * A[2][2] - A[1][2] * A[2][1]) / det),
+          cleanNearZero((A[0][2] * A[2][1] - A[0][1] * A[2][2]) / det),
+          cleanNearZero((A[0][1] * A[1][2] - A[0][2] * A[1][1]) / det)
+        ],
+        [
+          cleanNearZero((A[1][2] * A[2][0] - A[1][0] * A[2][2]) / det),
+          cleanNearZero((A[0][0] * A[2][2] - A[0][2] * A[2][0]) / det),
+          cleanNearZero((A[0][2] * A[1][0] - A[0][0] * A[1][2]) / det)
+        ],
+        [
+          cleanNearZero((A[1][0] * A[2][1] - A[1][1] * A[2][0]) / det),
+          cleanNearZero((A[0][1] * A[2][0] - A[0][0] * A[2][1]) / det),
+          cleanNearZero((A[0][0] * A[1][1] - A[0][1] * A[1][0]) / det)
+        ]
+      ];
+    }
+    return { ok: true, matrix: inv, error: null };
+  }
+
+  if (op === 'add' || op === 'sub' || op === 'mul') {
+    var vB = validateMatrix(matB);
+    if (vB.error) return { ok: false, error: vB.error };
+    var B = vB.data;
+    var rB = vB.rows;
+    var cB = vB.cols;
+
+    if (op === 'add' || op === 'sub') {
+      if (rA !== rB || cA !== cB) return { ok: false, error: 'Dimension ERROR' };
+      var sign = op === 'add' ? 1 : -1;
+      var out = [];
+      for (var i = 0; i < rA; i += 1) {
+        var row = [];
+        for (var j = 0; j < cA; j += 1) {
+          row.push(cleanNearZero(A[i][j] + sign * B[i][j]));
+        }
+        out.push(row);
+      }
+      return { ok: true, matrix: out, error: null };
+    }
+
+    if (cA !== rB) return { ok: false, error: 'Dimension ERROR' };
+    var prod = [];
+    for (var r1 = 0; r1 < rA; r1 += 1) {
+      var pRow = [];
+      for (var c2 = 0; c2 < cB; c2 += 1) {
+        var sum = 0;
+        for (var k = 0; k < cA; k += 1) {
+          sum += A[r1][k] * B[k][c2];
+        }
+        pRow.push(cleanNearZero(sum));
+      }
+      prod.push(pRow);
+    }
+    return { ok: true, matrix: prod, error: null };
+  }
+
+  return { ok: false, error: 'Syntax ERROR' };
+}
+
+function validateVector(vec) {
+  if (!Array.isArray(vec) || (vec.length !== 2 && vec.length !== 3)) {
+    return { error: 'Dimension ERROR' };
+  }
+  var copy = [];
+  for (var i = 0; i < vec.length; i += 1) {
+    if (typeof vec[i] !== 'number' || !Number.isFinite(vec[i])) {
+      return { error: 'Math ERROR' };
+    }
+    copy.push(vec[i]);
+  }
+  return { data: copy };
+}
+
+export function vectorOp(op, vctA, vctB) {
+  var vA = validateVector(vctA);
+  if (vA.error) return { ok: false, error: vA.error };
+  var a = vA.data;
+
+  if (op === 'abs') {
+    var sumSq = 0;
+    for (var i = 0; i < a.length; i += 1) sumSq += a[i] * a[i];
+    var mag = cleanNearZero(Math.sqrt(sumSq));
+    return { ok: true, scalar: mag, scalarExact: formatScalarExactOrDec(mag), error: null };
+  }
+
+  if (op === 'add' || op === 'sub' || op === 'dot' || op === 'cross') {
+    var vB = validateVector(vctB);
+    if (vB.error) return { ok: false, error: vB.error };
+    var b = vB.data;
+    if (a.length !== b.length) return { ok: false, error: 'Dimension ERROR' };
+
+    if (op === 'add' || op === 'sub') {
+      var sign = op === 'add' ? 1 : -1;
+      var out = [];
+      for (var j = 0; j < a.length; j += 1) {
+        out.push(cleanNearZero(a[j] + sign * b[j]));
+      }
+      return { ok: true, vector: out, error: null };
+    }
+
+    if (op === 'dot') {
+      var dot = 0;
+      for (var k = 0; k < a.length; k += 1) dot += a[k] * b[k];
+      dot = cleanNearZero(dot);
+      return { ok: true, scalar: dot, scalarExact: formatScalarExactOrDec(dot), error: null };
+    }
+
+    if (a.length !== 3) return { ok: false, error: 'Dimension ERROR' };
+    var cross = [
+      cleanNearZero(a[1] * b[2] - a[2] * b[1]),
+      cleanNearZero(a[2] * b[0] - a[0] * b[2]),
+      cleanNearZero(a[0] * b[1] - a[1] * b[0])
+    ];
+    return { ok: true, vector: cross, error: null };
+  }
+
+  return { ok: false, error: 'Syntax ERROR' };
+}
+
+export function buildFunctionTable(exprStr, start, end, step, opts) {
+  var s = Number(start);
+  var e = Number(end);
+  var h = Number(step);
+  if (!Number.isFinite(s) || !Number.isFinite(e) || !Number.isFinite(h) || h === 0) {
+    return { ok: false, rows: [], error: 'Range ERROR' };
+  }
+  if ((e - s) * h < 0) {
+    return { ok: false, rows: [], error: 'Range ERROR' };
+  }
+
+  var rawCount = Math.floor((e - s) / h + 1e-9) + 1;
+  if (!Number.isFinite(rawCount) || rawCount < 1 || rawCount > 61) {
+    return { ok: false, rows: [], error: 'Range ERROR' };
+  }
+
+  var compiled = compileProbe(exprStr, opts);
+  if (compiled.error) {
+    return { ok: false, rows: [], error: compiled.error };
+  }
+  var f = compiled.fn;
+  var rows = [];
+
+  for (var i = 0; i < rawCount; i += 1) {
+    var rawX = s + i * h;
+    var x = Number(rawX.toPrecision(12));
+    if (Math.abs(x) < 1e-12 * Math.max(1, Math.abs(h))) x = 0;
+    if (i === rawCount - 1 && Math.abs(x - e) <= 1e-9 * Math.abs(h)) {
+      x = cleanNearZero(e);
+    }
+    try {
+      var y = f(x);
+      if (typeof y === 'number' && Number.isFinite(y)) {
+        rows.push({ x: x, y: cleanNearZero(y) });
+      } else {
+        rows.push({ x: x, y: null, error: 'Math ERROR' });
+      }
+    } catch (err) {
+      if (err && err.name === 'CalcError' && err.errorType === 'Syntax ERROR') {
+        return { ok: false, rows: [], error: 'Syntax ERROR' };
+      }
+      rows.push({ x: x, y: null, error: 'Math ERROR' });
+    }
+  }
+
+  return { ok: true, rows: rows, error: null };
 }

@@ -9,6 +9,14 @@ import {
   numericIntegral,
   solveScalarEquation,
   getInsertableScalar,
+  evaluateComplexExpression,
+  solveLinear2x2,
+  solveLinear3x3,
+  solveQuadraticExact,
+  solveCubic,
+  matrixOp,
+  vectorOp,
+  buildFunctionTable,
 } from '../assets/core/calc-engine.js';
 
 function assertApprox(actual, expected, eps = 1e-7, msg = '') {
@@ -307,4 +315,380 @@ test('ES2019 compatibility and zero eval/Function in calc-engine.js', () => {
   assert.equal(/\d_\d/.test(src), false, 'numeric separators not allowed');
   assert.equal(/\beval\s*\(/.test(src), false, 'eval() forbidden');
   assert.equal(/\bnew\s+Function\b/.test(src), false, 'new Function forbidden');
+});
+
+test('CMPLX evaluateComplexExpression: arithmetic, i powers, polar, functions, and errors', () => {
+  const c1 = evaluateComplexExpression('(1+i)(1-i)', { deg: true });
+  assert.equal(c1.ok, true);
+  assertApprox(c1.re, 2, 1e-12);
+  assertApprox(c1.im, 0, 1e-12);
+  assert.equal(c1.displayExact, '2');
+  assert.equal(getInsertableScalar(c1), null);
+
+  const cPow2 = evaluateComplexExpression('i^2');
+  assert.equal(cPow2.ok, true);
+  assertApprox(cPow2.re, -1, 1e-12);
+  assertApprox(cPow2.im, 0, 1e-12);
+
+  const cPow3 = evaluateComplexExpression('i^3');
+  assert.equal(cPow3.ok, true);
+  assertApprox(cPow3.re, 0, 1e-12);
+  assertApprox(cPow3.im, -1, 1e-12);
+  assert.equal(cPow3.displayExact, '-i');
+
+  const cPowBig = evaluateComplexExpression('i^2025');
+  assert.equal(cPowBig.ok, true);
+  assertApprox(cPowBig.re, 0, 1e-12);
+  assertApprox(cPowBig.im, 1, 1e-12);
+
+  const cPowBin = evaluateComplexExpression('(1+i)^4');
+  assert.equal(cPowBin.ok, true);
+  assertApprox(cPowBin.re, -4, 1e-12);
+  assertApprox(cPowBin.im, 0, 1e-12);
+
+  const cDiv = evaluateComplexExpression('(3+4i)/(1-2i)', { deg: true });
+  assert.equal(cDiv.ok, true);
+  assertApprox(cDiv.re, -1, 1e-12);
+  assertApprox(cDiv.im, 2, 1e-12);
+  assert.equal(cDiv.displayExact, '-1+2i');
+
+  // Polar entry & polarText in Deg and Rad
+  const cPolDeg = evaluateComplexExpression('3+4i', { deg: true });
+  assert.equal(cPolDeg.ok, true);
+  assert.equal(cPolDeg.polarText, '5∠53.13010235°');
+
+  const cPolarInDeg = evaluateComplexExpression('2∠60', { deg: true });
+  assert.equal(cPolarInDeg.ok, true);
+  assertApprox(cPolarInDeg.re, 1, 1e-12);
+  assertApprox(cPolarInDeg.im, Math.sqrt(3), 1e-12);
+  assert.equal(cPolarInDeg.displayExact, '1+√3i');
+
+  const cPolarInRad = evaluateComplexExpression('2∠(π/3)', { deg: false });
+  assert.equal(cPolarInRad.ok, true);
+  assertApprox(cPolarInRad.re, 1, 1e-12);
+  assertApprox(cPolarInRad.im, Math.sqrt(3), 1e-12);
+  assert.equal(cPolarInRad.polarText.includes('°'), false);
+
+  // conjg / Conjg, arg, abs, √(-9)
+  const cConj = evaluateComplexExpression('Conjg(3-4i) + conjg(1+2i)');
+  assert.equal(cConj.ok, true);
+  assertApprox(cConj.re, 4, 1e-12);
+  assertApprox(cConj.im, 2, 1e-12);
+
+  const cArgDeg = evaluateComplexExpression('arg(1+i)', { deg: true });
+  assert.equal(cArgDeg.ok, true);
+  assertApprox(cArgDeg.re, 45, 1e-12);
+  assertApprox(cArgDeg.im, 0, 1e-12);
+
+  const cArgRad = evaluateComplexExpression('arg(1+i)', { deg: false });
+  assert.equal(cArgRad.ok, true);
+  assertApprox(cArgRad.re, Math.PI / 4, 1e-12);
+
+  const cAbs = evaluateComplexExpression('abs(3+4i)');
+  assert.equal(cAbs.ok, true);
+  assertApprox(cAbs.re, 5, 1e-12);
+  assertApprox(cAbs.im, 0, 1e-12);
+  assert.equal(getInsertableScalar(cAbs), null);
+
+  const cSqrtNeg = evaluateComplexExpression('√(-9)');
+  assert.equal(cSqrtNeg.ok, true);
+  assertApprox(cSqrtNeg.re, 0, 1e-12);
+  assertApprox(cSqrtNeg.im, 3, 1e-12);
+
+  // Errors
+  assert.equal(evaluateComplexExpression('1/(0+0i)').error, 'Math ERROR');
+  assert.equal(evaluateComplexExpression('arg(0)').error, 'Math ERROR');
+  assert.equal(evaluateComplexExpression('2 + * i').error, 'Syntax ERROR');
+  assert.equal(evaluateComplexExpression('').error, 'Syntax ERROR');
+  // Ensure COMP mode still rejects 'i'
+  assert.equal(evaluateExpression('2i').error, 'Syntax ERROR');
+});
+
+test('EQN linear 2x2 and 3x3 solvers handle unique, none, and infinite cases', () => {
+  const s2 = solveLinear2x2(2, 1, 2, 1, 2, 2);
+  assert.equal(s2.ok, true);
+  assert.equal(s2.status, 'unique');
+  assertApprox(s2.x, 2 / 3, 1e-12);
+  assertApprox(s2.y, 2 / 3, 1e-12);
+  assert.equal(s2.xExact, '2/3');
+  assert.equal(s2.yExact, '2/3');
+  assert.equal(getInsertableScalar(s2), null);
+
+  const s2None = solveLinear2x2(1, 1, 2, 2, 2, 5);
+  assert.equal(s2None.ok, true);
+  assert.equal(s2None.status, 'none');
+
+  const s2NoneZeroA = solveLinear2x2(0, 0, 3, 0, 0, 5);
+  assert.equal(s2NoneZeroA.ok, true);
+  assert.equal(s2NoneZeroA.status, 'none');
+
+  const s2Inf = solveLinear2x2(1, 1, 2, 2, 2, 4);
+  assert.equal(s2Inf.ok, true);
+  assert.equal(s2Inf.status, 'infinite');
+
+  const s3 = solveLinear3x3([
+    [0, 1, 1, 3],
+    [1, 0, 1, 4],
+    [1, 1, 0, 5]
+  ]);
+  assert.equal(s3.ok, true);
+  assert.equal(s3.status, 'unique');
+  assertApprox(s3.x, 3, 1e-12);
+  assertApprox(s3.y, 2, 1e-12);
+  assertApprox(s3.z, 1, 1e-12);
+  assert.equal(s3.xExact, '3');
+  assert.equal(s3.yExact, '2');
+  assert.equal(s3.zExact, '1');
+  assert.equal(getInsertableScalar(s3), null);
+
+  const s3Frac = solveLinear3x3([
+    [2, 1, 0, 1],
+    [0, 3, 1, 2],
+    [1, 0, 2, 1]
+  ]);
+  assert.equal(s3Frac.ok, true);
+  assert.equal(s3Frac.status, 'unique');
+  assertApprox(2 * s3Frac.x + s3Frac.y, 1, 1e-10);
+  assertApprox(3 * s3Frac.y + s3Frac.z, 2, 1e-10);
+  assertApprox(s3Frac.x + 2 * s3Frac.z, 1, 1e-10);
+
+  const s3None = solveLinear3x3([
+    [1, 1, 1, 2],
+    [2, 2, 2, 4],
+    [1, 1, 1, 5]
+  ]);
+  assert.equal(s3None.ok, true);
+  assert.equal(s3None.status, 'none');
+
+  const s3Inf = solveLinear3x3([
+    [1, 2, 3, 6],
+    [2, 4, 6, 12],
+    [1, -1, 0, 0]
+  ]);
+  assert.equal(s3Inf.ok, true);
+  assert.equal(s3Inf.status, 'infinite');
+});
+
+test('EQN solveQuadraticExact: compound surds, complex roots, repeated root, vertex, irrational fallback', () => {
+  const errA0 = solveQuadraticExact(0, 2, 1);
+  assert.equal(errA0.ok, false);
+  assert.equal(errA0.error, 'Math ERROR');
+
+  // x^2 - 2x - 1 = 0 -> 1+√2, 1-√2
+  const q1 = solveQuadraticExact(1, -2, -1);
+  assert.equal(q1.ok, true);
+  assert.equal(q1.roots.length, 2);
+  assertApprox(q1.roots[0].re, 1 + Math.SQRT2, 1e-12);
+  assertApprox(q1.roots[0].im, 0, 1e-12);
+  assert.equal(q1.roots[0].exactText, '1+√2');
+  assert.match(q1.roots[0].exactHtml, /calc-sqrt/);
+  assertApprox(q1.roots[1].re, 1 - Math.SQRT2, 1e-12);
+  assert.equal(q1.roots[1].exactText, '1-√2');
+  assert.equal(q1.vertex.x, 1);
+  assert.equal(q1.vertex.y, -2);
+  assert.equal(q1.vertex.xExact, '1');
+  assert.equal(q1.vertex.yExact, '-2');
+  assert.equal(getInsertableScalar(q1), null);
+
+  // x^2 + x + 1 = 0 -> (-1+√3i)/2, (-1-√3i)/2
+  const q2 = solveQuadraticExact(1, 1, 1);
+  assert.equal(q2.ok, true);
+  assert.equal(q2.roots.length, 2);
+  assertApprox(q2.roots[0].re, -0.5, 1e-12);
+  assertApprox(q2.roots[0].im, Math.sqrt(3) / 2, 1e-12);
+  assert.equal(q2.roots[0].exactText, '(-1+√3i)/2');
+  assert.match(q2.roots[0].exactHtml, /calc-frac/);
+  assert.match(q2.roots[0].exactHtml, /calc-sqrt/);
+  assertApprox(q2.roots[1].re, -0.5, 1e-12);
+  assertApprox(q2.roots[1].im, -Math.sqrt(3) / 2, 1e-12);
+  assert.equal(q2.roots[1].exactText, '(-1-√3i)/2');
+  assert.equal(q2.vertex.xExact, '-1/2');
+  assert.equal(q2.vertex.yExact, '3/4');
+
+  // Repeated root Δ = 0 returns 1 root
+  const qRep = solveQuadraticExact(1, -4, 4);
+  assert.equal(qRep.ok, true);
+  assert.equal(qRep.roots.length, 1);
+  assertApprox(qRep.roots[0].re, 2, 1e-12);
+  assertApprox(qRep.roots[0].im, 0, 1e-12);
+  assert.equal(qRep.roots[0].exactText, '2');
+
+  // Rational roots
+  const qRat = solveQuadraticExact(2, -5, 2);
+  assert.equal(qRat.ok, true);
+  assert.equal(qRat.roots.length, 2);
+  assert.equal(qRat.roots[0].exactText, '2');
+  assert.equal(qRat.roots[1].exactText, '1/2');
+
+  // Irrational coefficients
+  const qPi = solveQuadraticExact(1, -Math.PI, 0);
+  assert.equal(qPi.ok, true);
+  assert.equal(qPi.roots.length, 2);
+  assertApprox(qPi.roots[0].re, Math.PI, 1e-12);
+  assertApprox(qPi.roots[1].re, 0, 1e-12);
+
+  // Negative leading coefficient matches exactText to numeric re order
+  const qNegA = solveQuadraticExact(-1, 2, 1);
+  assert.equal(qNegA.ok, true);
+  assertApprox(qNegA.roots[0].re, 1 + Math.SQRT2, 1e-12);
+  assert.equal(qNegA.roots[0].exactText, '1+√2');
+  assertApprox(qNegA.roots[1].re, 1 - Math.SQRT2, 1e-12);
+  assert.equal(qNegA.roots[1].exactText, '1-√2');
+
+  const qNegAB0 = solveQuadraticExact(-1, 0, 2);
+  assert.equal(qNegAB0.ok, true);
+  assertApprox(qNegAB0.roots[0].re, Math.SQRT2, 1e-12);
+  assert.equal(qNegAB0.roots[0].exactText, '√2');
+  assertApprox(qNegAB0.roots[1].re, -Math.SQRT2, 1e-12);
+  assert.equal(qNegAB0.roots[1].exactText, '-√2');
+});
+
+test('EQN solveCubic: 3 distinct real roots via Vieta, complex conjugate pair, repeated roots', () => {
+  assert.equal(solveCubic(0, 1, 2, 3).error, 'Math ERROR');
+
+  // x^3 - 6x^2 + 11x - 6 = 0 -> 1, 2, 3 with zero bogus imaginary noise
+  const c1 = solveCubic(1, -6, 11, -6);
+  assert.equal(c1.ok, true);
+  assert.equal(c1.roots.length, 3);
+  const re1 = c1.roots.map((r) => r.re).sort((a, b) => a - b);
+  assertApprox(re1[0], 1, 1e-11);
+  assertApprox(re1[1], 2, 1e-11);
+  assertApprox(re1[2], 3, 1e-11);
+  for (const r of c1.roots) {
+    assert.equal(r.im, 0);
+  }
+  assert.equal(getInsertableScalar(c1), null);
+
+  // x^3 - 1 = 0 -> 1 and -1/2 ± (√3/2)i
+  const c2 = solveCubic(1, 0, 0, -1);
+  assert.equal(c2.ok, true);
+  assert.equal(c2.roots.length, 3);
+  const realRoot = c2.roots.find((r) => r.im === 0);
+  assert.ok(realRoot);
+  assertApprox(realRoot.re, 1, 1e-11);
+  const compRoots = c2.roots.filter((r) => r.im !== 0).sort((a, b) => b.im - a.im);
+  assert.equal(compRoots.length, 2);
+  assertApprox(compRoots[0].re, -0.5, 1e-11);
+  assertApprox(compRoots[0].im, Math.sqrt(3) / 2, 1e-11);
+  assertApprox(compRoots[1].re, -0.5, 1e-11);
+  assertApprox(compRoots[1].im, -Math.sqrt(3) / 2, 1e-11);
+
+  // Repeated roots: (x-1)^2 (x+2) = x^3 - 3x + 2 = 0
+  const cRep = solveCubic(1, 0, -3, 2);
+  assert.equal(cRep.ok, true);
+  const reRep = cRep.roots.map((r) => r.re).sort((a, b) => a - b);
+  assertApprox(reRep[0], -2, 1e-9);
+  assertApprox(reRep[1], 1, 1e-9);
+  assertApprox(reRep[2], 1, 1e-9);
+});
+
+test('MATRIX matrixOp: add, sub, mul, det, inv, trn, Dimension ERROR, Math ERROR', () => {
+  const A = [[1, 2], [3, 4]];
+  const B = [[5, 6], [7, 8]];
+  assert.deepEqual(matrixOp('add', A, B).matrix, [[6, 8], [10, 12]]);
+  assert.deepEqual(matrixOp('sub', B, A).matrix, [[4, 4], [4, 4]]);
+  assert.deepEqual(matrixOp('mul', [[1, 2, 3], [4, 5, 6]], [[7, 8], [9, 10], [11, 12]]).matrix, [[58, 64], [139, 154]]);
+  assert.deepEqual(matrixOp('trn', [[1, 2, 3], [4, 5, 6]]).matrix, [[1, 4], [2, 5], [3, 6]]);
+
+  const det2 = matrixOp('det', A);
+  assert.equal(det2.ok, true);
+  assertApprox(det2.scalar, -2, 1e-12);
+  assert.equal(det2.scalarExact, '-2');
+  assert.equal(getInsertableScalar(det2), null);
+
+  const inv2 = matrixOp('inv', A);
+  assert.equal(inv2.ok, true);
+  assertApprox(inv2.matrix[0][0], -2, 1e-12);
+  assertApprox(inv2.matrix[0][1], 1, 1e-12);
+  assertApprox(inv2.matrix[1][0], 1.5, 1e-12);
+  assertApprox(inv2.matrix[1][1], -0.5, 1e-12);
+  assert.equal(getInsertableScalar(inv2), null);
+
+  const M3 = [[2, 1, 1], [1, 3, 2], [1, 0, 0]];
+  const det3 = matrixOp('det', M3);
+  assert.equal(det3.ok, true);
+  assertApprox(det3.scalar, -1, 1e-12);
+  const inv3 = matrixOp('inv', M3);
+  assert.equal(inv3.ok, true);
+  const prod = matrixOp('mul', M3, inv3.matrix);
+  assertApprox(prod.matrix[0][0], 1, 1e-12);
+  assertApprox(prod.matrix[1][1], 1, 1e-12);
+  assertApprox(prod.matrix[2][2], 1, 1e-12);
+  assertApprox(prod.matrix[0][1], 0, 1e-12);
+
+  // Dimension ERROR & Math ERROR
+  assert.equal(matrixOp('add', [[1, 2]], [[1], [2]]).error, 'Dimension ERROR');
+  assert.equal(matrixOp('mul', [[1, 2]], [[1, 2]]).error, 'Dimension ERROR');
+  assert.equal(matrixOp('det', [[1, 2, 3], [4, 5, 6]]).error, 'Dimension ERROR');
+  assert.equal(matrixOp('inv', [[1, 2, 3], [4, 5, 6]]).error, 'Dimension ERROR');
+  assert.equal(matrixOp('add', [[1, 2, 3, 4]], [[1, 2, 3, 4]]).error, 'Dimension ERROR');
+  assert.equal(matrixOp('inv', [[1, 2], [2, 4]]).error, 'Math ERROR');
+});
+
+test('VECTOR vectorOp: add, sub, dot, cross, abs, and Dimension ERROR', () => {
+  assert.deepEqual(vectorOp('add', [1, 2, 3], [4, 5, 6]).vector, [5, 7, 9]);
+  assert.deepEqual(vectorOp('sub', [4, 5], [1, 2]).vector, [3, 3]);
+
+  const dot = vectorOp('dot', [1, 2, 3], [4, -5, 6]);
+  assert.equal(dot.ok, true);
+  assert.equal(dot.scalar, 12);
+  assert.equal(dot.scalarExact, '12');
+  assert.equal(getInsertableScalar(dot), null);
+
+  const cross = vectorOp('cross', [1, 0, 0], [0, 1, 0]);
+  assert.equal(cross.ok, true);
+  assert.deepEqual(cross.vector, [0, 0, 1]);
+  assert.equal(getInsertableScalar(cross), null);
+
+  const absV = vectorOp('abs', [3, 4]);
+  assert.equal(absV.ok, true);
+  assert.equal(absV.scalar, 5);
+  assert.equal(absV.scalarExact, '5');
+
+  assert.equal(vectorOp('add', [1, 2], [1, 2, 3]).error, 'Dimension ERROR');
+  assert.equal(vectorOp('cross', [1, 2], [3, 4]).error, 'Dimension ERROR');
+  assert.equal(vectorOp('abs', [1]).error, 'Dimension ERROR');
+  assert.equal(vectorOp('abs', [1, 2, 3, 4]).error, 'Dimension ERROR');
+});
+
+test('TABLE buildFunctionTable: rows, domain Math ERROR per row, max 61 cap, Range & Syntax ERROR', () => {
+  const t1 = buildFunctionTable('x^2 + 1', -2, 2, 1);
+  assert.equal(t1.ok, true);
+  assert.equal(t1.rows.length, 5);
+  assert.deepEqual(t1.rows.map((r) => r.y), [5, 2, 1, 2, 5]);
+  assert.equal(getInsertableScalar(t1), null);
+
+  // Fractional step without cumulative drift
+  const tFrac = buildFunctionTable('2x', 0, 0.3, 0.1);
+  assert.equal(tFrac.ok, true);
+  assert.equal(tFrac.rows.length, 4);
+  assert.deepEqual(tFrac.rows.map((r) => r.x), [0, 0.1, 0.2, 0.3]);
+
+  // Domain error on single row does not fail table
+  const tDom = buildFunctionTable('1/x', -1, 1, 1);
+  assert.equal(tDom.ok, true);
+  assert.equal(tDom.rows.length, 3);
+  assert.equal(tDom.rows[0].y, -1);
+  assert.equal(tDom.rows[1].y, null);
+  assert.equal(tDom.rows[1].error, 'Math ERROR');
+  assert.equal(tDom.rows[2].y, 1);
+
+  // Exactly 61 rows allowed; 62 rejected with Range ERROR
+  const t61 = buildFunctionTable('x', 0, 6, 0.1);
+  assert.equal(t61.ok, true);
+  assert.equal(t61.rows.length, 61);
+
+  const t62 = buildFunctionTable('x', 0, 6.1, 0.1);
+  assert.equal(t62.ok, false);
+  assert.equal(t62.error, 'Range ERROR');
+
+  // Negative step descending table
+  const tDesc = buildFunctionTable('x^2', 2, -2, -2);
+  assert.equal(tDesc.ok, true);
+  assert.deepEqual(tDesc.rows.map((r) => r.x), [2, 0, -2]);
+  assert.deepEqual(tDesc.rows.map((r) => r.y), [4, 0, 4]);
+
+  assert.equal(buildFunctionTable('x', 0, 5, 0).error, 'Range ERROR');
+  assert.equal(buildFunctionTable('x', 5, 0, 1).error, 'Range ERROR');
+  assert.equal(buildFunctionTable('x + * 2', 0, 2, 1).error, 'Syntax ERROR');
 });
