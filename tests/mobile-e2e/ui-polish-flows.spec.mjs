@@ -3,6 +3,7 @@ import {
   attachPageMonitors,
   assertNoHorizontalOverflow,
   installExamMocks,
+  startMockExam,
   MOCK_EXAM_ID
 } from './helpers/mock-exam.mjs';
 
@@ -245,6 +246,25 @@ test.describe('Frozen Regression Suite — UI Polish, Parent-Phone-Only, Command
     }
 
     await assertNoHorizontalOverflow(page, 'teacher-command-review');
+    monitors.assertClean();
+  });
+
+  test('Exam submission: allows submitting with unanswered questions after confirmation warning', async ({ page }) => {
+    const monitors = attachPageMonitors(page);
+    const tracker = await installExamMocks(page);
+    await startMockExam(page);
+
+    // Answer only Q1, leaving Q2 and Q3 unanswered
+    await page.locator('#q-choices .choice-btn').first().click();
+
+    await page.click('#btn-submit');
+    await expect(page.locator('#submit-confirm-box')).toBeVisible();
+    await expect(page.locator('#submit-confirm-msg')).toContainText('١ من ٣');
+    await expect(page.locator('#submit-confirm-msg')).toContainText('٢، ٣');
+
+    await page.click('#btn-submit-confirm');
+    await expect(page.locator('#screen-done')).toBeVisible({ timeout: 10000 });
+    expect(tracker.submitCalls.length).toBe(1);
     monitors.assertClean();
   });
 });

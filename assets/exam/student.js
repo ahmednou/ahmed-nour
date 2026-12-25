@@ -4,7 +4,7 @@ import {
   validateStudentPin,
   validateStudentPhones,
   validateFullNameAr,
-  validateSubmissionReadiness,
+  buildSubmitConfirmMessageAr,
   getQuestionMissingReasonAr,
   shouldCountLeaveEvent,
   mergeAnswerWithDraft,
@@ -26,7 +26,7 @@ import {
   normalizeMaxCheatExits,
   shouldAutoSubmitForCheating,
   isLikelySplitScreen
-} from '../core/exam-core.js';
+} from '../core/exam-core.js?v=20261225a';
 import { renderQuestionCanvas, prefetchExamDiagrams } from './canvas.js';
 import { openCameraCropModal } from './camera.js';
 import { EGYPT_GRADES } from '../core/grades.js';
@@ -1407,21 +1407,10 @@ function requestSubmitConfirmation() {
     el('submit-error').textContent = '⏳ جاري رفع صورة الحل — انتظر لحظة حتى يكتمل الرفع ثم اضغط تسليم.';
     return;
   }
-  const check = validateSubmissionReadiness(state.questions, state.answers);
-  if (!check.ok) {
-    const nums = check.missing
-      .map((m) => toArabicDigits(state.questions.findIndex((q) => q.id === m.questionId) + 1))
-      .join('، ');
-    el('submit-error').textContent =
-      `يرجى استكمال الإجابة والخطوات المصورة المطلوبة في الأسئلة: \u2066(${nums})\u2069.`;
-    return;
-  }
   el('submit-error').textContent = '';
-  const totalQ = state.questions.length;
   const msgEl = el('submit-confirm-msg');
   if (msgEl) {
-    msgEl.textContent =
-      `تم حل ${toArabicDigits(totalQ)} من ${toArabicDigits(totalQ)} سؤال — هل أنت متأكد من تسليم الامتحان؟ لا يمكن التعديل بعد التسليم.`;
+    msgEl.textContent = buildSubmitConfirmMessageAr(state.questions, state.answers);
   }
   const box = el('submit-confirm-box');
   const btn = el('btn-submit');
@@ -1448,17 +1437,6 @@ async function submitExam(isCutoff = false, reason = '') {
     const waitedStart = Date.now();
     while (state.uploadsInFlight > 0 && Date.now() - waitedStart < maxWaitMs) {
       await new Promise((r) => setTimeout(r, 250));
-    }
-  }
-  if (!isCutoff) {
-    const check = validateSubmissionReadiness(state.questions, state.answers);
-    if (!check.ok) {
-      const nums = check.missing
-        .map((m) => toArabicDigits(state.questions.findIndex((q) => q.id === m.questionId) + 1))
-        .join('، ');
-      el('submit-error').textContent =
-        `يرجى استكمال الإجابة والخطوات المصورة المطلوبة في الأسئلة: \u2066(${nums})\u2069.`;
-      return;
     }
   }
 

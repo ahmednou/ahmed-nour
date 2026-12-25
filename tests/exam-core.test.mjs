@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import {
   normalizeEgyptPhone,
   computeEffectiveDeadline,
@@ -91,7 +92,8 @@ import {
   validateStudentPhones,
   selectCommandCenterExams,
   shouldTriggerCardSwipe,
-  validatePortalLoginInput
+  validatePortalLoginInput,
+  buildSubmitConfirmMessageAr
 } from '../assets/core/exam-core.js';
 import {
   renderMathInlineHtml,
@@ -1521,4 +1523,48 @@ test('validatePortalLoginInput returns specific Egyptian phone length and PIN er
   const goodTeacher = validatePortalLoginInput('anour7234@gmail.com', 'secret');
   assert.equal(goodTeacher.ok, true);
   assert.equal(goodTeacher.kind, 'teacher');
+});
+
+test('buildSubmitConfirmMessageAr warns with exact missing Arabic numbers when questions are unanswered or incomplete', () => {
+  const qs = [
+    { id: 'q1', question_type: 'mcq', require_photo: false },
+    {
+      id: 'q2',
+      question_type: 'written_steps',
+      require_photo: true,
+      answer_template: [{ type: 'box', id: 'b1' }]
+    },
+    { id: 'q3', question_type: 'mcq', require_photo: false }
+  ];
+
+  const allSolved = buildSubmitConfirmMessageAr(qs, {
+    q1: { selected_choice: 'أ' },
+    q2: { template_values: { b1: '4' }, photo_path: 'exam/att/q2.jpg' },
+    q3: { selected_choice: 'ب' }
+  });
+  assert.match(allSolved, /تم حل ٣ من ٣ سؤال/);
+  assert.doesNotMatch(allSolved, /بدون إجابة/);
+
+  const partial = buildSubmitConfirmMessageAr(qs, {
+    q1: { selected_choice: 'أ' },
+    q2: { template_values: { b1: '4' }, photo_path: '' },
+    q3: {}
+  });
+  assert.match(partial, /تم حل ١ من ٣ سؤال فقط/);
+  assert.match(partial, /سؤالان/);
+  assert.ok(partial.includes('\u2066(٢، ٣)\u2069'));
+  assert.match(partial, /هل أنت متأكد من تسليم الامتحان؟/);
+
+  const noneSolved = buildSubmitConfirmMessageAr(qs.slice(0, 2), {});
+  assert.match(noneSolved, /تم حل ٠ من ٢ سؤال فقط/);
+  assert.ok(noneSolved.includes('\u2066(١، ٢)\u2069'));
+});
+
+test('student.js cache-busts exam-core.js import and exam.css keeps AA contrast on gold text/badges', () => {
+  const studentJs = fs.readFileSync(new URL('../assets/exam/student.js', import.meta.url), 'utf8');
+  assert.match(studentJs, /from ['"]\.\.\/core\/exam-core\.js\?v=[0-9a-zA-Z]+['"]/);
+
+  const examCss = fs.readFileSync(new URL('../assets/exam/exam.css', import.meta.url), 'utf8');
+  assert.match(examCss, /\.honor-row\.top1 \.honor-rank-dot\s*\{\s*background:\s*var\(--amber-dark\)/);
+  assert.match(examCss, /\.override-btn\.active-star\s*\{[^}]*color:\s*var\(--amber-dark\)/);
 });

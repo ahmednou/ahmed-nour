@@ -1,15 +1,15 @@
 {
   "id": "/ahmed-nour/",
-  "name": "منصة أ/ أحمد نورالدين للرياضيات",
-  "short_name": "أ/ أحمد نورالدين",
-  "description": "بوابة الطلاب والمعلم للامتحانات الإلكترونية ومتابعة الدرجات ونماذج الإجابة.",
+  "name": "أ/ أحمد نورالدين — بنيان الرياضيات",
+  "short_name": "بنيان الرياضيات",
+  "description": "كل مهارة تُبنى على أساس متين من ٤ب إلى ٣ث — بوابة الطلاب والمعلم للامتحانات الإلكترونية ومتابعة الدرجات.",
   "lang": "ar",
   "dir": "rtl",
   "start_url": "/ahmed-nour/",
   "scope": "/ahmed-nour/",
   "display": "standalone",
-  "background_color": "#0e2a47",
-  "theme_color": "#0e2a47",
+  "background_color": "#0b2545",
+  "theme_color": "#0b2545",
   "icons": [
     {
       "src": "/ahmed-nour/assets/icon-192.png",

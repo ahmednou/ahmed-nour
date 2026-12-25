@@ -1,15 +1,15 @@
 /* Exam & Teacher Dashboard Styles — self-contained (zero render-blocking CDN imports) */
 
 :root {
-  --bg-dark: #0f172a;
+  --bg-dark: #0b2545;
   --bg-card: #ffffff;
-  --bg-app: #f8fafc;
-  --primary: #4f46e5;
-  --primary-hover: #4338ca;
-  --success: #10b981;
+  --bg-app: #f4f7fb;
+  --primary: #1d4ed8;
+  --primary-hover: #1e40af;
+  --success: #0f9d58;
   --success-dark: #059669;
-  --amber: #f59e0b;
-  --amber-dark: #d97706;
+  --amber: #d97706;
+  --amber-dark: #b45309;
   --rose: #ef4444;
   --rose-dark: #dc2626;
   --slate-100: #f1f5f9;
@@ -1168,7 +1168,7 @@ html {
 .law-tag {
   display: inline-block;
   align-self: flex-start;
-  background: #4f46e5;
+  background: var(--primary);
   color: #fff;
   font-size: 0.78rem;
   font-weight: 900;
@@ -2054,17 +2054,17 @@ html {
 
 /* ==================== BLUEPRINT MOBILE SYSTEM, AVATAR FRAMES & MOTION ==================== */
 :root {
-  --bp-navy: #0e2a47;
+  --bp-navy: #0b2545;
   --bp-navy-deep: #081b2f;
   --bp-navy-soft: #173d66;
   --bp-paper: #f4f7fb;
   --bp-cobalt: #1d4ed8;
-  --bp-cobalt-dark: #1e3a8a;
+  --bp-cobalt-dark: #1e40af;
   --bp-cobalt-tint: #eff6ff;
   --bp-emerald: #0f9d58;
   --bp-emerald-dark: #0a7a43;
   --bp-emerald-tint: #ecfdf5;
-  --bp-gold: #b45309;
+  --bp-gold: #d97706;
   --bp-gold-bright: #f59e0b;
   --bp-gold-tint: #fef3c7;
   --bp-crimson: #dc2626;
@@ -2436,7 +2436,7 @@ html {
 }
 
 .honor-row.top1 .honor-rank-dot {
-  background: var(--bp-gold);
+  background: var(--amber-dark);
 }
 
 .badges-grid {
@@ -2723,7 +2723,7 @@ html {
 .override-btn.active-star {
   background: var(--bp-gold-tint);
   border-color: var(--bp-gold-bright);
-  color: var(--bp-gold);
+  color: var(--amber-dark);
   animation: bpPopSpring 0.3s ease;
 }
 
@@ -3375,7 +3375,7 @@ body.cal-modal-open {
 .cal-badge-mint { background: #d9f2d8; color: #15803d; }
 .cal-badge-blush { background: #f2d9dc; color: #b91c1c; }
 .cal-badge-draft { background: #f1f5f9; color: #475569; }
-.cal-badge-indigo { background: #eef2ff; color: #4f46e5; }
+.cal-badge-indigo { background: #eff6ff; color: #1d4ed8; }
 
 .cal-month-summary {
   margin-top: 8px;
@@ -3624,9 +3624,9 @@ body.cal-modal-open {
 }
 
 .phone-choice-pill.active {
-  background: #0e2a47;
+  background: var(--bp-navy);
   color: #ffffff;
-  border-color: #0e2a47;
+  border-color: var(--bp-navy);
 }
 
 .caution-head-strip {
@@ -3669,7 +3669,7 @@ body.cal-modal-open {
 /* Teacher Command Center Selector & 2-Column Exam Grid */
 .cmd-context-bar {
   background: #ffffff;
-  border: 1.5px solid #0e2a47;
+  border: 1.5px solid var(--bp-navy);
   border-radius: 12px;
   padding: 10px 12px;
   margin-bottom: 12px;
@@ -3683,7 +3683,7 @@ body.cal-modal-open {
 .cmd-context-label {
   font-size: 0.84rem;
   font-weight: 900;
-  color: #0e2a47;
+  color: var(--bp-navy);
   white-space: nowrap;
 }
 
@@ -3725,7 +3725,7 @@ body.cal-modal-open {
 }
 
 .cmd-exam-card.is-selected {
-  border-color: #0e2a47;
+  border-color: var(--bp-navy);
   background: #f8fbff;
   box-shadow: 0 0 0 2px rgba(29, 78, 216, 0.14);
 }

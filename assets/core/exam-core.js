@@ -69,6 +69,36 @@ export function getQuestionMissingReasonAr(question, answer) {
   return parts.length ? `متبقي: ${parts.join(' و')}` : '';
 }
 
+function toEasternDigits(val) {
+  return String(val != null ? val : '').replace(/\d/g, (d) => ARABIC_DIGITS[Number(d)]);
+}
+
+export function buildSubmitConfirmMessageAr(questions, answersMap) {
+  const list = Array.isArray(questions) ? questions : [];
+  const total = list.length;
+  const check = validateSubmissionReadiness(list, answersMap);
+  if (check.ok || check.missing.length === 0) {
+    return `تم حل ${toEasternDigits(total)} من ${toEasternDigits(total)} سؤال — هل أنت متأكد من تسليم الامتحان؟ لا يمكن التعديل بعد التسليم.`;
+  }
+
+  const missingSet = new Set(check.missing.map((m) => m.questionId));
+  const missingNums = [];
+  for (let i = 0; i < list.length; i++) {
+    if (missingSet.has(list[i].id)) {
+      missingNums.push(toEasternDigits(i + 1));
+    }
+  }
+  const missCount = missingNums.length;
+  const solvedCount = Math.max(0, total - missCount);
+  let countPhrase;
+  if (missCount === 1) countPhrase = 'سؤال واحد';
+  else if (missCount === 2) countPhrase = 'سؤالان';
+  else if (missCount >= 3 && missCount <= 10) countPhrase = `${toEasternDigits(missCount)} أسئلة`;
+  else countPhrase = `${toEasternDigits(missCount)} سؤالاً`;
+
+  return `⚠️ تنبيه: تم حل ${toEasternDigits(solvedCount)} من ${toEasternDigits(total)} سؤال فقط — متبقي ${countPhrase} بدون إجابة أو غير مكتمل \u2066(${missingNums.join('، ')})\u2069. هل أنت متأكد من تسليم الامتحان؟ لا يمكن التعديل بعد التسليم.`;
+}
+
 export function formatDurationAr(seconds) {
   const s = Math.max(0, Math.floor(Number(seconds) || 0));
   const mins = Math.floor(s / 60);
