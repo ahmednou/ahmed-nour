@@ -159,6 +159,21 @@ test('formatExactRationalOrSurd recovers fractions, pi multiples, and single sur
   assert.equal(formatExactRationalOrSurd(Math.E), null);
   assert.equal(formatExactRationalOrSurd(Math.sqrt(503)), null);
   assert.equal(formatExactRationalOrSurd(NaN), null);
+
+  // Tiny nonzero values must not collapse to '0' or '-0'
+  assert.equal(formatExactRationalOrSurd(5e-10), null);
+  assert.equal(formatExactRationalOrSurd(-5e-10), null);
+  const tinyPos = evaluateExpression('10^-10');
+  assert.equal(tinyPos.ok, true);
+  assert.equal(tinyPos.exact, null);
+  assert.equal(tinyPos.insertable, '0.0000000001');
+  assert.equal(getInsertableScalar(tinyPos), '0.0000000001');
+
+  const tinyNeg = evaluateExpression('-10^-10');
+  assert.equal(tinyNeg.ok, true);
+  assert.equal(tinyNeg.exact, null);
+  assert.equal(tinyNeg.insertable, '-0.0000000001');
+  assert.equal(getInsertableScalar(tinyNeg), '-0.0000000001');
 });
 
 test('Calculus (d/dx, integral) and SOLVE strictly honor Deg/Rad', () => {
@@ -250,6 +265,18 @@ test('Error handling (Math ERROR / Syntax ERROR) and getInsertableScalar guard',
   const errParen = evaluateExpression('2 + 3)');
   assert.equal(errParen.ok, false);
   assert.equal(errParen.error, 'Syntax ERROR');
+
+  // Unknown lowercase words must return Syntax ERROR (not silent 0)
+  for (const badWord of ['add', 'bad', 'mad', 'fab', 'dad', '1+d/dx(x^2,3)']) {
+    const rBad = evaluateExpression(badWord);
+    assert.equal(rBad.ok, false, `expected failure for ${badWord}`);
+    assert.equal(rBad.error, 'Syntax ERROR', `expected Syntax ERROR for ${badWord}`);
+  }
+
+  // solveScalarEquation preserves Syntax ERROR even when x=1 hits domain Math ERROR
+  const errSolveSyn = solveScalarEquation('ln(x-5)+*2', 10, { deg: true });
+  assert.equal(errSolveSyn.ok, false);
+  assert.equal(errSolveSyn.error, 'Syntax ERROR');
 
   // getInsertableScalar guards
   assert.equal(getInsertableScalar(evaluateExpression('Pol(3, 4)')), null);

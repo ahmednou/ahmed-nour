@@ -112,8 +112,8 @@ function formatDecimalScalar(val) {
   var rounded = Number(val.toPrecision(10));
   var str = String(rounded);
   if (str.indexOf('e') === -1 && str.indexOf('E') === -1) return str;
-  if (Math.abs(rounded) >= 1e-9 && Math.abs(rounded) < 1e15) {
-    return rounded.toFixed(10).replace(/\.?0+$/, '');
+  if (Math.abs(rounded) >= 1e-12 && Math.abs(rounded) < 1e15) {
+    return rounded.toFixed(12).replace(/\.?0+$/, '');
   }
   if (Math.abs(rounded) >= 1e15 && Math.abs(rounded) < 1e20) {
     return rounded.toFixed(0);
@@ -201,7 +201,7 @@ export function formatExactRationalOrSurd(val) {
 
   // 1. Reduced rational a/b
   var rat = approxRational(absVal, 10000, 1e-9);
-  if (rat && rat.num <= 1e7 && Math.abs(absVal - rat.num / rat.den) <= 1e-9) {
+  if (rat && rat.num > 0 && rat.num <= 1e7 && Math.abs(absVal - rat.num / rat.den) <= 1e-9) {
     if (rat.den === 1) {
       var wholeStr = sign + String(rat.num);
       return { text: wholeStr, html: wholeStr, insertable: wholeStr, mixedText: wholeStr };
@@ -464,7 +464,7 @@ export function tokenize(rawExpr) {
         i += 1;
         continue;
       }
-      if (/^[A-FabdfmxXyY]$/.test(ch) || ch === 'M') {
+      if (/^[A-FXYMx]$/.test(ch)) {
         tokens.push({ type: 'VAR', value: ch });
         i += 1;
         continue;
@@ -1249,6 +1249,9 @@ function tryEvalSafe(fn, x) {
     var y = fn(x);
     return Number.isFinite(y) ? y : NaN;
   } catch (err) {
+    if (err && err.name === 'CalcError' && err.errorType === 'Syntax ERROR') {
+      throw err;
+    }
     return NaN;
   }
 }
@@ -1334,29 +1337,36 @@ export function solveScalarEquation(exprStr, guessVal, opts) {
   if (compiled.error) return makeErrorResult(compiled.error);
   var f = compiled.fn;
 
-  var root = runDampedNewton(f, guess);
-  if (!Number.isFinite(root)) {
-    var delta = Math.abs(guess) > 1 ? 0.05 * Math.abs(guess) : 0.1;
-    root = runSecant(f, guess, guess + delta);
-  }
-  if (!Number.isFinite(root)) {
-    var offsets = [0.5, -0.5, 1, -1, 2, -2, 5, -5];
-    for (var i = 0; i < offsets.length; i += 1) {
-      root = runDampedNewton(f, guess + offsets[i]);
-      if (Number.isFinite(root)) break;
-      root = runSecant(f, guess + offsets[i], guess + offsets[i] + 0.1);
-      if (Number.isFinite(root)) break;
+  try {
+    var root = runDampedNewton(f, guess);
+    if (!Number.isFinite(root)) {
+      var delta = Math.abs(guess) > 1 ? 0.05 * Math.abs(guess) : 0.1;
+      root = runSecant(f, guess, guess + delta);
     }
-  }
+    if (!Number.isFinite(root)) {
+      var offsets = [0.5, -0.5, 1, -1, 2, -2, 5, -5];
+      for (var i = 0; i < offsets.length; i += 1) {
+        root = runDampedNewton(f, guess + offsets[i]);
+        if (Number.isFinite(root)) break;
+        root = runSecant(f, guess + offsets[i], guess + offsets[i] + 0.1);
+        if (Number.isFinite(root)) break;
+      }
+    }
 
-  if (!Number.isFinite(root)) return makeErrorResult('Math ERROR');
-  var residual = tryEvalSafe(f, root);
-  if (!Number.isFinite(residual) || Math.abs(residual) > 1e-7) return makeErrorResult('Math ERROR');
+    if (!Number.isFinite(root)) return makeErrorResult('Math ERROR');
+    var residual = tryEvalSafe(f, root);
+    if (!Number.isFinite(residual) || Math.abs(residual) > 1e-7) return makeErrorResult('Math ERROR');
 
-  if (Math.abs(root) < 1e-12 && Math.abs(tryEvalSafe(f, 0)) < 1e-10) {
-    root = 0;
+    if (Math.abs(root) < 1e-12 && Math.abs(tryEvalSafe(f, 0)) < 1e-10) {
+      root = 0;
+    }
+    return buildScalarResult(root);
+  } catch (err) {
+    if (err && err.name === 'CalcError' && err.errorType === 'Syntax ERROR') {
+      return makeErrorResult('Syntax ERROR');
+    }
+    return makeErrorResult('Math ERROR');
   }
-  return buildScalarResult(root);
 }
 
 export function getInsertableScalar(result) {
