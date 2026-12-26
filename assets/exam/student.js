@@ -1,4 +1,4 @@
-import { EXAM_CONFIG } from '../core/config.js';
+import { EXAM_CONFIG } from '../core/config.js?v=20261226n';
 import {
   normalizeEgyptPhone,
   validateStudentPin,
@@ -19,19 +19,18 @@ import {
   filterQuestionsUnified,
   parseExamLinkParams,
   generateIdempotencyKey,
-  fetchWithTimeout,
+  fetchWithRetry,
   safeStorageGet,
   safeStorageSet,
   safeStorageRemove,
   normalizeMaxCheatExits,
   shouldAutoSubmitForCheating,
   isLikelySplitScreen
-} from '../core/exam-core.js?v=20261225a';
-import { renderQuestionCanvas, prefetchExamDiagrams } from './canvas.js';
-import { openCameraCropModal } from './camera.js';
-import { EGYPT_GRADES } from '../core/grades.js';
-import { renderMathInlineHtml } from '../core/math-html.js';
-import { mountCalculator991 } from '../core/calc-ui.js?v=20261225b';
+} from '../core/exam-core.js?v=20261226n';
+import { renderQuestionCanvas, prefetchExamDiagrams } from './canvas.js?v=20261226n';
+import { openCameraCropModal } from './camera.js?v=20261226n';
+import { EGYPT_GRADES } from '../core/grades.js?v=20261226n';
+import { renderMathInlineHtml } from '../core/math-html.js?v=20261226n';
 
 const { examId, examCode, isTeacherPreview } = parseExamLinkParams(window.location.search);
 const EXAM_RESUME_KEY = 'exam_active_session_v1';
@@ -122,7 +121,8 @@ const state = {
   stepperFilter: 'all',
   allowCalculator: false,
   calcOpen: false,
-  calcInstance: null
+  calcInstance: null,
+  calcLoadPromise: null
 };
 
 const el = (id) => document.getElementById(id);
@@ -195,8 +195,36 @@ function revokeAllLocalPhotoUrls() {
   }
 }
 
+function scheduleDiagramPrefetch(questions) {
+  const urls = (Array.isArray(questions) ? questions : [])
+    .map((q) => (q ? q.diagram_url : ''))
+    .filter(Boolean);
+  if (urls.length === 0) return;
+  const run = () => {
+    if (state.sessionReplaced || state.submitting) return;
+    prefetchExamDiagrams(urls);
+  };
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(run, { timeout: 1000 });
+  } else {
+    setTimeout(run, 250);
+  }
+}
+
 function onOnlineSync() {
-  if (state.attempt && !state.previewMode && !state.sessionReplaced) syncProgress();
+  if (!state.attempt || state.previewMode || state.sessionReplaced) return;
+  syncProgress();
+  const entries = Object.entries(state.answers || {});
+  for (let i = 0; i < entries.length; i++) {
+    const qid = entries[i][0];
+    const a = entries[i][1];
+    if (a && a.pending_blob && !a.uploading && !a.photo_path) {
+      const qObj = state.questions.find((item) => item.id === qid);
+      if (qObj) {
+        uploadQuestionPhoto(qObj, a, a.pending_blob, a.pending_preview_url, a.pending_size_kb);
+      }
+    }
+  }
 }
 
 function detachRetryCutoffListener() {
@@ -368,24 +396,6 @@ function toggleExamCalculator(forceOpen) {
   }
   state.calcOpen = nextOpen;
 
-  if (nextOpen && !state.calcInstance) {
-    const host = el('exam-calc-host');
-    if (host) {
-      state.calcInstance = mountCalculator991(host, {
-        isSheet: true,
-        showInsertButton: true,
-        logoSrc: 'assets/logo.png',
-        canInsert: () => Boolean(
-          state.activeTemplateInput &&
-          state.activeTemplateInput.isConnected !== false &&
-          !state.activeTemplateInput.disabled
-        ),
-        onInsertScalar: insertScalarIntoActiveTemplate,
-        onClose: () => toggleExamCalculator(false)
-      });
-    }
-  }
-
   const shell = document.querySelector('.exam-shell');
   if (shell) shell.classList.toggle('calc-open', nextOpen);
   const workspace = el('exam-workspace');
@@ -401,10 +411,53 @@ function toggleExamCalculator(forceOpen) {
     toggleBtn.classList.toggle('is-active', nextOpen);
   }
 
-  if (nextOpen && state.calcInstance) {
+  if (!nextOpen) return;
+
+  if (state.calcInstance) {
     state.calcInstance.refreshInsertState();
     state.calcInstance.focus();
+    return;
   }
+
+  const host = el('exam-calc-host');
+  if (!host) return;
+  if (state.calcLoadPromise) return;
+
+  host.innerHTML = '<div style="padding:24px 12px;text-align:center;color:var(--slate-600,#475569);font-weight:800;font-size:0.9rem;">جاري تحميل الآلة الحاسبة...</div>';
+  state.calcLoadPromise = import('../core/calc-ui.js?v=20261226n')
+    .then((mod) => {
+      if (!state.allowCalculator || !state.calcOpen || !isExamScreenActive() || state.sessionReplaced || state.submitting) {
+        if (!state.calcInstance && host) host.innerHTML = '';
+        return;
+      }
+      if (!state.calcInstance && mod && typeof mod.mountCalculator991 === 'function') {
+        host.innerHTML = '';
+        state.calcInstance = mod.mountCalculator991(host, {
+          isSheet: true,
+          showInsertButton: true,
+          logoSrc: 'assets/logo.png',
+          canInsert: () => Boolean(
+            state.activeTemplateInput &&
+            state.activeTemplateInput.isConnected !== false &&
+            !state.activeTemplateInput.disabled
+          ),
+          onInsertScalar: insertScalarIntoActiveTemplate,
+          onClose: () => toggleExamCalculator(false)
+        });
+      }
+      if (state.calcInstance && state.calcOpen) {
+        state.calcInstance.refreshInsertState();
+        state.calcInstance.focus();
+      }
+    })
+    .catch(() => {
+      if (state.calcOpen && !state.calcInstance && host) {
+        host.innerHTML = '<div style="padding:24px 12px;text-align:center;color:var(--rose,#e11d48);font-weight:800;font-size:0.88rem;">تعذر تحميل الآلة الحاسبة — تأكد من الإنترنت وحاول مرة أخرى.</div>';
+      }
+    })
+    .finally(() => {
+      state.calcLoadPromise = null;
+    });
 }
 
 function applyCalculatorPermission(allowed) {
@@ -455,45 +508,33 @@ async function callEdge(fnName, payload, { retries = 2, timeoutMs = 15000 } = {}
   );
   const body = JSON.stringify(payload);
 
-  for (let attempt = 0; attempt <= retries; attempt++) {
-    let res;
-    try {
-      res = await fetchWithTimeout(url, { method: 'POST', headers, body }, timeoutMs);
-    } catch (_e) {
-      if (attempt < retries) {
-        await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
-        continue;
-      }
-      throw new Error(NETWORK_ERR_AR);
-    }
-
-    if (res.status >= 500 && attempt < retries) {
-      await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
-      continue;
-    }
-
-    let data = null;
-    let jsonOk = false;
-    try {
-      data = await res.json();
-      jsonOk = Boolean(data && typeof data === 'object');
-    } catch (_e) {
-      jsonOk = false;
-    }
-    if (!jsonOk) {
-      if (attempt < retries) {
-        await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
-        continue;
-      }
-      throw new Error(NETWORK_ERR_AR);
-    }
-    if (!res.ok) {
-      if (data && data.code === 'SESSION_REPLACED') lockOutReplacedSession(data.error);
-      throw new Error(data.error || 'حدث خطأ في الاتصال بالخادم.');
-    }
-    return data;
+  let res;
+  try {
+    res = await fetchWithRetry(
+      url,
+      { method: 'POST', headers, body },
+      { retries, timeoutMs, baseDelayMs: 350, maxDelayMs: 3000, jitter: true }
+    );
+  } catch (_e) {
+    throw new Error(NETWORK_ERR_AR);
   }
-  throw new Error(NETWORK_ERR_AR);
+
+  let data = null;
+  let jsonOk = false;
+  try {
+    data = await res.json();
+    jsonOk = Boolean(data && typeof data === 'object');
+  } catch (_e) {
+    jsonOk = false;
+  }
+  if (!jsonOk) {
+    throw new Error(NETWORK_ERR_AR);
+  }
+  if (!res.ok) {
+    if (data && data.code === 'SESSION_REPLACED') lockOutReplacedSession(data.error);
+    throw new Error(data.error || 'حدث خطأ في الاتصال بالخادم.');
+  }
+  return data;
 }
 
 function flushActiveQuestionTime() {
@@ -1039,24 +1080,19 @@ async function uploadQuestionPhoto(q, ans, blob, dataUrl, sizeKB) {
     const up = await callEdge('student-sync', { action: 'upload_url', question_id: q.id });
     if (!isLatestUpload()) return;
     let putRes = null;
-    for (let attempt = 0; attempt <= 1; attempt++) {
+    try {
+      putRes = await fetchWithRetry(
+        up.signedUrl,
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'image/jpeg' },
+          body: blob
+        },
+        { retries: 2, timeoutMs: 25000, baseDelayMs: 400, maxDelayMs: 3000, jitter: true }
+      );
+    } catch (_e) {
       if (!isLatestUpload()) return;
-      try {
-        putRes = await fetchWithTimeout(
-          up.signedUrl,
-          {
-            method: 'PUT',
-            headers: { 'Content-Type': 'image/jpeg' },
-            body: blob
-          },
-          25000
-        );
-        if (putRes.ok || putRes.status < 500) break;
-      } catch (_e) {
-        if (!isLatestUpload()) return;
-        if (attempt === 1) throw new Error('فشل رفع صورة الحل بسبب ضعف الاتصال — اضغط «إعادة محاولة الرفع».');
-      }
-      if (attempt === 0) await new Promise((r) => setTimeout(r, 700));
+      throw new Error('فشل رفع صورة الحل بسبب ضعف الاتصال — اضغط «إعادة محاولة الرفع».');
     }
     if (!isLatestUpload()) return;
     if (!putRes || !putRes.ok) throw new Error('فشل رفع صورة الحل — اضغط «إعادة محاولة الرفع».');
@@ -1973,8 +2009,8 @@ async function executeExamStart(payload, autoResume) {
     setupAntiCheatListeners();
     acquireWakeLock();
     startCountdownTimer();
-    prefetchExamDiagrams(state.questions.map((q) => q.diagram_url));
     openQuestionAt(0);
+    scheduleDiagramPrefetch(state.questions.slice(1));
     if (needsDraftSync) syncProgress();
     state.syncHandle = setInterval(() => syncProgress(), 30000);
   } catch (err) {
@@ -2137,15 +2173,24 @@ async function initTeacherPreview() {
       return;
     }
 
-    const res = await fetch(`${EXAM_CONFIG.SUPABASE_URL}/functions/v1/student-auth-start`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        apikey: EXAM_CONFIG.SUPABASE_ANON_KEY,
-        Authorization: `Bearer ${session.access_token}`
-      },
-      body: JSON.stringify({ teacher_preview: true, exam_id: examId, exam_code: examCode })
-    });
+    let res;
+    try {
+      res = await fetchWithRetry(
+        `${EXAM_CONFIG.SUPABASE_URL}/functions/v1/student-auth-start`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            apikey: EXAM_CONFIG.SUPABASE_ANON_KEY,
+            Authorization: `Bearer ${session.access_token}`
+          },
+          body: JSON.stringify({ teacher_preview: true, exam_id: examId, exam_code: examCode })
+        },
+        { retries: 2, timeoutMs: 15000, baseDelayMs: 350, maxDelayMs: 3000, jitter: true }
+      );
+    } catch (_e) {
+      throw new Error(NETWORK_ERR_AR);
+    }
     let data = null;
     try {
       data = await res.json();
@@ -2187,8 +2232,8 @@ async function initTeacherPreview() {
     el('screen-exam').classList.remove('hidden');
     applyCalculatorPermission(Boolean(data.exam && data.exam.allow_calculator));
     startCountdownTimer();
-    prefetchExamDiagrams(state.questions.map((q) => q.diagram_url));
     openQuestionAt(0);
+    scheduleDiagramPrefetch(state.questions.slice(1));
   } catch (err) {
     el('login-error').textContent = err.message;
   }

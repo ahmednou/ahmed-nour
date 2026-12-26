@@ -6,7 +6,7 @@ import {
   parseSupRuns,
   parseCanvasLineSegments,
   needsSegmentedCanvasDraw
-} from '../core/exam-core.js';
+} from '../core/exam-core.js?v=20261226n';
 
 const MAIN_FONT = "700 20px 'Segoe UI', Tahoma, Cairo, sans-serif";
 const SUP_FONT = "700 13px 'Segoe UI', Tahoma, Cairo, sans-serif";
@@ -19,11 +19,12 @@ const SQRT_HOOK_W = 14;
 const SQRT_PAD_R = 4;
 
 const diagramCache = new Map();
+const MAX_PREFETCH_CONCURRENT = 2;
+const prefetchQueue = [];
+const prefetchQueuedSet = new Set();
+let activePrefetchCount = 0;
 
-function loadCachedDiagram(url) {
-  const key = String(url != null ? url : '').trim();
-  if (!key) return Promise.resolve(null);
-  if (diagramCache.has(key)) return diagramCache.get(key);
+function startDiagramFetch(key) {
   const p = new Promise((resolve) => {
     const im = new Image();
     im.crossOrigin = 'anonymous';
@@ -38,15 +39,44 @@ function loadCachedDiagram(url) {
   return p;
 }
 
+function removeFromPrefetchQueue(key) {
+  if (!prefetchQueuedSet.has(key)) return;
+  prefetchQueuedSet.delete(key);
+  const idx = prefetchQueue.indexOf(key);
+  if (idx !== -1) prefetchQueue.splice(idx, 1);
+}
+
+function pumpPrefetchQueue() {
+  while (activePrefetchCount < MAX_PREFETCH_CONCURRENT && prefetchQueue.length > 0) {
+    const key = prefetchQueue.shift();
+    prefetchQueuedSet.delete(key);
+    if (!key || diagramCache.has(key)) continue;
+    activePrefetchCount += 1;
+    startDiagramFetch(key).then(() => {
+      activePrefetchCount = Math.max(0, activePrefetchCount - 1);
+      pumpPrefetchQueue();
+    });
+  }
+}
+
+function loadCachedDiagram(url) {
+  const key = String(url != null ? url : '').trim();
+  if (!key) return Promise.resolve(null);
+  if (diagramCache.has(key)) return diagramCache.get(key);
+  // High-priority active question diagram bypasses background prefetch queue
+  removeFromPrefetchQueue(key);
+  return startDiagramFetch(key);
+}
+
 export function prefetchExamDiagrams(urls) {
   if (!Array.isArray(urls)) return;
-  const seen = new Set();
-  for (const raw of urls) {
-    const url = String(raw != null ? raw : '').trim();
-    if (!url || seen.has(url)) continue;
-    seen.add(url);
-    loadCachedDiagram(url);
+  for (let i = 0; i < urls.length; i++) {
+    const key = String(urls[i] != null ? urls[i] : '').trim();
+    if (!key || diagramCache.has(key) || prefetchQueuedSet.has(key)) continue;
+    prefetchQueuedSet.add(key);
+    prefetchQueue.push(key);
   }
+  pumpPrefetchQueue();
 }
 
 function measureTextWithSup(ctx, text, baseFont, supFont) {

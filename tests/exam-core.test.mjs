@@ -93,7 +93,9 @@ import {
   selectCommandCenterExams,
   shouldTriggerCardSwipe,
   validatePortalLoginInput,
-  buildSubmitConfirmMessageAr
+  buildSubmitConfirmMessageAr,
+  computeRetryDelayMs,
+  fetchWithRetry
 } from '../assets/core/exam-core.js';
 import {
   renderMathInlineHtml,
@@ -1585,4 +1587,89 @@ test('teacher.html & main.js use ?v=20261225b cache-busters, calc.html avoids of
   assert.ok(lockFnMatch, 'lockOutReplacedSession should exist');
   const permCalls = lockFnMatch[0].match(/applyCalculatorPermission\(false\)/g) || [];
   assert.equal(permCalls.length, 1);
+});
+
+test('computeRetryDelayMs applies exponential backoff with jitter bounds and respects maxDelayMs', () => {
+  assert.equal(computeRetryDelayMs(0, 350, 3000, false), 350);
+  assert.equal(computeRetryDelayMs(1, 350, 3000, false), 700);
+  assert.equal(computeRetryDelayMs(2, 350, 3000, false), 1400);
+  assert.equal(computeRetryDelayMs(4, 350, 3000, false), 3000);
+  assert.equal(computeRetryDelayMs(0, 0, 1000, () => 0.5), 0);
+
+  const low = computeRetryDelayMs(1, 400, 3000, () => 0);
+  const mid = computeRetryDelayMs(1, 400, 3000, () => 0.5);
+  const high = computeRetryDelayMs(1, 400, 3000, () => 1);
+  assert.equal(low, 400);
+  assert.equal(mid, 600);
+  assert.equal(high, 800);
+
+  const capped = computeRetryDelayMs(10, 500, 1200, () => 1);
+  assert.equal(capped, 1200);
+});
+
+test('fetchWithRetry recovers from transient 503s and network errors while failing fast on 400/401/403/404/409', async () => {
+  const origFetch = globalThis.fetch;
+  try {
+    // 1. Two consecutive 503 responses then 200 OK
+    let calls503 = 0;
+    globalThis.fetch = async () => {
+      calls503 += 1;
+      if (calls503 <= 2) return new Response('busy', { status: 503 });
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+    const r503 = await fetchWithRetry('https://example.test/api', { method: 'POST' }, { retries: 2, baseDelayMs: 1, maxDelayMs: 5, jitter: true });
+    assert.equal(r503.status, 200);
+    assert.equal(calls503, 3);
+
+    // 2. Network throw then recovery
+    let callsNet = 0;
+    globalThis.fetch = async () => {
+      callsNet += 1;
+      if (callsNet === 1) throw new TypeError('Failed to fetch');
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+    const rNet = await fetchWithRetry('https://example.test/net', {}, { retries: 2, baseDelayMs: 1, maxDelayMs: 5, jitter: true });
+    assert.equal(rNet.status, 200);
+    assert.equal(callsNet, 2);
+
+    // 3. Non-retryable 400, 401, 403, 404, 409 fail immediately (1 attempt)
+    for (const status of [400, 401, 403, 404, 409]) {
+      let c = 0;
+      globalThis.fetch = async () => {
+        c += 1;
+        return new Response(JSON.stringify({ error: 'nope' }), { status });
+      };
+      const res = await fetchWithRetry('https://example.test/err', {}, { retries: 2, baseDelayMs: 1, maxDelayMs: 5 });
+      assert.equal(res.status, status);
+      assert.equal(c, 1, `Expected HTTP ${status} not to retry`);
+    }
+
+    // 4. shouldRetry override
+    let callsOverride = 0;
+    globalThis.fetch = async () => {
+      callsOverride += 1;
+      return new Response('conflict', { status: 409 });
+    };
+    const rOverride = await fetchWithRetry(
+      'https://example.test/ovr',
+      {},
+      { retries: 1, baseDelayMs: 1, maxDelayMs: 5, shouldRetry: (res) => Boolean(res && res.status === 409) }
+    );
+    assert.equal(rOverride.status, 409);
+    assert.equal(callsOverride, 2);
+
+    // 5. Exhausted network throws rethrow original error
+    let callsFail = 0;
+    globalThis.fetch = async () => {
+      callsFail += 1;
+      throw new Error('NET_DOWN');
+    };
+    await assert.rejects(
+      () => fetchWithRetry('https://example.test/down', {}, { retries: 2, baseDelayMs: 1, maxDelayMs: 5 }),
+      /NET_DOWN/
+    );
+    assert.equal(callsFail, 3);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });
