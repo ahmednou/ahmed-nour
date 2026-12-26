@@ -6,8 +6,11 @@
   <title>رحلة فهم المعادلات — أ/ أحمد نورالدين (بنيان الرياضيات)</title>
   <link rel="icon" type="image/png" href="assets/favicon.png">
   <link rel="apple-touch-icon" href="assets/logo-square.png">
+  <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#0b2545">
-  <link rel="stylesheet" href="assets/style.css">
+  <link rel="preconnect" href="https://vwllrylmwvazedvyakfz.supabase.co" crossorigin>
+  <link rel="dns-prefetch" href="https://vwllrylmwvazedvyakfz.supabase.co">
+  <link rel="stylesheet" href="assets/style.css?v=20261226n">
 </head>
 <body>
 
@@ -17,7 +20,7 @@
     <header class="app-header">
       <div class="app-header-top">
         <div class="teacher-brand">
-          <img src="assets/logo.png" alt="شعار أ/ أحمد نورالدين — بنيان الرياضيات" class="teacher-avatar" style="background:#fff;padding:3px;object-fit:contain;">
+          <img src="assets/logo.png" alt="شعار أ/ أحمد نورالدين — بنيان الرياضيات" class="teacher-avatar" style="background:#fff;padding:3px;object-fit:contain;" decoding="async" fetchpriority="high">
           <div class="teacher-info">
             <div class="title">أ/ أحمد نورالدين — بنيان الرياضيات</div>
             <div class="subtitle">كل مهارة تُبنى على أساس متين 🧠</div>
@@ -67,7 +70,7 @@
 
   </div>
 
-  <script src="assets/app.js"></script>
+  <script src="assets/app.js?v=20261226n"></script>
   <script>
     const LESSON_CONFIG = [
       {
@@ -240,5 +243,6 @@
       renderPath();
     });
   </script>
+  <script>if ('serviceWorker' in navigator) { navigator.serviceWorker.register('./sw.js').catch(function () {}); }</script>
 </body>
 </html>

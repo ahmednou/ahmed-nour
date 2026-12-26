@@ -15,8 +15,8 @@ import {
   normalizeRotationDeg,
   computeRotatedBoxSize,
   shouldTriggerCardSwipe
-} from '../core/exam-core.js?v=20261224a';
-import { renderMathInlineHtml, renderModelAnswerBlocksHtml, formatCorrectAnswerValue } from '../core/math-html.js?v=20261224a';
+} from '../core/exam-core.js?v=20261226n';
+import { renderMathInlineHtml, renderModelAnswerBlocksHtml, formatCorrectAnswerValue } from '../core/math-html.js?v=20261226n';
 
 const el = (id) => document.getElementById(id);
 let reviewRenderSeq = 0;

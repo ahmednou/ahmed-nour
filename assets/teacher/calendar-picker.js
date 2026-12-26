@@ -5,7 +5,7 @@ import {
   buildExamCalendarMarkers,
   listMonthScheduledExams,
   evaluateExamWindow
-} from '../core/exam-core.js';
+} from '../core/exam-core.js?v=20261226n';
 
 const MONTHS_AR = [
   'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',

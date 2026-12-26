@@ -17,7 +17,7 @@ import {
   matrixOp,
   vectorOp,
   buildFunctionTable
-} from './calc-engine.js?v=20261225b';
+} from './calc-engine.js?v=20261226n';
 
 function ltrIso(text) {
   return '<span dir="ltr" style="unicode-bidi:isolate;">' + escapeHtml(text) + '</span>';
