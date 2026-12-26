@@ -15,7 +15,7 @@ import {
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function resolveExamRow(client: any, rawId: string, rawCode: string) {
-  const cols = 'id, short_code, title, grade_level, duration_minutes, max_cheat_exits, open_at, close_at, is_published';
+  const cols = 'id, short_code, title, grade_level, duration_minutes, max_cheat_exits, allow_calculator, open_at, close_at, is_published';
   if (rawId && UUID_RE.test(rawId)) {
     const { data } = await client.from('exams').select(cols).eq('id', rawId).maybeSingle();
     return data;
@@ -70,6 +70,7 @@ serve(async (req) => {
           grade_level: exam.grade_level,
           duration_minutes: exam.duration_minutes,
           max_cheat_exits: Number(exam.max_cheat_exits ?? 0),
+          allow_calculator: Boolean(exam.allow_calculator),
           question_count: questionCount,
           open_at: exam.open_at,
           close_at: exam.close_at
@@ -113,6 +114,7 @@ serve(async (req) => {
           grade_level: exam.grade_level,
           duration_minutes: exam.duration_minutes,
           max_cheat_exits: Number(exam.max_cheat_exits ?? 0),
+          allow_calculator: Boolean(exam.allow_calculator),
           open_at: exam.open_at,
           close_at: exam.close_at
         },
@@ -344,6 +346,7 @@ serve(async (req) => {
         grade_level: exam.grade_level,
         duration_minutes: exam.duration_minutes,
         max_cheat_exits: Number(exam.max_cheat_exits ?? 0),
+        allow_calculator: Boolean(exam.allow_calculator),
         open_at: exam.open_at,
         close_at: exam.close_at
       },

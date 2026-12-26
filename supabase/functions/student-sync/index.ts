@@ -166,7 +166,7 @@ serve(async (req) => {
 
       const { data: examMeta } = await admin
         .from('exams')
-        .select('max_cheat_exits')
+        .select('max_cheat_exits, allow_calculator')
         .eq('id', attempt.exam_id)
         .maybeSingle();
       const maxCheatExits = Math.max(0, Number(examMeta?.max_cheat_exits ?? 0));
@@ -177,6 +177,7 @@ serve(async (req) => {
         server_now: new Date().toISOString(),
         cheat_exit_count: cheatExitCount,
         max_cheat_exits: maxCheatExits,
+        allow_calculator: Boolean(examMeta?.allow_calculator),
         force_submit: forceSubmit
       });
     }

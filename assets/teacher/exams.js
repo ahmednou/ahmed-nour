@@ -168,6 +168,10 @@ export function renderExams(state, { getSupabase, refreshAll }) {
     const openDisp = formatTriggerDateAr(openLocalVal);
     const closeDisp = formatTriggerDateAr(closeLocalVal);
     const gradeMeta = EGYPT_GRADES.find((g) => g.id === canonicalGradeId(ex.grade_level));
+    const calcAllowed = Boolean(ex.allow_calculator);
+    const calcBadgeHtml = calcAllowed
+      ? '<span class="badge badge-ok">🧮 آلة حاسبة: مسموحة</span>'
+      : '<span class="badge" style="background:var(--slate-100);color:var(--slate-700);">🚫 بدون آلة</span>';
 
     card.innerHTML = `
       <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:flex-start;">
@@ -183,7 +187,10 @@ export function renderExams(state, { getSupabase, refreshAll }) {
             يُغلق: ${escapeHtml(new Date(ex.close_at).toLocaleString('ar-EG'))}
           </div>
         </div>
-        ${statusBadgeHtml}
+        <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+          ${calcBadgeHtml}
+          ${statusBadgeHtml}
+        </div>
       </div>
 
       <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;">
@@ -232,6 +239,10 @@ export function renderExams(state, { getSupabase, refreshAll }) {
             </button>
           </div>
         </div>
+        <label style="display:flex;align-items:center;gap:10px;min-height:44px;margin-top:8px;padding:6px 10px;background:#fff;border:1px solid var(--slate-200);border-radius:8px;cursor:pointer;font-size:0.86rem;font-weight:800;color:var(--slate-800);">
+          <input type="checkbox" class="inp-allow-calc" style="width:18px;height:18px;flex:0 0 auto;"${calcAllowed ? ' checked' : ''}>
+          <span>السماح بالآلة الحاسبة العلمية (<span dir="ltr" style="unicode-bidi:isolate;">991 ES</span>) أثناء الامتحان</span>
+        </label>
         <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center;">
           <button type="button" class="btn-primary save-time" style="width:auto;padding:8px 14px;">حفظ التعديلات ✓</button>
           <button type="button" class="btn-secondary save-schedule-pub" style="padding:8px 12px;border-color:var(--bp-cobalt,#1d4ed8);color:var(--bp-cobalt,#1d4ed8);">📅 حفظ وجدولة (نشر في الموعد)</button>
@@ -304,6 +315,7 @@ export function renderExams(state, { getSupabase, refreshAll }) {
         const updatePayload = {
           duration_minutes: dur,
           max_cheat_exits: maxExitsVal,
+          allow_calculator: Boolean(card.querySelector('.inp-allow-calc')?.checked),
           short_code: shortCodeVal,
           open_at: new Date(openVal).toISOString(),
           close_at: new Date(closeVal).toISOString()
