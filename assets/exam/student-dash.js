@@ -23,7 +23,152 @@ import { EGYPT_GRADES, getGradeLabel } from '../core/grades.js?v=20261226n';
 
 const STUDENT_SESSION_KEY = 'exam_portal_student_session';
 const DASH_SWR_PREFIX = 'bunyan_dash_swr_v1:';
+const VOICE_CACHE_NAME = 'bunyan-voice-notes-v1';
+const VOICE_CACHE_MAX_ENTRIES = 30;
+const activeAudioObjectUrls = [];
 const el = (id) => document.getElementById(id);
+
+function revokeActiveAudioUrls() {
+  while (activeAudioObjectUrls.length > 0) {
+    const u = activeAudioObjectUrls.pop();
+    try {
+      URL.revokeObjectURL(u);
+    } catch (_e) {
+      // ignore
+    }
+  }
+}
+
+function getVoiceCacheKey(signedUrl) {
+  try {
+    const parsed = new URL(String(signedUrl || ''), window.location.href);
+    return parsed.origin + parsed.pathname;
+  } catch (_e) {
+    return String(signedUrl || '').split('?')[0];
+  }
+}
+
+function pruneVoiceCache(cache) {
+  if (!cache || typeof cache.keys !== 'function') return Promise.resolve();
+  return cache.keys().then((keys) => {
+    const extra = keys.length - VOICE_CACHE_MAX_ENTRIES;
+    if (extra <= 0) return;
+    const dels = [];
+    for (let i = 0; i < extra; i++) {
+      dels.push(cache.delete(keys[i]));
+    }
+    return Promise.all(dels);
+  }).catch(() => {});
+}
+
+function getCachedVoiceBlobUrl(signedUrl) {
+  if (typeof caches === 'undefined' || !signedUrl) return Promise.resolve('');
+  const key = getVoiceCacheKey(signedUrl);
+  return caches.open(VOICE_CACHE_NAME)
+    .then((cache) => cache.match(key))
+    .then((match) => (match ? match.blob() : null))
+    .then((blob) => {
+      if (!blob || blob.size < 200) return '';
+      const objUrl = URL.createObjectURL(blob);
+      activeAudioObjectUrls.push(objUrl);
+      return objUrl;
+    })
+    .catch(() => '');
+}
+
+function fetchAndCacheVoiceBlobUrl(signedUrl) {
+  return fetchWithRetry(
+    signedUrl,
+    { method: 'GET' },
+    { retries: 2, timeoutMs: 45000, baseDelayMs: 400, maxDelayMs: 3000, jitter: true }
+  ).then((res) => {
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const contentType = (res.headers && res.headers.get && res.headers.get('content-type')) || 'audio/webm';
+    return res.blob().then((blob) => {
+      if (!blob || blob.size < 200) throw new Error('EMPTY_AUDIO');
+      if (typeof caches !== 'undefined') {
+        const key = getVoiceCacheKey(signedUrl);
+        caches.open(VOICE_CACHE_NAME).then((cache) => {
+          return cache.put(key, new Response(blob, { headers: { 'Content-Type': contentType } }))
+            .then(() => pruneVoiceCache(cache));
+        }).catch(() => {});
+      }
+      const objUrl = URL.createObjectURL(blob);
+      activeAudioObjectUrls.push(objUrl);
+      return objUrl;
+    });
+  });
+}
+
+function wireAudioStatusEvents(audioEl, statusEl) {
+  if (!audioEl || !statusEl) return;
+  audioEl.addEventListener('loadstart', () => {
+    statusEl.style.color = '#3730a3';
+    statusEl.textContent = '⏳ جاري تحميل الملاحظة الصوتية...';
+  });
+  audioEl.addEventListener('waiting', () => {
+    statusEl.style.color = '#3730a3';
+    statusEl.textContent = '⏳ جاري التحميل المؤقت للصوت...';
+  });
+  audioEl.addEventListener('canplay', () => {
+    statusEl.textContent = '';
+  });
+  audioEl.addEventListener('playing', () => {
+    statusEl.textContent = '';
+  });
+  audioEl.addEventListener('error', () => {
+    statusEl.style.color = '#991b1b';
+    statusEl.textContent = 'تعذر تحميل الصوت — تأكد من الإنترنت وحاول مجدداً.';
+  });
+}
+
+function initVoicePlayerSlot(wrapEl, signedUrl) {
+  if (!wrapEl || !signedUrl) return;
+  const playBtn = wrapEl.querySelector('.voice-play-btn');
+  const audioEl = wrapEl.querySelector('.teacher-audio-player');
+  const statusEl = wrapEl.querySelector('.voice-status-line');
+  if (!audioEl || !statusEl) return;
+  wireAudioStatusEvents(audioEl, statusEl);
+
+  getCachedVoiceBlobUrl(signedUrl).then((cachedUrl) => {
+    if (!cachedUrl || !wrapEl.isConnected) return;
+    audioEl.src = cachedUrl;
+    audioEl.preload = 'metadata';
+    audioEl.classList.remove('hidden');
+    if (playBtn) playBtn.classList.add('hidden');
+    statusEl.style.color = '#065f46';
+    statusEl.textContent = '⚡ محفوظة على جهازك (تشغيل فوري)';
+  });
+
+  if (!playBtn) return;
+  playBtn.onclick = () => {
+    if (playBtn.disabled) return;
+    playBtn.disabled = true;
+    playBtn.textContent = '⏳ جاري التحميل...';
+    statusEl.style.color = '#3730a3';
+    statusEl.textContent = '⏳ جاري تحميل الملاحظة الصوتية...';
+    fetchAndCacheVoiceBlobUrl(signedUrl)
+      .then((objUrl) => {
+        if (!wrapEl.isConnected) return;
+        audioEl.src = objUrl;
+        audioEl.classList.remove('hidden');
+        playBtn.classList.add('hidden');
+        statusEl.textContent = '';
+        const p = audioEl.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      })
+      .catch(() => {
+        if (!wrapEl.isConnected) return;
+        // Graceful fallback to direct signed URL (e.g. if CORS blocks fetch)
+        audioEl.src = signedUrl;
+        audioEl.classList.remove('hidden');
+        playBtn.classList.add('hidden');
+        statusEl.textContent = '';
+        const p = audioEl.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      });
+  };
+}
 
 const state = {
   phone: '',
@@ -817,6 +962,61 @@ function renderExamsList() {
 
 function renderAttemptDetail(attempt) {
   const detailEl = el('dash-detail');
+  revokeActiveAudioUrls();
+  if (attempt.items_loaded === false) {
+    detailEl.innerHTML = `
+      <div class="exam-card">
+        <button id="btn-back-dash-loading" type="button" class="btn-secondary" style="padding:8px 14px;">→ رجوع لامتحاناتي</button>
+        <h2 style="font-size:1.1rem;font-weight:900;margin-top:10px;">${escapeHtml((attempt.exam && attempt.exam.title) || '')}</h2>
+        <p style="margin-top:12px;color:#1e40af;font-weight:800;">⏳ جاري تحميل تفاصيل الأسئلة والإجابات...</p>
+      </div>
+    `;
+    const backLoadBtn = el('btn-back-dash-loading');
+    if (backLoadBtn) {
+      backLoadBtn.onclick = () => {
+        state.selectedAttemptId = null;
+        if (window.location.hash.indexOf('#attempt=') === 0) {
+          history.replaceState(null, '', window.location.pathname + window.location.search);
+        }
+        renderDashboard();
+      };
+    }
+    const targetAttemptId = attempt.attempt_id;
+    callDashboard({
+      student_phone: state.phone,
+      pin_code: state.pin,
+      action: 'attempt_detail',
+      attempt_id: targetAttemptId
+    }).then((detail) => {
+      if (state.selectedAttemptId !== targetAttemptId) return;
+      attempt.items = Array.isArray(detail.items) ? detail.items : [];
+      if (typeof detail.model_answers_unlocked === 'boolean') {
+        attempt.model_answers_unlocked = detail.model_answers_unlocked;
+      }
+      attempt.items_loaded = true;
+      saveDashCache(state.phone, state.data);
+      renderAttemptDetail(attempt);
+    }).catch((err) => {
+      if (state.selectedAttemptId !== targetAttemptId) return;
+      detailEl.innerHTML = `
+        <div class="exam-card">
+          <button id="btn-back-dash-err" type="button" class="btn-secondary" style="padding:8px 14px;">→ رجوع لامتحاناتي</button>
+          <p style="margin-top:12px;color:var(--rose);font-weight:800;">${escapeHtml((err && err.message) || NETWORK_ERR_AR)}</p>
+        </div>
+      `;
+      const b = el('btn-back-dash-err');
+      if (b) {
+        b.onclick = () => {
+          state.selectedAttemptId = null;
+          if (window.location.hash.indexOf('#attempt=') === 0) {
+            history.replaceState(null, '', window.location.pathname + window.location.search);
+          }
+          renderDashboard();
+        };
+      }
+    });
+    return;
+  }
   const items = attempt.items != null ? attempt.items : [];
   const rightCount = items.filter((i) => i.outcome === 'correct').length;
   const partialCount = items.filter((i) => i.outcome === 'partial').length;
@@ -880,6 +1080,7 @@ function renderAttemptDetail(attempt) {
   `;
 
   el('btn-back-dash').onclick = () => {
+    revokeActiveAudioUrls();
     state.selectedAttemptId = null;
     state.detailTypeFilter = 'all';
     state.detailStatusFilter = 'all';
@@ -946,7 +1147,7 @@ function renderAttemptDetail(attempt) {
             <div style="font-weight:900;font-size:1rem;">${formatAnswerText(item)}</div>
             ${item.photo_preview_url ? `<img src="${escapeHtml(item.photo_preview_url)}" loading="lazy" class="tinder-photo student-dash-photo" alt="صورة حلك" title="اضغط للتكبير" />` : ''}
             ${item.teacher_note ? `<div style="margin-top:6px;font-size:0.84rem;color:#3730a3;font-weight:800;">ملاحظة المعلم: ${renderMultilineHtml(item.teacher_note)}</div>` : ''}
-            ${item.teacher_audio_url ? `<div style="margin-top:8px;"><div style="font-size:0.82rem;color:#3730a3;font-weight:800;margin-bottom:4px;">🎙️ ملاحظة صوتية من المعلم:</div><audio controls preload="none" src="${escapeHtml(item.teacher_audio_url)}" class="teacher-audio-player"></audio></div>` : ''}
+            ${item.teacher_audio_url ? `<div class="voice-note-slot" data-audio-url="${escapeHtml(item.teacher_audio_url)}" style="margin-top:8px;"><div style="font-size:0.82rem;color:#3730a3;font-weight:800;margin-bottom:4px;">🎙️ ملاحظة صوتية من المعلم:</div><button type="button" class="btn-secondary voice-play-btn" style="padding:8px 14px;font-size:0.86rem;min-height:44px;">▶️ تشغيل الملاحظة الصوتية</button><audio controls preload="none" class="teacher-audio-player hidden"></audio><div class="voice-status-line" style="font-size:0.78rem;font-weight:800;margin-top:4px;min-height:16px;"></div></div>` : ''}
           </div>
           ${
             attempt.model_answers_unlocked
@@ -970,6 +1171,8 @@ function renderAttemptDetail(attempt) {
     };
     const photo = box.querySelector('.student-dash-photo');
     if (photo) photo.onclick = () => openPhotoLightbox(item.photo_preview_url);
+    const voiceSlot = box.querySelector('.voice-note-slot');
+    if (voiceSlot) initVoicePlayerSlot(voiceSlot, voiceSlot.getAttribute('data-audio-url'));
     itemsWrap.appendChild(box);
   }
 }
@@ -1034,7 +1237,7 @@ function renderDashboard() {
 
 async function refreshDashboard() {
   if (!state.phone || !state.pin) return;
-  const fresh = await callDashboard({ student_phone: state.phone, pin_code: state.pin });
+  const fresh = await callDashboard({ student_phone: state.phone, pin_code: state.pin, summary_only: true });
   state.data = fresh;
   state.showingOfflineCache = false;
   saveDashCache(state.phone, fresh);
@@ -1061,7 +1264,7 @@ el('dash-login-form').onsubmit = async (e) => {
   try {
     state.phone = phone;
     state.pin = pinCheck.pin;
-    state.data = await callDashboard({ student_phone: phone, pin_code: pinCheck.pin });
+    state.data = await callDashboard({ student_phone: phone, pin_code: pinCheck.pin, summary_only: true });
     state.showingOfflineCache = false;
     saveDashCache(phone, state.data);
     setSwrBanner('');
@@ -1125,6 +1328,7 @@ if (el('stu-sheet-backdrop')) {
 }
 
 function resetToLoginScreen(errorMsg) {
+  revokeActiveAudioUrls();
   state.phone = '';
   state.pin = '';
   state.data = null;
@@ -1140,6 +1344,7 @@ function resetToLoginScreen(errorMsg) {
 }
 
 el('btn-dash-logout').onclick = () => {
+  revokeActiveAudioUrls();
   clearDashCache(state.phone || safeStorageGet(localStorage, 'exam_student_phone'));
   state.phone = '';
   state.pin = '';
@@ -1193,7 +1398,7 @@ window.addEventListener('online', () => {
   }
 
   try {
-    const fresh = await callDashboard({ student_phone: parsed.phone, pin_code: parsed.pin });
+    const fresh = await callDashboard({ student_phone: parsed.phone, pin_code: parsed.pin, summary_only: true });
     state.data = fresh;
     state.showingOfflineCache = false;
     saveDashCache(parsed.phone, fresh);

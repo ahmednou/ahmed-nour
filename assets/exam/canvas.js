@@ -23,6 +23,7 @@ const MAX_PREFETCH_CONCURRENT = 2;
 const prefetchQueue = [];
 const prefetchQueuedSet = new Set();
 let activePrefetchCount = 0;
+let activeDirectCount = 0;
 
 function startDiagramFetch(key) {
   const p = new Promise((resolve) => {
@@ -47,6 +48,7 @@ function removeFromPrefetchQueue(key) {
 }
 
 function pumpPrefetchQueue() {
+  if (activeDirectCount > 0) return;
   while (activePrefetchCount < MAX_PREFETCH_CONCURRENT && prefetchQueue.length > 0) {
     const key = prefetchQueue.shift();
     prefetchQueuedSet.delete(key);
@@ -63,9 +65,15 @@ function loadCachedDiagram(url) {
   const key = String(url != null ? url : '').trim();
   if (!key) return Promise.resolve(null);
   if (diagramCache.has(key)) return diagramCache.get(key);
-  // High-priority active question diagram bypasses background prefetch queue
+  // High-priority active question diagram gets the full pipe before prefetch resumes
   removeFromPrefetchQueue(key);
-  return startDiagramFetch(key);
+  activeDirectCount += 1;
+  const p = startDiagramFetch(key);
+  p.then(() => {
+    activeDirectCount = Math.max(0, activeDirectCount - 1);
+    pumpPrefetchQueue();
+  });
+  return p;
 }
 
 export function prefetchExamDiagrams(urls) {

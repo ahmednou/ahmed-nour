@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>الدرس الثالث: فك الهدية — أ/ أحمد نورالدين</title>
   <link rel="icon" type="image/png" href="../assets/favicon.png">
-  <link rel="stylesheet" href="../assets/style.css">
+  <link rel="manifest" href="../manifest.webmanifest">
+  <link rel="stylesheet" href="../assets/style.css?v=20261226n">
 </head>
 <body>
 
@@ -40,8 +41,9 @@
     <main class="app-main" id="lesson-main-content" style="padding: 12px 14px;"></main>
   </div>
 
-  <script src="../assets/app.js"></script>
-  <script src="../assets/components.js"></script>
+  <script src="../assets/app.js?v=20261226n"></script>
+  <script src="../assets/components.js?v=20261226n"></script>
+  <script>if ('serviceWorker' in navigator) { navigator.serviceWorker.register('../sw.js').catch(function () {}); }</script>
   <script>
     const LESSON_3_CONFIG = {
       lessonId: 3,

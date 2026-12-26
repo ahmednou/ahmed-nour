@@ -557,8 +557,14 @@ async function loadAttemptsForExam(examId, { preserveActive = false } = {}) {
 
 async function refreshAll() {
   const [stuRes, exRes] = await Promise.all([
-    supabase.from('students').select('*').order('created_at', { ascending: false }),
-    supabase.from('exams').select('*').order('created_at', { ascending: false })
+    supabase
+      .from('students')
+      .select('id, full_name, grade_level, student_phone, guardian_phone, pin_code, created_at')
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('exams')
+      .select('id, short_code, title, grade_level, duration_minutes, max_cheat_exits, allow_calculator, open_at, close_at, is_published, created_at')
+      .order('created_at', { ascending: false })
   ]);
   const errs = [];
   if (stuRes.error) errs.push(`تعذر تحميل الطلاب: ${stuRes.error.message}`);

@@ -72,15 +72,49 @@ function collectAttemptStoragePaths(attempt) {
   return paths;
 }
 
+const SIGNED_URL_TTL_MS = 50 * 60 * 1000;
+const signedUrlCache = new Map();
+
+function invalidateSignedUrl(path) {
+  if (!path) return;
+  signedUrlCache.delete(path);
+}
+
+async function prefetchSignedUrls(supabase, paths) {
+  const now = Date.now();
+  const missing = [];
+  const seen = new Set();
+  for (const raw of paths ?? []) {
+    const p = raw ? String(raw).trim() : '';
+    if (!p || seen.has(p)) continue;
+    seen.add(p);
+    const cached = signedUrlCache.get(p);
+    if (cached && cached.expiresAt > now) continue;
+    missing.push(p);
+  }
+  if (missing.length === 0) return;
+  try {
+    const { data } = await supabase.storage.from('exam-uploads').createSignedUrls(missing, 3600);
+    const expiresAt = Date.now() + SIGNED_URL_TTL_MS;
+    for (const item of data ?? []) {
+      if (item?.path && item?.signedUrl) {
+        signedUrlCache.set(item.path, { url: item.signedUrl, expiresAt });
+      }
+    }
+  } catch {
+    // individual fallback handled by getPhotoSignedUrl
+  }
+}
+
 function pickSupportedAudioMime() {
   if (typeof MediaRecorder === 'undefined' || !MediaRecorder.isTypeSupported) {
     return { mimeType: 'audio/webm', ext: 'webm' };
   }
   const candidates = [
-    { mimeType: 'audio/mp4', ext: 'm4a' },
     { mimeType: 'audio/webm;codecs=opus', ext: 'webm' },
+    { mimeType: 'audio/ogg;codecs=opus', ext: 'ogg' },
     { mimeType: 'audio/webm', ext: 'webm' },
-    { mimeType: 'audio/ogg;codecs=opus', ext: 'ogg' }
+    { mimeType: 'audio/mp4', ext: 'm4a' }
   ];
   for (const c of candidates) {
     if (MediaRecorder.isTypeSupported(c.mimeType)) return c;
@@ -146,9 +180,19 @@ function wireLiveMonitorControls(state, ctx) {
 
 async function getPhotoSignedUrl(supabase, path) {
   if (!path) return '';
+  const key = String(path).trim();
+  if (!key) return '';
+  const cached = signedUrlCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.url;
+  }
   try {
-    const { data } = await supabase.storage.from('exam-uploads').createSignedUrl(path, 3600);
-    return data?.signedUrl ?? '';
+    const { data } = await supabase.storage.from('exam-uploads').createSignedUrl(key, 3600);
+    const url = data?.signedUrl ?? '';
+    if (url) {
+      signedUrlCache.set(key, { url, expiresAt: Date.now() + SIGNED_URL_TTL_MS });
+    }
+    return url;
   } catch {
     return '';
   }
@@ -960,6 +1004,7 @@ function attachTeacherNoteControls(panelHost, supabase, ans, audioUrl, { readOnl
           return;
         }
         if (oldPath) {
+          invalidateSignedUrl(oldPath);
           await supabase.storage.from('exam-uploads').remove([oldPath]);
         }
         ans.teacher_audio_path = null;
@@ -1022,18 +1067,33 @@ function attachTeacherNoteControls(panelHost, supabase, ans, audioUrl, { readOnl
     voiceStatus.textContent = 'جاري فتح الميكروفون...';
 
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true
+        }
+      });
     } catch {
-      voiceStatus.style.color = '#991b1b';
-      voiceStatus.textContent = 'تم رفض إذن الميكروفون — اسمح بالوصول ثم حاول مجدداً.';
-      return;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch {
+        voiceStatus.style.color = '#991b1b';
+        voiceStatus.textContent = 'تم رفض إذن الميكروفون — اسمح بالوصول ثم حاول مجدداً.';
+        return;
+      }
     }
 
     const { mimeType, ext } = pickSupportedAudioMime();
     try {
-      recorder = new MediaRecorder(stream, { mimeType });
+      recorder = new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 24000 });
     } catch {
-      recorder = new MediaRecorder(stream);
+      try {
+        recorder = new MediaRecorder(stream, { mimeType });
+      } catch {
+        recorder = new MediaRecorder(stream);
+      }
     }
 
     recorder.ondataavailable = (ev) => {
@@ -1092,14 +1152,17 @@ function attachTeacherNoteControls(panelHost, supabase, ans, audioUrl, { readOnl
       }
 
       if (prevPath && prevPath !== path) {
+        invalidateSignedUrl(prevPath);
         await supabase.storage.from('exam-uploads').remove([prevPath]);
       }
 
+      invalidateSignedUrl(path);
       ans.teacher_audio_path = path;
       currentAudioUrl = await getPhotoSignedUrl(supabase, path);
       recBtn.disabled = false;
+      const sizeKb = Math.max(1, Math.round(blob.size / 1024));
       voiceStatus.style.color = '#065f46';
-      voiceStatus.textContent = `✓ تم حفظ التسجيل (${formatRecTime(elapsed)})`;
+      voiceStatus.textContent = `✓ تم حفظ التسجيل (${formatRecTime(elapsed)} — ${sizeKb} ك.ب)`;
       renderAudioPlayer();
     };
 
@@ -1330,6 +1393,8 @@ async function buildQuestionCardElement(
 async function renderStudentGradingView(wrap, state, attempt, ctx, seq) {
   const supabase = ctx.getSupabase();
   const lifecycle = classifyAttemptLifecycle(attempt);
+  await prefetchSignedUrls(supabase, collectAttemptStoragePaths(attempt));
+  if (seq !== reviewRenderSeq) return;
   const readOnly = lifecycle === 'live_solving';
   const typeFilter = state.reviewTypeFilter || 'all';
   const statusFilter =

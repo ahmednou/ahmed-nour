@@ -129,6 +129,80 @@ serve(async (req) => {
       }
     }
 
+    if (body.action === 'attempt_detail') {
+      const targetAttemptId = String(body.attempt_id ?? '').trim();
+      if (!targetAttemptId) {
+        return jsonResponse({ error: 'معرّف المحاولة مطلوب.' }, 400);
+      }
+      const { data: att } = await admin
+        .from('exam_attempts')
+        .select('id, exam_id, exam_version_id, status, exam:exams(id, close_at)')
+        .eq('id', targetAttemptId)
+        .eq('student_id', student.id)
+        .maybeSingle();
+      if (!att) {
+        return jsonResponse({ error: 'المحاولة غير موجودة.' }, 404);
+      }
+      if (att.status !== 'confirmed') {
+        return jsonResponse({ ok: true, attempt_id: att.id, model_answers_unlocked: false, items: [] });
+      }
+      const detailNowIso = new Date().toISOString();
+      const unlocked = isModelAnswerUnlocked(detailNowIso, (att as any).exam?.close_at);
+      const [{ data: qsData }, { data: ansData }] = await Promise.all([
+        att.exam_version_id
+          ? admin
+              .from('questions')
+              .select('id, order_index, question_type, prompt_text, diagram_url, max_points, correct_answer, reference_steps')
+              .eq('exam_version_id', att.exam_version_id)
+              .order('order_index')
+          : Promise.resolve({ data: [] }),
+        admin
+          .from('attempt_answers')
+          .select('question_id, selected_choice, template_values, photo_path, ai_score, teacher_score, teacher_note, teacher_audio_path, ai_feedback_ar')
+          .eq('attempt_id', att.id)
+      ]);
+      const storagePaths = new Set<string>();
+      const ansMap = new Map<string, any>();
+      for (const a of ansData ?? []) {
+        ansMap.set(a.question_id, a);
+        if (a?.photo_path && String(a.photo_path).trim()) storagePaths.add(String(a.photo_path).trim());
+        if (a?.teacher_audio_path && String(a.teacher_audio_path).trim()) storagePaths.add(String(a.teacher_audio_path).trim());
+      }
+      const signedMap = new Map<string, string>();
+      const pathArr = [...storagePaths];
+      if (pathArr.length > 0) {
+        const { data: signedList } = await admin.storage.from('exam-uploads').createSignedUrls(pathArr, 3600);
+        for (const item of signedList ?? []) {
+          if (item?.path && item?.signedUrl) signedMap.set(item.path, item.signedUrl);
+        }
+      }
+      const items = (qsData ?? []).map((q: any) => {
+        const ans = ansMap.get(q.id);
+        const maxPoints = Number(q.max_points ?? 1);
+        const earnedScore = ans ? Number(ans.teacher_score ?? ans.ai_score ?? 0) : 0;
+        const photoPath = ans?.photo_path ? String(ans.photo_path).trim() : '';
+        const audioPath = ans?.teacher_audio_path ? String(ans.teacher_audio_path).trim() : '';
+        return {
+          order_index: q.order_index,
+          question_type: q.question_type,
+          prompt_text: q.prompt_text,
+          diagram_url: q.diagram_url ?? null,
+          max_points: maxPoints,
+          selected_choice: ans?.selected_choice ?? null,
+          template_values: ans?.template_values ?? {},
+          photo_preview_url: photoPath ? (signedMap.get(photoPath) ?? null) : null,
+          earned_score: earnedScore,
+          outcome: classifyAnswerOutcome(earnedScore, maxPoints),
+          teacher_note: ans?.teacher_note ?? '',
+          teacher_audio_url: audioPath ? (signedMap.get(audioPath) ?? null) : null,
+          correct_answer: unlocked ? q.correct_answer : null,
+          reference_steps: unlocked ? q.reference_steps ?? '' : null,
+          ai_feedback_ar: unlocked ? ans?.ai_feedback_ar ?? '' : null
+        };
+      });
+      return jsonResponse({ ok: true, attempt_id: att.id, model_answers_unlocked: unlocked, items });
+    }
+
     const { data: profileRow } = await admin
       .from('students')
       .select('gender, dream_id, avatar_mode, avatar_icon, avatar_bg_id, hide_from_honor_board')
@@ -198,6 +272,7 @@ serve(async (req) => {
         close_at: ex.close_at
       }));
 
+    const summaryOnly = body.summary_only === true;
     const attemptList = attempts ?? [];
     const versionIds = [...new Set(attemptList.map((a: any) => a.exam_version_id).filter(Boolean))];
     const confirmedAttemptIds = attemptList
@@ -208,11 +283,15 @@ serve(async (req) => {
       versionIds.length > 0
         ? admin
             .from('questions')
-            .select('id, exam_version_id, order_index, question_type, prompt_text, diagram_url, max_points, correct_answer, reference_steps')
+            .select(
+              summaryOnly
+                ? 'exam_version_id, max_points'
+                : 'id, exam_version_id, order_index, question_type, prompt_text, diagram_url, max_points, correct_answer, reference_steps'
+            )
             .in('exam_version_id', versionIds)
-            .order('order_index')
+            .order(summaryOnly ? 'exam_version_id' : 'order_index')
         : Promise.resolve({ data: [] }),
-      confirmedAttemptIds.length > 0
+      !summaryOnly && confirmedAttemptIds.length > 0
         ? admin
             .from('attempt_answers')
             .select('attempt_id, question_id, selected_choice, template_values, photo_path, ai_score, teacher_score, teacher_note, teacher_audio_path, ai_feedback_ar')
@@ -235,12 +314,14 @@ serve(async (req) => {
     }
 
     const allStoragePathsSet = new Set<string>();
-    for (const a of allAnswers ?? []) {
-      if (a?.photo_path && String(a.photo_path).trim()) {
-        allStoragePathsSet.add(String(a.photo_path).trim());
-      }
-      if (a?.teacher_audio_path && String(a.teacher_audio_path).trim()) {
-        allStoragePathsSet.add(String(a.teacher_audio_path).trim());
+    if (!summaryOnly) {
+      for (const a of allAnswers ?? []) {
+        if (a?.photo_path && String(a.photo_path).trim()) {
+          allStoragePathsSet.add(String(a.photo_path).trim());
+        }
+        if (a?.teacher_audio_path && String(a.teacher_audio_path).trim()) {
+          allStoragePathsSet.add(String(a.teacher_audio_path).trim());
+        }
       }
     }
     const allStoragePaths = [...allStoragePathsSet];
@@ -265,7 +346,7 @@ serve(async (req) => {
       const unlocked = isModelAnswerUnlocked(nowIso, att.exam?.close_at);
 
       let items: any[] = [];
-      if (isConfirmed) {
+      if (isConfirmed && !summaryOnly) {
         const ansMap = answersByAttempt.get(att.id) ?? new Map<string, any>();
         items = qs.map((q: any) => {
           const ans = ansMap.get(q.id);
@@ -311,6 +392,7 @@ serve(async (req) => {
         excused_cheat: Boolean(att.excused_cheat),
         honor_revoked: Boolean(att.honor_revoked),
         model_answers_unlocked: unlocked,
+        items_loaded: summaryOnly ? !isConfirmed : true,
         items
       };
     });
