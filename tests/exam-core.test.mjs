@@ -1571,13 +1571,14 @@ test('student.js cache-busts exam-core.js import and exam.css keeps AA contrast 
   assert.match(examCss, /\.override-btn\.active-star\s*\{[^}]*color:\s*var\(--amber-dark\)/);
 });
 
-test('teacher.html & main.js use ?v=20261225b cache-busters, calc.html avoids offline claim, and lockOutReplacedSession has no duplicate call', () => {
+test('teacher.html & main.js use ?v=20261226n cache-busters, calc.html avoids offline claim, and lockOutReplacedSession has no duplicate call', () => {
   const teacherHtml = fs.readFileSync(new URL('../teacher.html', import.meta.url), 'utf8');
-  assert.match(teacherHtml, /assets\/teacher\/main\.js\?v=20261225b/);
+  assert.match(teacherHtml, /assets\/teacher\/main\.js\?v=20261226n/);
 
   const teacherMainJs = fs.readFileSync(new URL('../assets/teacher/main.js', import.meta.url), 'utf8');
-  assert.match(teacherMainJs, /\.\.\/core\/exam-core\.js\?v=20261225b/);
-  assert.match(teacherMainJs, /\.\/exams\.js\?v=20261225b/);
+  assert.match(teacherMainJs, /\.\.\/core\/exam-core\.js\?v=20261226n/);
+  assert.match(teacherMainJs, /const MODULE_VER = '20261226n'/);
+  assert.match(teacherMainJs, /\.\/exams\.js\?v=\$\{MODULE_VER\}/);
 
   const calcHtml = fs.readFileSync(new URL('../calc.html', import.meta.url), 'utf8');
   assert.doesNotMatch(calcHtml, /تعمل بدون إنترنت/);

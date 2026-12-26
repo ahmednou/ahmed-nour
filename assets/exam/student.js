@@ -28,7 +28,6 @@ import {
   isLikelySplitScreen
 } from '../core/exam-core.js?v=20261226n';
 import { renderQuestionCanvas, prefetchExamDiagrams } from './canvas.js?v=20261226n';
-import { openCameraCropModal } from './camera.js?v=20261226n';
 import { EGYPT_GRADES } from '../core/grades.js?v=20261226n';
 import { renderMathInlineHtml } from '../core/math-html.js?v=20261226n';
 
@@ -122,7 +121,8 @@ const state = {
   allowCalculator: false,
   calcOpen: false,
   calcInstance: null,
-  calcLoadPromise: null
+  calcLoadPromise: null,
+  cameraLoadPromise: null
 };
 
 const el = (id) => document.getElementById(id);
@@ -419,6 +419,15 @@ function toggleExamCalculator(forceOpen) {
     return;
   }
 
+  if (calcPane) {
+    if (!calcPane.hasAttribute('tabindex')) calcPane.setAttribute('tabindex', '-1');
+    try {
+      calcPane.focus({ preventScroll: true });
+    } catch (_focusErr) {
+      try { calcPane.focus(); } catch (_focusErr2) { /* ignore */ }
+    }
+  }
+
   const host = el('exam-calc-host');
   if (!host) return;
   if (state.calcLoadPromise) return;
@@ -496,7 +505,7 @@ function lockOutReplacedSession(message) {
 const NETWORK_ERR_AR =
   'تعذر الاتصال بالخادم — تأكد من الإنترنت أو بدّل بين الواي فاي وباقة الموبايل، وافتح الرابط في Google Chrome.';
 
-async function callEdge(fnName, payload, { retries = 2, timeoutMs = 15000 } = {}) {
+async function callEdge(fnName, payload, { retries = 2, timeoutMs = 25000 } = {}) {
   const url = `${EXAM_CONFIG.SUPABASE_URL}/functions/v1/${fnName}`;
   const headers = Object.assign(
     {
@@ -1088,7 +1097,7 @@ async function uploadQuestionPhoto(q, ans, blob, dataUrl, sizeKB) {
           headers: { 'Content-Type': 'image/jpeg' },
           body: blob
         },
-        { retries: 2, timeoutMs: 25000, baseDelayMs: 400, maxDelayMs: 3000, jitter: true }
+        { retries: 2, timeoutMs: 60000, baseDelayMs: 400, maxDelayMs: 3000, jitter: true }
       );
     } catch (_e) {
       if (!isLatestUpload()) return;
@@ -1130,44 +1139,71 @@ async function uploadQuestionPhoto(q, ans, blob, dataUrl, sizeKB) {
 }
 
 function handleCameraCapture() {
-  if (state.cameraModalOpen) return;
+  if (state.cameraModalOpen || state.cameraLoadPromise) return;
   const q = state.questions[state.currentIndex];
+  if (!q) return;
   const ans = state.answers[q.id];
   const photoErr = el('q-photo-error');
+  const camBtn = el('btn-camera');
   el('submit-error').textContent = '';
   photoErr.classList.add('hidden');
   photoErr.textContent = '';
   state.cameraModalOpen = true;
+  if (camBtn) {
+    camBtn.disabled = true;
+    camBtn.textContent = '⏳ جاري تحميل الكاميرا...';
+  }
 
-  openCameraCropModal({
-    onClose: () => {
-      state.cameraModalOpen = false;
-      state.cameraFallbackAtMs = null;
-    },
-    onFallbackStateChange: (isOpen) => {
-      state.cameraFallbackAtMs = isOpen ? Date.now() : null;
-      if (isOpen) {
-        state.pendingEvents.push({
-          question_id: q.id,
-          event_type: 'camera_fallback_open',
-          occurred_at: new Date().toISOString()
-        });
-      }
-    },
-    onCropped: async ({ blob, dataUrl, sizeKB }) => {
-      if (state.previewMode) {
-        if (ans.local_preview_url && ans.local_preview_url !== dataUrl) {
-          revokeBlobUrl(ans.local_preview_url);
-        }
-        ans.local_preview_url = dataUrl;
-        ans.has_local_photo = true;
-        ans.photo_size_kb = sizeKB;
+  state.cameraLoadPromise = import('./camera.js?v=20261226n')
+    .then((mod) => {
+      if (state.sessionReplaced || state.submitting || !isExamScreenActive() || !mod || typeof mod.openCameraCropModal !== 'function') {
+        state.cameraModalOpen = false;
         updatePhotoSectionUI();
         return;
       }
-      await uploadQuestionPhoto(q, ans, blob, dataUrl, sizeKB);
-    }
-  });
+      if (camBtn) camBtn.disabled = false;
+      mod.openCameraCropModal({
+        onClose: () => {
+          state.cameraModalOpen = false;
+          state.cameraFallbackAtMs = null;
+          updatePhotoSectionUI();
+        },
+        onFallbackStateChange: (isOpen) => {
+          state.cameraFallbackAtMs = isOpen ? Date.now() : null;
+          if (isOpen) {
+            state.pendingEvents.push({
+              question_id: q.id,
+              event_type: 'camera_fallback_open',
+              occurred_at: new Date().toISOString()
+            });
+          }
+        },
+        onCropped: async ({ blob, dataUrl, sizeKB }) => {
+          if (state.previewMode) {
+            if (ans.local_preview_url && ans.local_preview_url !== dataUrl) {
+              revokeBlobUrl(ans.local_preview_url);
+            }
+            ans.local_preview_url = dataUrl;
+            ans.has_local_photo = true;
+            ans.photo_size_kb = sizeKB;
+            updatePhotoSectionUI();
+            return;
+          }
+          await uploadQuestionPhoto(q, ans, blob, dataUrl, sizeKB);
+        }
+      });
+    })
+    .catch(() => {
+      state.cameraModalOpen = false;
+      updatePhotoSectionUI();
+      if (photoErr) {
+        photoErr.textContent = 'تعذر تحميل الكاميرا — تأكد من الإنترنت وحاول مرة أخرى.';
+        photoErr.classList.remove('hidden');
+      }
+    })
+    .finally(() => {
+      state.cameraLoadPromise = null;
+    });
 }
 
 function showViolationBanner(customMsg) {
@@ -2186,7 +2222,7 @@ async function initTeacherPreview() {
           },
           body: JSON.stringify({ teacher_preview: true, exam_id: examId, exam_code: examCode })
         },
-        { retries: 2, timeoutMs: 15000, baseDelayMs: 350, maxDelayMs: 3000, jitter: true }
+        { retries: 2, timeoutMs: 25000, baseDelayMs: 350, maxDelayMs: 3000, jitter: true }
       );
     } catch (_e) {
       throw new Error(NETWORK_ERR_AR);

@@ -29,7 +29,7 @@ async function getSupabase() {
 const NETWORK_ERR_AR =
   'تعذر الاتصال بالخادم — تأكد من الإنترنت أو بدّل بين الواي فاي وباقة الموبايل، وافتح الرابط في Google Chrome.';
 
-async function callStudentDashboard(payload, { retries = 2, timeoutMs = 15000 } = {}) {
+async function callStudentDashboard(payload, { retries = 2, timeoutMs = 25000 } = {}) {
   const url = `${EXAM_CONFIG.SUPABASE_URL}/functions/v1/student-dashboard`;
   const headers = {
     'Content-Type': 'application/json',
