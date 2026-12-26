@@ -413,12 +413,17 @@ test.describe('Frozen Regression Suite — UI Polish, Parent-Phone-Only, Command
     await expect(page.locator('#submit-error')).toContainText('خطأ مؤقت في الخادم', { timeout: 10000 });
     await expect(toggleBtn).toBeVisible();
 
-    // Retry submit cleanly after server recovers
+    // Retry submit cleanly after server recovers while calculator is open (e.g. desktop split or timer cutoff)
     failSubmit = false;
     await page.click('#btn-submit');
     await expect(page.locator('#submit-confirm-box')).toBeVisible();
-    await page.click('#btn-submit-confirm');
+    await toggleBtn.click();
+    await expect(page.locator('#exam-calc-pane .calc-991-shell')).toBeVisible();
+    await page.evaluate(() => document.getElementById('btn-submit-confirm').click());
     await expect(page.locator('#screen-done')).toBeVisible({ timeout: 10000 });
+    await expect(toggleBtn).toBeHidden();
+    await expect(page.locator('#exam-calc-pane')).toHaveClass(/hidden/);
+    await expect(page.locator('#calc-backdrop')).toHaveClass(/hidden/);
 
     const summary = monitors.getSummary();
     expect(summary.pageErrors).toEqual([]);

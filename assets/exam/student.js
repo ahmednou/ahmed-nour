@@ -1595,6 +1595,7 @@ async function submitExam(isCutoff = false, reason = '') {
   setSyncBanner('');
   clearLocalDraft(state.attempt ? state.attempt.id : null);
   clearActiveExamResume();
+  applyCalculatorPermission(false);
   el('screen-exam').classList.add('hidden');
   hideExamHud();
   el('cheat-banner').classList.add('hidden');
