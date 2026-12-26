@@ -1,22 +1,25 @@
-# AI Agent Entry Point
+# AI Agent Entry Point — بنيان الرياضيات (أ/ أحمد نورالدين)
 
-Read `CONTEXT.md` and `SESSION_LOG.md` first before touching any file in this repository.
+Read [`CONTEXT.md`](CONTEXT.md) and [`SESSION_LOG.md`](SESSION_LOG.md) first before touching any file in this repository.
 
-## Mandatory Rules
+## Routing Table (Load Only What Your Task Needs)
 
-1. **Zero-assumption verification:** Read files before editing; never guess file paths, table names, or existing behavior.
-2. **Arabic RTL & BiDi safety (`math-packet` standard):** All UI is Arabic RTL (`dir="rtl"`). Use `assets/core/math-html.js` (`renderMathInlineHtml` / `renderModelAnswerBlocksHtml`) for HTML math rendering (`[v:...]`, `[frac(num; den)]`, `[sqrt(expr)]` true Egyptian RTL SVG roots). Never put `class="math-ltr"` (`display: inline-block`) directly on `<td>` (wrap inner `<span>` only), and never wrap Arabic prose inside `math-ltr` (reserve `math-ltr` strictly for phone numbers, PINs, intervals like `]-∞ , ٣[`, and pure ASCII tokens). **Rock-solid no-break rule:** Never break words mid-word (`word-break: normal; overflow-wrap: normal;`) and never split a math expression, tuple `( ... )`, fraction, root, vector, or equation across two lines. Wrap every inline math expression/tuple/formula in an atomic `.math-expr` (`display: inline-block; white-space: nowrap;`) so if it does not fit on the current line, the entire expression moves cleanly to the next line intact. For standalone wide equations (`.eq-line`), use `white-space: nowrap; overflow-x: auto; max-width: 100%;` so narrow mobile screens scroll horizontally instead of splitting an equation.
-3. **Never leak or commit secrets:** Never store `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ACCESS_TOKEN`, or `GEMINI_API_KEY` in client JS or git-tracked files. Only `SUPABASE_URL` and the public `anon` key belong in `assets/core/config.js`.
-4. **Never break live URLs:** Keep `index.html`, `exam.html`, `student.html`, and `teacher.html` at the repository root so GitHub Pages links stay stable.
-5. **Test before commit:** Always run `node --test tests/exam-core.test.mjs` and `node --check` on every edited JS file before committing.
-6. **Verify live deploys:** When asked to push live, wait for GitHub Pages to finish building and verify Edge Functions if `supabase/functions/` changed.
-7. **Session log discipline:** Update `SESSION_LOG.md` **every 5–6 messages** and after every deploy or completed milestone with verified facts only (never guessed or unrun claims) so new sessions start with zero context loss or hallucinations.
-8. **Prototype-first for UI changes:** For any UI or visual layout change, build an interactive HTML prototype in `scratch/` and get the teacher's approval before writing production UI code.
-9. **Exam model-answer standard & security:** Every exam's `reference_steps` MUST follow the `/math-packet` self-study cognitive format in `workflows/01-pdf-to-exam/LESSONS_LEARNED.md` (`[law]`, numbered `الخطوة ١:`, `[note]`, RTL shortcodes). Model answers (`correct_answer`, `reference_steps`, `ai_feedback_ar`) must stay withheld by `student-dashboard` until `server_now >= exam.close_at`.
+| Task | Go To |
+|------|-------|
+| Architecture, live URLs, folder map, DB & test commands | [`CONTEXT.md`](CONTEXT.md) |
+| Last verified live state & session history | [`SESSION_LOG.md`](SESSION_LOG.md) |
+| Engineering, RTL/BiDi, ES2019, secrets & verification rules | [`_shared/exam-authoring-rules.md`](_shared/exam-authoring-rules.md) |
+| Visual, typographic, BiDi, UX & pre-publish exam QA rules | [`.agents/rules/exam-visual-standard.md`](.agents/rules/exam-visual-standard.md) |
+| Design specs & implementation plans catalog | [`docs/_index.md`](docs/_index.md) |
+| Convert a math exam PDF → 5 mental-math versions + upload | [`workflows/01-pdf-to-exam/CONTEXT.md`](workflows/01-pdf-to-exam/CONTEXT.md) |
+| Blind pre-publish browser verification as a student | [`workflows/02-blind-verify/CONTEXT.md`](workflows/02-blind-verify/CONTEXT.md) |
+| Deploy SQL migrations or Supabase Edge Functions | [`workflows/03-deploy-supabase/CONTEXT.md`](workflows/03-deploy-supabase/CONTEXT.md) |
 
-## Workflows (ICM Stages)
+## Non-Negotiable Guardrails (Summary — Full Details in `_shared/exam-authoring-rules.md`)
 
-- Converting a math exam PDF to 5 clean mental-math versions → `workflows/01-pdf-to-exam/INSTRUCTIONS.md`
-- Blind browser verification as a student → `workflows/02-blind-verify/INSTRUCTIONS.md`
-- Deploying SQL migrations or Supabase Edge Functions → `workflows/03-deploy-supabase/INSTRUCTIONS.md`
-- Visual, typographic, BiDi, UX, and pre-publish QA standard for all exams → `.agents/rules/exam-visual-standard.md`
+1. **Zero assumptions:** Read files before editing; never guess paths, table names, or existing behavior.
+2. **Arabic RTL, BiDi & ES2019 safety:** Keep all UI RTL (`dir="rtl"`), never break words or math expressions mid-expression, and keep student-facing JS strictly ES2019-safe with zero `eval()` or `backdrop-filter`.
+3. **Zero leaked secrets:** Never commit `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ACCESS_TOKEN`, or `GEMINI_API_KEY`.
+4. **Stable live URLs & diagrams:** Keep root HTML pages (`index.html`, `exam.html`, `student.html`, `teacher.html`, `calc.html`, `lessons.html`), short links (`e/`, `my/`, `t/`), and `assets/exam-diagrams/**` in place.
+5. **Prototype-first UI:** Build an interactive HTML prototype in `scratch/` and get teacher approval before production UI edits.
+6. **Verify & log:** Run `node --test tests/exam-core.test.mjs tests/calc-engine.test.mjs` and `node --check` on edited JS before committing, verify live deploys, and update `SESSION_LOG.md` every 5–6 messages or after every milestone.
