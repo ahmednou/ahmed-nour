@@ -4116,7 +4116,7 @@ body.cal-modal-open {
   min-height: 30px;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: flex-start;
   text-align: right;
   font-family: 'Segoe UI', 'Consolas', monospace;
   font-size: 1.12rem;
@@ -4126,10 +4126,19 @@ body.cal-modal-open {
   white-space: nowrap;
 }
 
+.calc-991-result-row > * {
+  margin-left: auto;
+}
+
 .calc-991-result-row.is-error {
-  justify-content: center;
+  justify-content: flex-start;
   color: #991b1b;
   font-size: 0.95rem;
+}
+
+.calc-991-result-row.is-error > * {
+  margin-left: auto;
+  margin-right: auto;
 }
 
 .calc-991-result-stack {
@@ -4367,6 +4376,9 @@ body.cal-modal-open {
 }
 
 .calc-991-field label {
+  direction: rtl;
+  text-align: right;
+  font-family: 'Cairo', 'Segoe UI', Tahoma, sans-serif;
   font-size: 0.68rem;
   font-weight: 800;
   color: #334155;

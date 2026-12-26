@@ -19,6 +19,10 @@ import {
   buildFunctionTable
 } from './calc-engine.js?v=20261225b';
 
+function ltrIso(text) {
+  return '<span dir="ltr" style="unicode-bidi:isolate;">' + escapeHtml(text) + '</span>';
+}
+
 var VAR_NAMES = ['A', 'B', 'C', 'D', 'E', 'F', 'X', 'Y', 'M'];
 
 var MODE_LIST = [
@@ -26,8 +30,8 @@ var MODE_LIST = [
   { id: 'CMPLX', num: '2', label: '2: CMPLX', descAr: 'الأعداد المركبة' },
   { id: 'EQN', num: '3', label: '3: EQN', descAr: 'حل المعادلات' },
   { id: 'MATRIX', num: '4', label: '4: MATRIX', descAr: 'المصفوفات حتى ٣×٣' },
-  { id: 'VECTOR', num: '5', label: '5: VECTOR', descAr: 'المتجهات 2D و 3D' },
-  { id: 'TABLE', num: '6', label: '6: TABLE', descAr: 'جدول دالة f(x)' }
+  { id: 'VECTOR', num: '5', label: '5: VECTOR', descAr: 'المتجهات ' + ltrIso('2D') + ' و ' + ltrIso('3D') },
+  { id: 'TABLE', num: '6', label: '6: TABLE', descAr: 'جدول دالة ' + ltrIso('f(x)') }
 ];
 
 var SCI_KEYS = [
@@ -79,7 +83,7 @@ var SCI_KEYS = [
     id: 'log', label: 'log', shiftLbl: '10ˣ', alphaLbl: 'logₐ',
     primary: { token: 'log(' },
     shift: { tokens: ['1', '0', '^'] },
-    alpha: { token: 'log(' }
+    alpha: { action: 'insert-logab' }
   },
   {
     id: 'ln', label: 'ln', shiftLbl: 'eˣ', alphaLbl: 'e',
@@ -102,7 +106,7 @@ var SCI_KEYS = [
   {
     id: 'eng', label: 'ENG', shiftLbl: '←ENG', alphaLbl: 'i',
     primary: { action: 'eng-or-i' },
-    shift: { action: 'eng-step' },
+    shift: { action: 'eng-back' },
     alpha: { token: 'i' }
   },
   // Row 3
@@ -123,7 +127,7 @@ var SCI_KEYS = [
   {
     id: 'hyp', label: 'hyp', shiftLbl: 'hyp⁻¹', alphaLbl: 'C',
     primary: { action: 'toggle-hyp' },
-    shift: { action: 'toggle-hyp' },
+    shift: { action: 'toggle-hyp-inv' },
     alpha: { token: 'C' },
     varName: 'C'
   },
@@ -157,7 +161,7 @@ var SCI_KEYS = [
   },
   {
     id: 'logab', label: 'logₐb', shiftLbl: 'x!', alphaLbl: '',
-    primary: { token: 'log(' },
+    primary: { action: 'insert-logab' },
     shift: { token: '!' },
     alpha: null
   },
@@ -195,8 +199,8 @@ var NUM_KEYS = [
   { id: '7', label: '7', cls: 'is-num', primary: { token: '7' } },
   { id: '8', label: '8', cls: 'is-num', primary: { token: '8' } },
   { id: '9', label: '9', cls: 'is-num', primary: { token: '9' } },
-  { id: 'del', label: 'DEL', cls: 'is-delac', shiftLbl: 'INS', primary: { action: 'del' }, shift: { action: 'del' } },
-  { id: 'ac', label: 'AC', cls: 'is-delac', shiftLbl: 'OFF', primary: { action: 'ac' }, shift: { action: 'ac' } },
+  { id: 'del', label: 'DEL', cls: 'is-delac', shiftLbl: '', primary: { action: 'del' }, shift: { action: 'del' } },
+  { id: 'ac', label: 'AC', cls: 'is-delac', shiftLbl: 'OFF', primary: { action: 'ac' }, shift: { action: 'off' } },
   // Row 2
   { id: '4', label: '4', cls: 'is-num', primary: { token: '4' } },
   { id: '5', label: '5', cls: 'is-num', primary: { token: '5' } },
@@ -238,9 +242,9 @@ function formatNumCompact(n) {
   return s;
 }
 
-function formatEngNotation(val) {
+function formatEngNotation(val, stepOffset) {
   if (typeof val !== 'number' || !Number.isFinite(val)) return null;
-  if (Math.abs(val) < 1e-12) return '0 × 10⁰';
+  if (Math.abs(val) < 1e-12) return '0×10^0';
   var sign = val < 0 ? '-' : '';
   var absVal = Math.abs(val);
   var exp3 = Math.floor(Math.log10(absVal) / 3) * 3;
@@ -248,6 +252,11 @@ function formatEngNotation(val) {
   if (mant >= 1000) {
     mant /= 1000;
     exp3 += 3;
+  }
+  var offset = typeof stepOffset === 'number' ? stepOffset : 0;
+  if (offset !== 0) {
+    exp3 += offset;
+    mant = absVal / Math.pow(10, exp3);
   }
   var mantStr = Number(mant.toPrecision(9)).toString();
   return sign + mantStr + '×10^' + String(exp3);
@@ -259,15 +268,31 @@ function buildDefaultState() {
     deg: true,
     shift: false,
     alpha: false,
-    hyp: false,
+    hypMode: null, // null | 'hyp' | 'inv'
     stoPending: false,
     rclOpen: false,
     modeMenuOpen: false,
     activeDrawer: null, // null | 'calc' | 'deriv' | 'integral' | 'solve'
+    renderedDrawerKey: '',
+    drawerDrafts: {
+      derivExpr: 'sin(x)',
+      derivX: '90',
+      intExpr: 'x^2',
+      intA: '0',
+      intB: '3',
+      solveEq: '2*X-6=0',
+      solveX0: '0',
+      calcVars: {}
+    },
+    lastEvalKind: null,
+    lastRawDeriv: { expr: 'sin(x)', x: '90' },
+    lastRawIntegral: { expr: 'x^2', a: '0', b: '3' },
+    lastRawSolve: { eq: '2*X-6=0', x0: '0' },
     tokens: [],
     cursor: 0,
     justEvaluated: false,
     displayMode: 'exact', // 'exact' | 'dec' | 'dms' | 'eng' | 'polar'
+    engExpOffset: 0,
     lastResult: null,
     ans: 0,
     preAns: 0,
@@ -329,67 +354,120 @@ function isSimpleOperandToken(tok) {
   return false;
 }
 
+function isPostfixToken(tok) {
+  return tok === '^2' || tok === '^3' || tok === '^-1' || tok === '!' || tok === '%';
+}
+
 function findLeftOperandRange(tokens, slashIdx) {
   var end = slashIdx - 1;
   if (end < 0) return null;
-  if (tokens[end] === ')') {
+  var coreEnd = end;
+  while (coreEnd >= 0 && isPostfixToken(tokens[coreEnd])) {
+    coreEnd -= 1;
+  }
+  if (coreEnd < 0) return null;
+
+  if (tokens[coreEnd] === ')') {
     var depth = 0;
-    for (var i = end; i >= 0; i -= 1) {
+    for (var i = coreEnd; i >= 0; i -= 1) {
       if (tokens[i] === ')') depth += 1;
-      else if (tokens[i] === '(') {
+      else if (tokens[i] === '(' || tokens[i].slice(-1) === '(') {
         depth -= 1;
         if (depth === 0) {
-          return { start: i, end: end, innerStart: i + 1, innerEnd: end - 1 };
-        }
-      } else if (tokens[i].slice(-1) === '(') {
-        depth -= 1;
-        if (depth === 0) {
-          return { start: i, end: end, innerStart: i, innerEnd: end };
+          var stripOuter = coreEnd === end && tokens[i] === '(';
+          var groupStart = i;
+          // Also include base^exponent chain if this group was an exponent, e.g. 2^(1+1)
+          if (groupStart >= 2 && tokens[groupStart - 1] === '^') {
+            var baseLeft = findLeftOperandRange(tokens, groupStart - 1);
+            if (baseLeft) {
+              return { start: baseLeft.start, end: end, innerStart: baseLeft.start, innerEnd: end };
+            }
+          }
+          return {
+            start: groupStart,
+            end: end,
+            innerStart: stripOuter ? groupStart + 1 : groupStart,
+            innerEnd: stripOuter ? coreEnd - 1 : end
+          };
         }
       }
     }
     return null;
   }
-  var s = end;
+
+  if (!isSimpleOperandToken(tokens[coreEnd])) return null;
+  var s = coreEnd;
   while (s > 0 && isSimpleOperandToken(tokens[s - 1])) {
     s -= 1;
   }
-  if (s > 0 && tokens[s - 1] === '-' && (s - 1 === 0 || tokens[s - 2] === '(' || tokens[s - 2] === '+' || tokens[s - 2] === '-' || tokens[s - 2] === '*' || tokens[s - 2] === '÷')) {
+  if (s > 0 && tokens[s - 1] === '-' && (s - 1 === 0 || tokens[s - 2] === '(' || tokens[s - 2] === '+' || tokens[s - 2] === '-' || tokens[s - 2] === '*' || tokens[s - 2] === '÷' || tokens[s - 2] === '^')) {
     s -= 1;
   }
-  if (!isSimpleOperandToken(tokens[end]) && tokens[end] !== '^2' && tokens[end] !== '^3') return null;
+  if (s >= 2 && tokens[s - 1] === '^') {
+    var leftBase = findLeftOperandRange(tokens, s - 1);
+    if (leftBase) {
+      return { start: leftBase.start, end: end, innerStart: leftBase.start, innerEnd: end };
+    }
+  }
   return { start: s, end: end, innerStart: s, innerEnd: end };
 }
 
-function findRightOperandRange(tokens, slashIdx) {
-  var start = slashIdx + 1;
-  if (start >= tokens.length) return { start: start, end: slashIdx, innerStart: start, innerEnd: slashIdx, empty: true };
+function findRightGroupOrAtom(tokens, start) {
+  if (start >= tokens.length) return null;
+  var coreEnd = start;
+  var stripOuter = false;
   if (tokens[start] === '(' || tokens[start].slice(-1) === '(') {
     var depth = 0;
+    coreEnd = tokens.length - 1;
     for (var i = start; i < tokens.length; i += 1) {
       if (tokens[i] === '(' || tokens[i].slice(-1) === '(') depth += 1;
       else if (tokens[i] === ')') {
         depth -= 1;
         if (depth === 0) {
-          var isPlainParen = tokens[start] === '(';
-          return {
-            start: start,
-            end: i,
-            innerStart: isPlainParen ? start + 1 : start,
-            innerEnd: isPlainParen ? i - 1 : i,
-            empty: false
-          };
+          coreEnd = i;
+          stripOuter = tokens[start] === '(';
+          break;
         }
       }
     }
-    return { start: start, end: tokens.length - 1, innerStart: start, innerEnd: tokens.length - 1, empty: false };
+  } else {
+    if (tokens[coreEnd] === '-' && coreEnd + 1 < tokens.length) coreEnd += 1;
+    while (coreEnd + 1 < tokens.length && isSimpleOperandToken(tokens[coreEnd + 1])) {
+      coreEnd += 1;
+    }
   }
-  var e = start;
-  if (tokens[e] === '-' && e + 1 < tokens.length) e += 1;
-  while (e + 1 < tokens.length && isSimpleOperandToken(tokens[e + 1])) {
-    e += 1;
+  var end = coreEnd;
+  while (end + 1 < tokens.length && isPostfixToken(tokens[end + 1])) {
+    end += 1;
   }
-  return { start: start, end: e, innerStart: start, innerEnd: e, empty: false };
+  if (end + 1 < tokens.length && tokens[end + 1] === '^' && end + 2 < tokens.length) {
+    var expTail = findRightGroupOrAtom(tokens, end + 2);
+    if (expTail) {
+      return { start: start, end: expTail.end, innerStart: start, innerEnd: expTail.end };
+    }
+  }
+  var canStrip = stripOuter && end === coreEnd;
+  return {
+    start: start,
+    end: end,
+    innerStart: canStrip ? start + 1 : start,
+    innerEnd: canStrip ? coreEnd - 1 : end
+  };
+}
+
+function findRightOperandRange(tokens, slashIdx) {
+  var start = slashIdx + 1;
+  if (start >= tokens.length) {
+    return { start: start, end: slashIdx, innerStart: start, innerEnd: slashIdx, empty: true };
+  }
+  var res = findRightGroupOrAtom(tokens, start);
+  return {
+    start: res.start,
+    end: res.end,
+    innerStart: res.innerStart,
+    innerEnd: res.innerEnd,
+    empty: false
+  };
 }
 
 function renderSingleTokenHtml(tok) {
@@ -637,25 +715,50 @@ function fallbackCopyText(text) {
   }
 }
 
+var SCAN_SKIP_KEYWORDS = [
+  'nthRoot', 'PreAns', 'arcsin', 'arccos', 'arctan',
+  'asinh', 'acosh', 'atanh', 'log10', 'Conjg', 'conjg',
+  'sinh', 'cosh', 'tanh', 'asin', 'acos', 'atan',
+  'sqrt', 'cbrt', 'Ans', 'Pol', 'Rec', 'abs', 'dms',
+  'exp', 'log', 'sin', 'cos', 'tan', 'nPr', 'nCr',
+  'arg', 'ln', 'pi', 'PI'
+];
+
 function extractExprVars(exprStr) {
+  var s = String(exprStr != null ? exprStr : '');
   var found = [];
   var seen = {};
-  for (var i = 0; i < exprStr.length; i += 1) {
-    var ch = exprStr[i];
-    if (VAR_NAMES.indexOf(ch) !== -1) {
-      var prev = i > 0 ? exprStr[i - 1] : '';
-      var next = i + 1 < exprStr.length ? exprStr[i + 1] : '';
-      // Avoid matching letters inside keywords like nPr, nCr, Conjg, Exp, Ans, PreAns
-      if (ch === 'C' && prev === 'n' && next === 'r') continue;
-      if (ch === 'A' && exprStr.slice(i, i + 3) === 'Ans') continue;
-      if (ch === 'A' && i >= 3 && exprStr.slice(i - 3, i + 3) === 'PreAns') continue;
-      if (!/[a-zA-Z]/.test(prev) && !/[a-zA-Z]/.test(next)) {
-        if (!seen[ch]) {
-          seen[ch] = true;
-          found.push(ch);
+  var i = 0;
+  while (i < s.length) {
+    var ch = s[i];
+    if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')) {
+      var matchedKw = null;
+      for (var k = 0; k < SCAN_SKIP_KEYWORDS.length; k += 1) {
+        var kw = SCAN_SKIP_KEYWORDS[k];
+        if (s.slice(i, i + kw.length) === kw) {
+          matchedKw = kw;
+          break;
         }
       }
+      if (matchedKw) {
+        i += matchedKw.length;
+        continue;
+      }
+      if (ch === 'e' || ch === 'i') {
+        i += 1;
+        continue;
+      }
+      var varKey = ch === 'x' ? 'X' : ch;
+      if (VAR_NAMES.indexOf(varKey) !== -1) {
+        if (!seen[varKey]) {
+          seen[varKey] = true;
+          found.push(varKey);
+        }
+      }
+      i += 1;
+      continue;
     }
+    i += 1;
   }
   if (found.length === 0) found.push('X');
   return found;
@@ -705,7 +808,7 @@ export function mountCalculator991(containerEl, opts) {
         '<div class="calc-991-lcd">' +
           '<div class="calc-991-status">' +
             '<div class="calc-991-badges" data-role="badges"></div>' +
-            '<button type="button" class="calc-991-angle-pill" data-role="angle" data-action="toggle-angle" title="تبديل Deg / Rad">DEG</button>' +
+            '<button type="button" class="calc-991-angle-pill" data-role="angle" data-action="toggle-angle" title="تبديل \u2066Deg / Rad\u2069">DEG</button>' +
           '</div>' +
           '<div class="calc-991-expr-row" data-role="expr"></div>' +
           '<div class="calc-991-result-row" data-role="result"></div>' +
@@ -808,28 +911,28 @@ export function mountCalculator991(containerEl, opts) {
       var l2 = ['a₁', 'b₁', 'c₁', 'a₂', 'b₂', 'c₂'];
       html += '<div class="calc-991-panel-grid" style="grid-template-columns:repeat(3, minmax(0, 1fr));">';
       for (var i2 = 0; i2 < 6; i2 += 1) {
-        html += '<div class="calc-991-field"><label>' + l2[i2] + '</label><input type="text" class="calc-991-input" data-eqn-idx="' + i2 + '" value="' + escapeHtml(vals[i2]) + '"></div>';
+        html += '<div class="calc-991-field"><label>' + ltrIso(l2[i2]) + '</label><input type="text" class="calc-991-input" data-eqn-idx="' + i2 + '" value="' + escapeHtml(vals[i2]) + '"></div>';
       }
       html += '</div>';
     } else if (state.eqnType === 'linear3') {
       var l3 = ['a₁', 'b₁', 'c₁', 'd₁', 'a₂', 'b₂', 'c₂', 'd₂', 'a₃', 'b₃', 'c₃', 'd₃'];
       html += '<div class="calc-991-panel-grid" style="grid-template-columns:repeat(4, minmax(0, 1fr));">';
       for (var i3 = 0; i3 < 12; i3 += 1) {
-        html += '<div class="calc-991-field"><label>' + l3[i3] + '</label><input type="text" class="calc-991-input" data-eqn-idx="' + i3 + '" value="' + escapeHtml(vals[i3]) + '"></div>';
+        html += '<div class="calc-991-field"><label>' + ltrIso(l3[i3]) + '</label><input type="text" class="calc-991-input" data-eqn-idx="' + i3 + '" value="' + escapeHtml(vals[i3]) + '"></div>';
       }
       html += '</div>';
     } else if (state.eqnType === 'quad') {
       var lq = ['a (X²)', 'b (X)', 'c'];
       html += '<div class="calc-991-panel-grid" style="grid-template-columns:repeat(3, minmax(0, 1fr));">';
       for (var iq = 0; iq < 3; iq += 1) {
-        html += '<div class="calc-991-field"><label>' + lq[iq] + '</label><input type="text" class="calc-991-input" data-eqn-idx="' + iq + '" value="' + escapeHtml(vals[iq]) + '"></div>';
+        html += '<div class="calc-991-field"><label>' + ltrIso(lq[iq]) + '</label><input type="text" class="calc-991-input" data-eqn-idx="' + iq + '" value="' + escapeHtml(vals[iq]) + '"></div>';
       }
       html += '</div>';
     } else {
       var lc = ['a (X³)', 'b (X²)', 'c (X)', 'd'];
       html += '<div class="calc-991-panel-grid" style="grid-template-columns:repeat(4, minmax(0, 1fr));">';
       for (var ic = 0; ic < 4; ic += 1) {
-        html += '<div class="calc-991-field"><label>' + lc[ic] + '</label><input type="text" class="calc-991-input" data-eqn-idx="' + ic + '" value="' + escapeHtml(vals[ic]) + '"></div>';
+        html += '<div class="calc-991-field"><label>' + ltrIso(lc[ic]) + '</label><input type="text" class="calc-991-input" data-eqn-idx="' + ic + '" value="' + escapeHtml(vals[ic]) + '"></div>';
       }
       html += '</div>';
     }
@@ -926,7 +1029,7 @@ export function mountCalculator991(containerEl, opts) {
     var labels = ['x', 'y', 'z'];
     html += '<div class="calc-991-panel-grid" style="grid-template-columns:repeat(' + dim + ', minmax(0, 1fr));">';
     for (var c = 0; c < dim; c += 1) {
-      html += '<div class="calc-991-field"><label>' + labels[c] + '</label><input type="text" class="calc-991-input" data-vct-cell="' + c + '" value="' + escapeHtml(vct[c]) + '"></div>';
+      html += '<div class="calc-991-field"><label>' + ltrIso(labels[c]) + '</label><input type="text" class="calc-991-input" data-vct-cell="' + c + '" value="' + escapeHtml(vct[c]) + '"></div>';
     }
     html += '</div>';
 
@@ -961,10 +1064,10 @@ export function mountCalculator991(containerEl, opts) {
     return (
       '<div class="calc-991-drawer">' +
         '<div class="calc-991-form-grid">' +
-          '<div class="calc-991-field is-full"><label>f(x)</label><input type="text" class="calc-991-input" data-table-field="expr" value="' + escapeHtml(ti.expr) + '" placeholder="x^2+1"></div>' +
-          '<div class="calc-991-field"><label>Start</label><input type="text" class="calc-991-input" data-table-field="start" value="' + escapeHtml(ti.start) + '"></div>' +
-          '<div class="calc-991-field"><label>End</label><input type="text" class="calc-991-input" data-table-field="end" value="' + escapeHtml(ti.end) + '"></div>' +
-          '<div class="calc-991-field"><label>Step</label><input type="text" class="calc-991-input" data-table-field="step" value="' + escapeHtml(ti.step) + '"></div>' +
+          '<div class="calc-991-field is-full"><label>' + ltrIso('f(x)') + '</label><input type="text" class="calc-991-input" data-table-field="expr" value="' + escapeHtml(ti.expr) + '" placeholder="x^2+1"></div>' +
+          '<div class="calc-991-field"><label>البداية (' + ltrIso('Start') + ')</label><input type="text" class="calc-991-input" data-table-field="start" value="' + escapeHtml(ti.start) + '"></div>' +
+          '<div class="calc-991-field"><label>النهاية (' + ltrIso('End') + ')</label><input type="text" class="calc-991-input" data-table-field="end" value="' + escapeHtml(ti.end) + '"></div>' +
+          '<div class="calc-991-field"><label>الخطوة (' + ltrIso('Step') + ')</label><input type="text" class="calc-991-input" data-table-field="step" value="' + escapeHtml(ti.step) + '"></div>' +
           '<div class="calc-991-field" style="justify-content:flex-end;"><button type="button" class="calc-991-run-btn" data-action="table-run">إنشاء الجدول (=)</button></div>' +
         '</div>' +
       '</div>'
@@ -985,12 +1088,42 @@ export function mountCalculator991(containerEl, opts) {
     }
   }
 
+  function computeDrawerKey() {
+    if (state.modeMenuOpen) return 'mode:' + state.mode;
+    if (state.stoPending) return 'sto';
+    if (state.rclOpen) return 'rcl';
+    if (state.activeDrawer === 'calc') {
+      var varsNeeded = extractExprVars(state.tokens.join('') || 'X');
+      return 'calc:' + varsNeeded.join(',');
+    }
+    return state.activeDrawer || '';
+  }
+
   function renderDrawer() {
+    var nextKey = computeDrawerKey();
+    if (!nextKey) {
+      state.renderedDrawerKey = '';
+      drawerEl.innerHTML = '';
+      drawerEl.classList.add('hidden');
+      return;
+    }
+
+    // Preserve active drawer inputs and focus when toggling DEG/RAD or SHIFT/ALPHA
+    if (state.renderedDrawerKey === nextKey) {
+      var angleBadge = drawerEl.querySelector('[data-role="drawer-angle"]');
+      if (angleBadge) {
+        angleBadge.textContent = state.deg ? 'DEG' : 'RAD';
+      }
+      return;
+    }
+
+    state.renderedDrawerKey = nextKey;
+
     if (state.modeMenuOpen) {
-      var mHtml = '<div class="calc-991-drawer-head"><span>اختر وضع الآلة (MODE)</span><button type="button" class="calc-991-drawer-close" data-action="close-drawer" aria-label="إغلاق">✕</button></div><div class="calc-991-mode-grid">';
+      var mHtml = '<div class="calc-991-drawer-head"><span>اختر وضع الآلة (' + ltrIso('MODE') + ')</span><button type="button" class="calc-991-drawer-close" data-action="close-drawer" aria-label="إغلاق">✕</button></div><div class="calc-991-mode-grid">';
       for (var i = 0; i < MODE_LIST.length; i += 1) {
         var m = MODE_LIST[i];
-        mHtml += '<button type="button" class="calc-991-mode-btn' + (state.mode === m.id ? ' is-active' : '') + '" data-mode="' + m.id + '"><strong>' + escapeHtml(m.label) + '</strong><span>' + escapeHtml(m.descAr) + '</span></button>';
+        mHtml += '<button type="button" class="calc-991-mode-btn' + (state.mode === m.id ? ' is-active' : '') + '" data-mode="' + m.id + '"><strong>' + escapeHtml(m.label) + '</strong><span>' + m.descAr + '</span></button>';
       }
       mHtml += '</div>';
       drawerEl.innerHTML = mHtml;
@@ -999,7 +1132,10 @@ export function mountCalculator991(containerEl, opts) {
     }
 
     if (state.rclOpen || state.stoPending) {
-      var vHtml = '<div class="calc-991-drawer-head"><span>' + (state.stoPending ? 'اختر المتغير للتخزين (STO)' : 'استدعاء المتغيرات (RCL)') + '</span><button type="button" class="calc-991-drawer-close" data-action="close-drawer" aria-label="إغلاق">✕</button></div><div class="calc-991-strip">';
+      var headLbl = state.stoPending
+        ? 'اختر المتغير للتخزين (' + ltrIso('STO') + ')'
+        : 'استدعاء المتغيرات (' + ltrIso('RCL') + ')';
+      var vHtml = '<div class="calc-991-drawer-head"><span>' + headLbl + '</span><button type="button" class="calc-991-drawer-close" data-action="close-drawer" aria-label="إغلاق">✕</button></div><div class="calc-991-strip">';
       for (var vi = 0; vi < VAR_NAMES.length; vi += 1) {
         var vn = VAR_NAMES[vi];
         vHtml += '<button type="button" class="calc-991-chip" data-var-pick="' + vn + '">' + vn + '=' + escapeHtml(formatNumCompact(state.vars[vn])) + '</button>';
@@ -1011,27 +1147,25 @@ export function mountCalculator991(containerEl, opts) {
     }
 
     if (state.activeDrawer === 'deriv') {
-      var curExpr = state.tokens.join('');
       drawerEl.innerHTML =
-        '<div class="calc-991-drawer-head"><span>التفاضل العددي d/dx (' + (state.deg ? 'DEG' : 'RAD') + ')</span><button type="button" class="calc-991-drawer-close" data-action="close-drawer" aria-label="إغلاق">✕</button></div>' +
+        '<div class="calc-991-drawer-head"><span>التفاضل العددي ' + ltrIso('d/dx') + ' (<span dir="ltr" data-role="drawer-angle" style="unicode-bidi:isolate;">' + (state.deg ? 'DEG' : 'RAD') + '</span>)</span><button type="button" class="calc-991-drawer-close" data-action="close-drawer" aria-label="إغلاق">✕</button></div>' +
         '<div class="calc-991-form-grid">' +
-          '<div class="calc-991-field is-full"><label>f(x)</label><input type="text" class="calc-991-input" data-helper-field="deriv-expr" value="' + escapeHtml(curExpr || 'sin(x)') + '"></div>' +
-          '<div class="calc-991-field"><label>عند x =</label><input type="text" class="calc-991-input" data-helper-field="deriv-x" value="90"></div>' +
-          '<div class="calc-991-field" style="justify-content:flex-end;"><button type="button" class="calc-991-run-btn" data-action="run-deriv">احسب d/dx</button></div>' +
+          '<div class="calc-991-field is-full"><label>' + ltrIso('f(x)') + '</label><input type="text" class="calc-991-input" data-helper-field="deriv-expr" value="' + escapeHtml(state.drawerDrafts.derivExpr) + '"></div>' +
+          '<div class="calc-991-field"><label>عند ' + ltrIso('x') + ' =</label><input type="text" class="calc-991-input" data-helper-field="deriv-x" value="' + escapeHtml(state.drawerDrafts.derivX) + '"></div>' +
+          '<div class="calc-991-field" style="justify-content:flex-end;"><button type="button" class="calc-991-run-btn" data-action="run-deriv">احسب ' + ltrIso('d/dx') + '</button></div>' +
         '</div>';
       drawerEl.classList.remove('hidden');
       return;
     }
 
     if (state.activeDrawer === 'integral') {
-      var curIntExpr = state.tokens.join('');
       drawerEl.innerHTML =
-        '<div class="calc-991-drawer-head"><span>التكامل المحدود ∫ (' + (state.deg ? 'DEG' : 'RAD') + ')</span><button type="button" class="calc-991-drawer-close" data-action="close-drawer" aria-label="إغلاق">✕</button></div>' +
+        '<div class="calc-991-drawer-head"><span>التكامل المحدود ' + ltrIso('∫') + ' (<span dir="ltr" data-role="drawer-angle" style="unicode-bidi:isolate;">' + (state.deg ? 'DEG' : 'RAD') + '</span>)</span><button type="button" class="calc-991-drawer-close" data-action="close-drawer" aria-label="إغلاق">✕</button></div>' +
         '<div class="calc-991-form-grid">' +
-          '<div class="calc-991-field is-full"><label>f(x)</label><input type="text" class="calc-991-input" data-helper-field="int-expr" value="' + escapeHtml(curIntExpr || 'x^2') + '"></div>' +
-          '<div class="calc-991-field"><label>من a =</label><input type="text" class="calc-991-input" data-helper-field="int-a" value="0"></div>' +
-          '<div class="calc-991-field"><label>إلى b =</label><input type="text" class="calc-991-input" data-helper-field="int-b" value="3"></div>' +
-          '<div class="calc-991-field is-full"><button type="button" class="calc-991-run-btn" data-action="run-integral" style="width:100%;">احسب التكامل ∫</button></div>' +
+          '<div class="calc-991-field is-full"><label>' + ltrIso('f(x)') + '</label><input type="text" class="calc-991-input" data-helper-field="int-expr" value="' + escapeHtml(state.drawerDrafts.intExpr) + '"></div>' +
+          '<div class="calc-991-field"><label>من ' + ltrIso('a') + ' =</label><input type="text" class="calc-991-input" data-helper-field="int-a" value="' + escapeHtml(state.drawerDrafts.intA) + '"></div>' +
+          '<div class="calc-991-field"><label>إلى ' + ltrIso('b') + ' =</label><input type="text" class="calc-991-input" data-helper-field="int-b" value="' + escapeHtml(state.drawerDrafts.intB) + '"></div>' +
+          '<div class="calc-991-field is-full"><button type="button" class="calc-991-run-btn" data-action="run-integral" style="width:100%;">احسب التكامل ' + ltrIso('∫') + '</button></div>' +
         '</div>';
       drawerEl.classList.remove('hidden');
       return;
@@ -1040,10 +1174,13 @@ export function mountCalculator991(containerEl, opts) {
     if (state.activeDrawer === 'calc') {
       var exprForCalc = state.tokens.join('') || 'X';
       var varsNeeded = extractExprVars(exprForCalc);
-      var cHtml = '<div class="calc-991-drawer-head"><span>تعويض القيم (CALC)</span><button type="button" class="calc-991-drawer-close" data-action="close-drawer" aria-label="إغلاق">✕</button></div><div class="calc-991-form-grid">';
+      var cHtml = '<div class="calc-991-drawer-head"><span>تعويض القيم (' + ltrIso('CALC') + ')</span><button type="button" class="calc-991-drawer-close" data-action="close-drawer" aria-label="إغلاق">✕</button></div><div class="calc-991-form-grid">';
       for (var ci = 0; ci < varsNeeded.length; ci += 1) {
         var vName = varsNeeded[ci];
-        cHtml += '<div class="calc-991-field"><label>' + vName + ' =</label><input type="text" class="calc-991-input" data-calc-var="' + vName + '" value="' + escapeHtml(formatNumCompact(state.vars[vName])) + '"></div>';
+        var draftVal = Object.prototype.hasOwnProperty.call(state.drawerDrafts.calcVars, vName)
+          ? state.drawerDrafts.calcVars[vName]
+          : formatNumCompact(state.vars[vName]);
+        cHtml += '<div class="calc-991-field"><label>' + ltrIso(vName) + ' =</label><input type="text" class="calc-991-input" data-calc-var="' + vName + '" value="' + escapeHtml(draftVal) + '"></div>';
       }
       cHtml += '<div class="calc-991-field is-full"><button type="button" class="calc-991-run-btn" data-action="run-calc" style="width:100%;">احسب القيمة (=)</button></div></div>';
       drawerEl.innerHTML = cHtml;
@@ -1052,20 +1189,16 @@ export function mountCalculator991(containerEl, opts) {
     }
 
     if (state.activeDrawer === 'solve') {
-      var curEq = state.tokens.join('') || '2*X-6=0';
       drawerEl.innerHTML =
-        '<div class="calc-991-drawer-head"><span>حل المعادلة عددياً (SOLVE)</span><button type="button" class="calc-991-drawer-close" data-action="close-drawer" aria-label="إغلاق">✕</button></div>' +
+        '<div class="calc-991-drawer-head"><span>حل المعادلة عددياً (' + ltrIso('SOLVE') + ')</span><button type="button" class="calc-991-drawer-close" data-action="close-drawer" aria-label="إغلاق">✕</button></div>' +
         '<div class="calc-991-form-grid">' +
-          '<div class="calc-991-field is-full"><label>المعادلة (في x أو X)</label><input type="text" class="calc-991-input" data-helper-field="solve-eq" value="' + escapeHtml(curEq) + '"></div>' +
-          '<div class="calc-991-field"><label>التخمين X₀</label><input type="text" class="calc-991-input" data-helper-field="solve-x0" value="' + escapeHtml(formatNumCompact(state.vars.X)) + '"></div>' +
-          '<div class="calc-991-field" style="justify-content:flex-end;"><button type="button" class="calc-991-run-btn" data-action="run-solve">حل (SOLVE)</button></div>' +
+          '<div class="calc-991-field is-full"><label>المعادلة (في ' + ltrIso('x') + ' أو ' + ltrIso('X') + ')</label><input type="text" class="calc-991-input" data-helper-field="solve-eq" value="' + escapeHtml(state.drawerDrafts.solveEq) + '"></div>' +
+          '<div class="calc-991-field"><label>التخمين ' + ltrIso('X₀') + '</label><input type="text" class="calc-991-input" data-helper-field="solve-x0" value="' + escapeHtml(state.drawerDrafts.solveX0) + '"></div>' +
+          '<div class="calc-991-field" style="justify-content:flex-end;"><button type="button" class="calc-991-run-btn" data-action="run-solve">حل (' + ltrIso('SOLVE') + ')</button></div>' +
         '</div>';
       drawerEl.classList.remove('hidden');
       return;
     }
-
-    drawerEl.innerHTML = '';
-    drawerEl.classList.add('hidden');
   }
 
   function renderMatrixGridHtml(mat, useExact) {
@@ -1089,7 +1222,7 @@ export function mountCalculator991(containerEl, opts) {
       if (!r.ok) return r.error || 'Error';
       if (r.multi && r.formatted) return r.formatted;
       if (state.displayMode === 'dms') return formatDms(r.value);
-      if (state.displayMode === 'eng') return formatEngNotation(r.value) || formatNumCompact(r.value);
+      if (state.displayMode === 'eng') return formatEngNotation(r.value, state.engExpOffset) || formatNumCompact(r.value);
       if (state.displayMode === 'exact' && r.exact && r.exact.text) return r.exact.text;
       return formatNumCompact(r.value);
     }
@@ -1153,7 +1286,8 @@ export function mountCalculator991(containerEl, opts) {
     if (state.shift) bHtml += '<span class="calc-991-badge is-shift">S</span>';
     if (state.alpha) bHtml += '<span class="calc-991-badge is-alpha">A</span>';
     if (state.stoPending) bHtml += '<span class="calc-991-badge is-sto">STO</span>';
-    if (state.hyp) bHtml += '<span class="calc-991-badge is-hyp">HYP</span>';
+    if (state.hypMode === 'hyp') bHtml += '<span class="calc-991-badge is-hyp">HYP</span>';
+    if (state.hypMode === 'inv') bHtml += '<span class="calc-991-badge is-hyp">HYP⁻¹</span>';
     if (Math.abs(state.vars.M) > 1e-12) bHtml += '<span class="calc-991-badge">M</span>';
     bHtml += '<span class="calc-991-badge is-mode" data-role="mode-badge">' + escapeHtml(state.mode) + '</span>';
     badgesEl.innerHTML = bHtml;
@@ -1169,7 +1303,11 @@ export function mountCalculator991(containerEl, opts) {
       exprEl.innerHTML = '<div class="calc-991-expr-rich">' + renderTokensNaturalHtml(state.tokens, state.cursor) + '</div>';
 
       if (state.statusNote) {
-        resultEl.innerHTML = '<span>' + escapeHtml(state.statusNote) + '</span>';
+        if (/[\u0600-\u06FF]/.test(state.statusNote)) {
+          resultEl.innerHTML = '<span dir="rtl" style="unicode-bidi:isolate;font-family:\'Cairo\',\'Segoe UI\',Tahoma,sans-serif;font-size:0.86rem;">' + escapeHtml(state.statusNote) + '</span>';
+        } else {
+          resultEl.innerHTML = '<span>' + escapeHtml(state.statusNote) + '</span>';
+        }
         return;
       }
 
@@ -1199,7 +1337,7 @@ export function mountCalculator991(containerEl, opts) {
       } else if (state.displayMode === 'dms') {
         resultEl.innerHTML = '<span>' + escapeHtml(formatDms(r.value)) + '</span>';
       } else if (state.displayMode === 'eng') {
-        resultEl.innerHTML = '<span>' + escapeHtml(formatEngNotation(r.value) || formatNumCompact(r.value)) + '</span>';
+        resultEl.innerHTML = '<span>' + escapeHtml(formatEngNotation(r.value, state.engExpOffset) || formatNumCompact(r.value)) + '</span>';
       } else if (state.displayMode === 'exact' && r.exact && r.exact.html) {
         resultEl.innerHTML = '<span>' + r.exact.html + '</span>';
       } else {
@@ -1219,7 +1357,7 @@ export function mountCalculator991(containerEl, opts) {
       exprEl.innerHTML = '<span>' + escapeHtml(eqnTitles[state.eqnType]) + '</span>';
       var er = state.eqnResult;
       if (!er) {
-        resultEl.innerHTML = '<span style="font-size:0.78rem;opacity:0.75;">أدخل المعاملات واضغط حل المعادلة</span>';
+        resultEl.innerHTML = '<span dir="rtl" style="unicode-bidi:isolate;font-family:\'Cairo\',\'Segoe UI\',Tahoma,sans-serif;font-size:0.78rem;opacity:0.75;">أدخل المعاملات واضغط حل المعادلة</span>';
         return;
       }
       if (!er.ok) {
@@ -1228,11 +1366,11 @@ export function mountCalculator991(containerEl, opts) {
         return;
       }
       if (er.status === 'none') {
-        resultEl.innerHTML = '<span>No Solution (لا يوجد حل)</span>';
+        resultEl.innerHTML = '<span dir="rtl" style="unicode-bidi:isolate;font-family:\'Cairo\',\'Segoe UI\',Tahoma,sans-serif;font-size:0.88rem;">' + ltrIso('No Solution') + ' (لا يوجد حل)</span>';
         return;
       }
       if (er.status === 'infinite') {
-        resultEl.innerHTML = '<span>Infinite Solutions (عدد لا نهائي)</span>';
+        resultEl.innerHTML = '<span dir="rtl" style="unicode-bidi:isolate;font-family:\'Cairo\',\'Segoe UI\',Tahoma,sans-serif;font-size:0.88rem;">' + ltrIso('Infinite Solutions') + ' (عدد لا نهائي)</span>';
         return;
       }
       if (er.kind === 'linear2') {
@@ -1276,7 +1414,7 @@ export function mountCalculator991(containerEl, opts) {
       exprEl.innerHTML = '<span>Mat' + state.matActive + ' (' + md.rows + '×' + md.cols + ')' + (state.matResult && state.matResult.label ? ' • ' + escapeHtml(state.matResult.label) : '') + '</span>';
       var mr = state.matResult;
       if (!mr) {
-        resultEl.innerHTML = '<span style="font-size:0.78rem;opacity:0.75;">عدّل المصفوفات ثم اختر العملية</span>';
+        resultEl.innerHTML = '<span dir="rtl" style="unicode-bidi:isolate;font-family:\'Cairo\',\'Segoe UI\',Tahoma,sans-serif;font-size:0.78rem;opacity:0.75;">عدّل المصفوفات ثم اختر العملية</span>';
         return;
       }
       if (!mr.ok) {
@@ -1299,7 +1437,7 @@ export function mountCalculator991(containerEl, opts) {
       exprEl.innerHTML = '<span>Vct' + state.vctActive + ' (' + state.vctDims[state.vctActive] + 'D)' + (state.vctResult && state.vctResult.label ? ' • ' + escapeHtml(state.vctResult.label) : '') + '</span>';
       var vr = state.vctResult;
       if (!vr) {
-        resultEl.innerHTML = '<span style="font-size:0.78rem;opacity:0.75;">عدّل المتجهات ثم اختر العملية</span>';
+        resultEl.innerHTML = '<span dir="rtl" style="unicode-bidi:isolate;font-family:\'Cairo\',\'Segoe UI\',Tahoma,sans-serif;font-size:0.78rem;opacity:0.75;">عدّل المتجهات ثم اختر العملية</span>';
         return;
       }
       if (!vr.ok) {
@@ -1323,7 +1461,7 @@ export function mountCalculator991(containerEl, opts) {
       exprEl.innerHTML = '<span>f(x) = ' + escapeHtml(state.tableInputs.expr || '') + '</span>';
       var tr = state.tableResult;
       if (!tr) {
-        resultEl.innerHTML = '<span style="font-size:0.78rem;opacity:0.75;">اضغط إنشاء الجدول لعرض القيم</span>';
+        resultEl.innerHTML = '<span dir="rtl" style="unicode-bidi:isolate;font-family:\'Cairo\',\'Segoe UI\',Tahoma,sans-serif;font-size:0.78rem;opacity:0.75;">اضغط إنشاء الجدول لعرض القيم</span>';
         return;
       }
       if (!tr.ok) {
@@ -1348,7 +1486,7 @@ export function mountCalculator991(containerEl, opts) {
 
   function getInsertable() {
     if (state.mode !== 'COMP') return null;
-    if (state.activeDrawer || state.modeMenuOpen) return null;
+    if (state.activeDrawer || state.modeMenuOpen || state.statusNote || state.stoPending || state.rclOpen) return null;
     if (!state.justEvaluated || !state.lastResult || state.lastResult.ok !== true) return null;
     return getInsertableScalar(state.lastResult);
   }
@@ -1374,6 +1512,7 @@ export function mountCalculator991(containerEl, opts) {
 
   function insertTokens(tokList, isContinuationOp) {
     state.statusNote = '';
+    state.lastEvalKind = null;
     if (state.justEvaluated) {
       if (isContinuationOp && state.lastResult && state.lastResult.ok) {
         state.tokens = ['Ans'];
@@ -1385,6 +1524,7 @@ export function mountCalculator991(containerEl, opts) {
       state.justEvaluated = false;
       state.lastResult = null;
       state.displayMode = 'exact';
+      state.engExpOffset = 0;
     }
     for (var i = 0; i < tokList.length; i += 1) {
       state.tokens.splice(state.cursor, 0, tokList[i]);
@@ -1399,6 +1539,7 @@ export function mountCalculator991(containerEl, opts) {
     state.activeDrawer = null;
     state.rclOpen = false;
     state.stoPending = false;
+    state.lastEvalKind = null;
     var exprStr = state.tokens.join('');
     if (!exprStr.trim()) {
       return;
@@ -1422,15 +1563,17 @@ export function mountCalculator991(containerEl, opts) {
       return;
     }
 
+    var evalVars = Object.assign({}, state.vars, { x: state.vars.X });
     var res = evaluateExpression(state.tokens, {
       deg: state.deg,
-      vars: state.vars,
+      vars: evalVars,
       ans: state.ans,
       preAns: state.preAns
     });
     state.lastResult = res;
     state.justEvaluated = true;
     state.displayMode = 'exact';
+    state.engExpOffset = 0;
     if (res.ok) {
       if (res.assignedVars) {
         if (typeof res.assignedVars.X === 'number') state.vars.X = res.assignedVars.X;
@@ -1448,6 +1591,11 @@ export function mountCalculator991(containerEl, opts) {
 
   function storeValueToVar(varName) {
     state.stoPending = false;
+    if (state.mode !== 'COMP') {
+      state.statusNote = '\u2066M+ / STO\u2069 متاح في وضع \u2066COMP\u2069 فقط';
+      renderAll();
+      return;
+    }
     var val = null;
     if (state.justEvaluated && state.lastResult && state.lastResult.ok && typeof state.lastResult.value === 'number') {
       val = state.lastResult.value;
@@ -1478,6 +1626,11 @@ export function mountCalculator991(containerEl, opts) {
   }
 
   function adjustMemory(sign) {
+    if (state.mode !== 'COMP') {
+      state.statusNote = '\u2066M+ / STO\u2069 متاح في وضع \u2066COMP\u2069 فقط';
+      renderAll();
+      return;
+    }
     var val = null;
     if (state.justEvaluated && state.lastResult && state.lastResult.ok && typeof state.lastResult.value === 'number') {
       val = state.lastResult.value;
@@ -1583,9 +1736,16 @@ export function mountCalculator991(containerEl, opts) {
     }
     if (spec.trig) {
       var fn = spec.trig;
-      if (state.hyp) {
+      if (state.hypMode === 'inv') {
+        if (fn === 'sin' || fn === 'cos' || fn === 'tan') {
+          fn = 'a' + fn + 'h';
+        } else {
+          fn = fn + 'h';
+        }
+        state.hypMode = null;
+      } else if (state.hypMode === 'hyp') {
         fn = fn + 'h';
-        state.hyp = false;
+        state.hypMode = null;
       }
       insertTokens([fn + '('], false);
       return;
@@ -1611,14 +1771,30 @@ export function mountCalculator991(containerEl, opts) {
       state.justEvaluated = false;
       state.lastResult = null;
       state.displayMode = 'exact';
+      state.engExpOffset = 0;
+      state.lastEvalKind = null;
       state.statusNote = '';
       state.activeDrawer = null;
       state.rclOpen = false;
       state.stoPending = false;
       state.modeMenuOpen = false;
       renderAll();
+    } else if (act === 'off') {
+      reset();
+      if (typeof options.onClose === 'function') {
+        options.onClose();
+      }
+    } else if (act === 'insert-logab') {
+      insertTokens(['log(', ',', ')'], false);
+      if (state.cursor >= 2) {
+        state.cursor -= 2;
+      }
+      renderAll();
     } else if (act === 'toggle-hyp') {
-      state.hyp = !state.hyp;
+      state.hypMode = state.hypMode === 'hyp' ? null : 'hyp';
+      renderAll();
+    } else if (act === 'toggle-hyp-inv') {
+      state.hypMode = state.hypMode === 'inv' ? null : 'inv';
       renderAll();
     } else if (act === 'toggle-sd') {
       handleSdToggle();
@@ -1636,6 +1812,12 @@ export function mountCalculator991(containerEl, opts) {
     } else if (act === 'dms-force') {
       handleDmsPress(true);
     } else if (act === 'toggle-sto') {
+      if (state.mode !== 'COMP') {
+        state.statusNote = '\u2066M+ / STO\u2069 متاح في وضع \u2066COMP\u2069 فقط';
+        state.stoPending = false;
+        renderAll();
+        return;
+      }
       state.stoPending = !state.stoPending;
       state.rclOpen = false;
       state.activeDrawer = null;
@@ -1652,41 +1834,81 @@ export function mountCalculator991(containerEl, opts) {
     } else if (act === 'm-minus') {
       adjustMemory(-1);
     } else if (act === 'open-calc') {
-      state.activeDrawer = state.activeDrawer === 'calc' ? null : 'calc';
+      if (state.activeDrawer === 'calc') {
+        state.activeDrawer = null;
+      } else {
+        state.drawerDrafts.calcVars = {};
+        state.activeDrawer = 'calc';
+      }
       state.modeMenuOpen = false;
       state.rclOpen = false;
       state.stoPending = false;
       renderAll();
     } else if (act === 'open-solve') {
-      state.activeDrawer = state.activeDrawer === 'solve' ? null : 'solve';
+      if (state.activeDrawer === 'solve') {
+        state.activeDrawer = null;
+      } else {
+        var rawSolve = state.tokens.join('');
+        var useRawSolve = rawSolve && state.lastEvalKind !== 'deriv' && state.lastEvalKind !== 'integral' && rawSolve.indexOf('d/dx(') !== 0 && rawSolve.indexOf('∫(') !== 0;
+        state.drawerDrafts.solveEq = useRawSolve ? rawSolve : state.lastRawSolve.eq;
+        state.drawerDrafts.solveX0 = formatNumCompact(state.vars.X);
+        state.activeDrawer = 'solve';
+      }
       state.modeMenuOpen = false;
       state.rclOpen = false;
       state.stoPending = false;
       renderAll();
     } else if (act === 'open-deriv') {
-      state.activeDrawer = state.activeDrawer === 'deriv' ? null : 'deriv';
+      if (state.activeDrawer === 'deriv') {
+        state.activeDrawer = null;
+      } else {
+        var rawD = state.tokens.join('');
+        var useRawD = rawD && state.lastEvalKind !== 'deriv' && state.lastEvalKind !== 'solve' && rawD.indexOf('=') === -1 && rawD.indexOf('d/dx(') !== 0 && rawD.indexOf('∫(') !== 0;
+        state.drawerDrafts.derivExpr = useRawD ? rawD : state.lastRawDeriv.expr;
+        state.drawerDrafts.derivX = state.lastRawDeriv.x;
+        state.activeDrawer = 'deriv';
+      }
       state.modeMenuOpen = false;
       state.rclOpen = false;
       state.stoPending = false;
       renderAll();
     } else if (act === 'open-integral') {
-      state.activeDrawer = state.activeDrawer === 'integral' ? null : 'integral';
+      if (state.activeDrawer === 'integral') {
+        state.activeDrawer = null;
+      } else {
+        var rawI = state.tokens.join('');
+        var useRawI = rawI && state.lastEvalKind !== 'integral' && state.lastEvalKind !== 'solve' && rawI.indexOf('=') === -1 && rawI.indexOf('d/dx(') !== 0 && rawI.indexOf('∫(') !== 0;
+        state.drawerDrafts.intExpr = useRawI ? rawI : state.lastRawIntegral.expr;
+        state.drawerDrafts.intA = state.lastRawIntegral.a;
+        state.drawerDrafts.intB = state.lastRawIntegral.b;
+        state.activeDrawer = 'integral';
+      }
       state.modeMenuOpen = false;
       state.rclOpen = false;
       state.stoPending = false;
       renderAll();
     } else if (act === 'eng-or-i') {
-      if (state.mode === 'CMPLX' && !state.justEvaluated) {
+      if (state.mode === 'CMPLX') {
         insertTokens(['i'], false);
-      } else if (state.mode === 'COMP' && state.lastResult && state.lastResult.ok && typeof state.lastResult.value === 'number') {
-        state.displayMode = state.displayMode === 'eng' ? 'exact' : 'eng';
+      } else if (state.mode === 'COMP' && state.justEvaluated && state.lastResult && state.lastResult.ok && typeof state.lastResult.value === 'number') {
+        if (state.displayMode !== 'eng') {
+          state.displayMode = 'eng';
+          state.engExpOffset = 0;
+        } else if (state.engExpOffset > -15) {
+          state.engExpOffset -= 3;
+        }
         renderAll();
       } else {
         insertTokens(['*', '1', '0', '^'], state.justEvaluated);
       }
-    } else if (act === 'eng-step') {
-      if (state.mode === 'COMP' && state.lastResult && state.lastResult.ok && typeof state.lastResult.value === 'number') {
-        state.displayMode = 'eng';
+    } else if (act === 'eng-back') {
+      if (state.mode === 'COMP' && state.justEvaluated && state.lastResult && state.lastResult.ok && typeof state.lastResult.value === 'number') {
+        if (state.displayMode !== 'eng') {
+          state.displayMode = 'eng';
+          state.engExpOffset = 3;
+        } else if (state.engExpOffset < 15) {
+          state.engExpOffset += 3;
+        }
         renderAll();
       }
     }
@@ -1994,6 +2216,8 @@ export function mountCalculator991(containerEl, opts) {
       var dXEl = drawerEl.querySelector('[data-helper-field="deriv-x"]');
       var dExpr = dExprEl ? dExprEl.value : '';
       var dXRaw = dXEl ? dXEl.value : '0';
+      state.lastRawDeriv = { expr: dExpr, x: dXRaw };
+      state.lastEvalKind = 'deriv';
       var dX = parseScalarField(dXRaw);
       if (!dX.ok) {
         state.lastResult = { ok: false, error: dX.error };
@@ -2007,6 +2231,7 @@ export function mountCalculator991(containerEl, opts) {
       state.lastResult = numericDerivative(dExpr, dX.value, { deg: state.deg, vars: state.vars });
       state.justEvaluated = true;
       state.displayMode = 'exact';
+      state.engExpOffset = 0;
       state.activeDrawer = null;
       if (state.lastResult.ok && typeof state.lastResult.value === 'number') {
         state.preAns = state.ans;
@@ -2022,6 +2247,8 @@ export function mountCalculator991(containerEl, opts) {
       var iExpr = iExprEl ? iExprEl.value : '';
       var iARaw = iAEl ? iAEl.value : '0';
       var iBRaw = iBEl ? iBEl.value : '1';
+      state.lastRawIntegral = { expr: iExpr, a: iARaw, b: iBRaw };
+      state.lastEvalKind = 'integral';
       var aParsed = parseScalarField(iARaw);
       var bParsed = parseScalarField(iBRaw);
       if (!aParsed.ok || !bParsed.ok) {
@@ -2036,6 +2263,7 @@ export function mountCalculator991(containerEl, opts) {
       state.lastResult = numericIntegral(iExpr, aParsed.value, bParsed.value, { deg: state.deg, vars: state.vars });
       state.justEvaluated = true;
       state.displayMode = 'exact';
+      state.engExpOffset = 0;
       state.activeDrawer = null;
       if (state.lastResult.ok && typeof state.lastResult.value === 'number') {
         state.preAns = state.ans;
@@ -2065,7 +2293,10 @@ export function mountCalculator991(containerEl, opts) {
       var sEqEl = drawerEl.querySelector('[data-helper-field="solve-eq"]');
       var sX0El = drawerEl.querySelector('[data-helper-field="solve-x0"]');
       var eqText = sEqEl ? sEqEl.value : '';
-      var x0Parsed = parseScalarField(sX0El ? sX0El.value : '0');
+      var x0Raw = sX0El ? sX0El.value : '0';
+      state.lastRawSolve = { eq: eqText, x0: x0Raw };
+      state.lastEvalKind = 'solve';
+      var x0Parsed = parseScalarField(x0Raw);
       if (!x0Parsed.ok) {
         state.lastResult = { ok: false, error: x0Parsed.error };
         state.justEvaluated = true;
@@ -2078,6 +2309,7 @@ export function mountCalculator991(containerEl, opts) {
       state.lastResult = solveScalarEquation(eqText, x0Parsed.value, { deg: state.deg, vars: state.vars });
       state.justEvaluated = true;
       state.displayMode = 'exact';
+      state.engExpOffset = 0;
       state.activeDrawer = null;
       if (state.lastResult.ok && typeof state.lastResult.value === 'number') {
         state.vars.X = state.lastResult.value;
@@ -2216,6 +2448,22 @@ export function mountCalculator991(containerEl, opts) {
   function onRootInput(e) {
     var el = e.target;
     if (!el || !rootEl.contains(el)) return;
+    var helperField = el.getAttribute('data-helper-field');
+    if (helperField) {
+      if (helperField === 'deriv-expr') state.drawerDrafts.derivExpr = el.value;
+      else if (helperField === 'deriv-x') state.drawerDrafts.derivX = el.value;
+      else if (helperField === 'int-expr') state.drawerDrafts.intExpr = el.value;
+      else if (helperField === 'int-a') state.drawerDrafts.intA = el.value;
+      else if (helperField === 'int-b') state.drawerDrafts.intB = el.value;
+      else if (helperField === 'solve-eq') state.drawerDrafts.solveEq = el.value;
+      else if (helperField === 'solve-x0') state.drawerDrafts.solveX0 = el.value;
+      return;
+    }
+    var calcVar = el.getAttribute('data-calc-var');
+    if (calcVar) {
+      state.drawerDrafts.calcVars[calcVar] = el.value;
+      return;
+    }
     var eqnIdx = el.getAttribute('data-eqn-idx');
     if (eqnIdx !== null) {
       state.eqnInputs[state.eqnType][Number(eqnIdx)] = el.value;
