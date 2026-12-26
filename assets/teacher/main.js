@@ -4,9 +4,9 @@ import {
   classifyAttemptLifecycle,
   classifyExamScheduleStatus,
   selectCommandCenterExams
-} from '../core/exam-core.js?v=20261224a';
+} from '../core/exam-core.js?v=20261225b';
 import { renderStudents, wireStudentEvents } from './students.js?v=20261224a';
-import { renderExams, wireExamEvents } from './exams.js?v=20261224a';
+import { renderExams, wireExamEvents } from './exams.js?v=20261225b';
 import { renderReviewWorkspace, stopActiveRecorder, stopLiveAutoRefresh } from './review.js?v=20261224a';
 import { renderTimingsForAttempt } from './timings.js?v=20261224a';
 import { loadApiKeysPanel, wireApiKeyEvents } from './keys.js?v=20261224a';

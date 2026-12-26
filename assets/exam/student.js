@@ -352,9 +352,11 @@ function insertScalarIntoActiveTemplate(val) {
   const start = target.selectionStart != null ? target.selectionStart : target.value.length;
   const end = target.selectionEnd != null ? target.selectionEnd : target.value.length;
   target.value = target.value.slice(0, start) + cleanVal + target.value.slice(end);
-  target.focus();
-  if (typeof target.setSelectionRange === 'function') {
-    target.setSelectionRange(start + cleanVal.length, start + cleanVal.length);
+  if (window.innerWidth >= 900) {
+    target.focus();
+    if (typeof target.setSelectionRange === 'function') {
+      target.setSelectionRange(start + cleanVal.length, start + cleanVal.length);
+    }
   }
   target.dispatchEvent(new Event('input', { bubbles: true }));
 }
@@ -428,7 +430,6 @@ function lockOutReplacedSession(message) {
   clearTimeout(state.syncDebounceHandle);
   clearLocalDraft(state.attempt ? state.attempt.id : null);
   clearActiveExamResume();
-  applyCalculatorPermission(false);
   el('screen-exam').classList.add('hidden');
   const gateEl = el('screen-gate');
   if (gateEl) gateEl.classList.add('hidden');
@@ -1381,7 +1382,8 @@ function setupAntiCheatListeners() {
 
   const onKeyDown = (e) => {
     if (!state.attempt || state.submitting || state.sessionReplaced) return;
-    if (!isInsideExam(e.target)) return;
+    const examScreen = el('screen-exam');
+    if (!examScreen || examScreen.classList.contains('hidden')) return;
     const key = String(e.key || '').toLowerCase();
     if (key === 'printscreen') {
       e.preventDefault();
@@ -1393,6 +1395,7 @@ function setupAntiCheatListeners() {
       recordWarningEvent('devtools_key', '⚠️ أدوات المطور ممنوعة أثناء الامتحان — تم تسجيل المحاولة.');
       return;
     }
+    if (!isInsideExam(e.target)) return;
     if ((e.ctrlKey || e.metaKey) && (key === 'c' || key === 'v')) {
       e.preventDefault();
       recordWarningEvent('copy_paste', '⚠️ النسخ واللصق ممنوعان أثناء الامتحان — تم تسجيل المحاولة.');
@@ -1592,7 +1595,6 @@ async function submitExam(isCutoff = false, reason = '') {
   setSyncBanner('');
   clearLocalDraft(state.attempt ? state.attempt.id : null);
   clearActiveExamResume();
-  applyCalculatorPermission(false);
   el('screen-exam').classList.add('hidden');
   hideExamHud();
   el('cheat-banner').classList.add('hidden');

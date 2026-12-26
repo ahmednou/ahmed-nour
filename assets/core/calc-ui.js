@@ -778,6 +778,8 @@ export function mountCalculator991(containerEl, opts) {
   var options = opts || {};
   var state = buildDefaultState();
   var destroyed = false;
+  var insertFeedbackTimer = null;
+  var COMP_TOOLS_ONLY_MSG = '\u2066CALC / d/dx / ∫ / SOLVE\u2069 متاح في وضع \u2066COMP\u2069 فقط';
 
   var rootEl = document.createElement('section');
   rootEl.className = 'calc-991-shell' + (options.isSheet ? ' is-sheet' : '');
@@ -1834,6 +1836,7 @@ export function mountCalculator991(containerEl, opts) {
     } else if (act === 'm-minus') {
       adjustMemory(-1);
     } else if (act === 'open-calc') {
+      if (!guardCompToolsMode()) return;
       if (state.activeDrawer === 'calc') {
         state.activeDrawer = null;
       } else {
@@ -1845,6 +1848,7 @@ export function mountCalculator991(containerEl, opts) {
       state.stoPending = false;
       renderAll();
     } else if (act === 'open-solve') {
+      if (!guardCompToolsMode()) return;
       if (state.activeDrawer === 'solve') {
         state.activeDrawer = null;
       } else {
@@ -1859,6 +1863,7 @@ export function mountCalculator991(containerEl, opts) {
       state.stoPending = false;
       renderAll();
     } else if (act === 'open-deriv') {
+      if (!guardCompToolsMode()) return;
       if (state.activeDrawer === 'deriv') {
         state.activeDrawer = null;
       } else {
@@ -1873,6 +1878,7 @@ export function mountCalculator991(containerEl, opts) {
       state.stoPending = false;
       renderAll();
     } else if (act === 'open-integral') {
+      if (!guardCompToolsMode()) return;
       if (state.activeDrawer === 'integral') {
         state.activeDrawer = null;
       } else {
@@ -2155,6 +2161,129 @@ export function mountCalculator991(containerEl, opts) {
     renderAll();
   }
 
+  function guardCompToolsMode() {
+    if (state.mode === 'COMP') return true;
+    state.statusNote = COMP_TOOLS_ONLY_MSG;
+    state.activeDrawer = null;
+    state.modeMenuOpen = false;
+    state.rclOpen = false;
+    state.stoPending = false;
+    renderAll();
+    return false;
+  }
+
+  function runDerivDrawer() {
+    if (!guardCompToolsMode()) return;
+    var dExprEl = drawerEl.querySelector('[data-helper-field="deriv-expr"]');
+    var dXEl = drawerEl.querySelector('[data-helper-field="deriv-x"]');
+    var dExpr = dExprEl ? dExprEl.value : state.drawerDrafts.derivExpr;
+    var dXRaw = dXEl ? dXEl.value : state.drawerDrafts.derivX;
+    state.lastRawDeriv = { expr: dExpr, x: dXRaw };
+    state.lastEvalKind = 'deriv';
+    var dX = parseScalarField(dXRaw);
+    if (!dX.ok) {
+      state.lastResult = { ok: false, error: dX.error };
+      state.justEvaluated = true;
+      state.activeDrawer = null;
+      renderAll();
+      return;
+    }
+    state.tokens = ['d/dx(', dExpr, ',', dXRaw, ')'];
+    state.cursor = state.tokens.length;
+    state.lastResult = numericDerivative(dExpr, dX.value, { deg: state.deg, vars: state.vars });
+    state.justEvaluated = true;
+    state.displayMode = 'exact';
+    state.engExpOffset = 0;
+    state.activeDrawer = null;
+    if (state.lastResult.ok && typeof state.lastResult.value === 'number') {
+      state.preAns = state.ans;
+      state.ans = state.lastResult.value;
+    }
+    renderAll();
+  }
+
+  function runIntegralDrawer() {
+    if (!guardCompToolsMode()) return;
+    var iExprEl = drawerEl.querySelector('[data-helper-field="int-expr"]');
+    var iAEl = drawerEl.querySelector('[data-helper-field="int-a"]');
+    var iBEl = drawerEl.querySelector('[data-helper-field="int-b"]');
+    var iExpr = iExprEl ? iExprEl.value : state.drawerDrafts.intExpr;
+    var iARaw = iAEl ? iAEl.value : state.drawerDrafts.intA;
+    var iBRaw = iBEl ? iBEl.value : state.drawerDrafts.intB;
+    state.lastRawIntegral = { expr: iExpr, a: iARaw, b: iBRaw };
+    state.lastEvalKind = 'integral';
+    var aParsed = parseScalarField(iARaw);
+    var bParsed = parseScalarField(iBRaw);
+    if (!aParsed.ok || !bParsed.ok) {
+      state.lastResult = { ok: false, error: 'Syntax ERROR' };
+      state.justEvaluated = true;
+      state.activeDrawer = null;
+      renderAll();
+      return;
+    }
+    state.tokens = ['∫(', iExpr, ',', iARaw, ',', iBRaw, ')'];
+    state.cursor = state.tokens.length;
+    state.lastResult = numericIntegral(iExpr, aParsed.value, bParsed.value, { deg: state.deg, vars: state.vars });
+    state.justEvaluated = true;
+    state.displayMode = 'exact';
+    state.engExpOffset = 0;
+    state.activeDrawer = null;
+    if (state.lastResult.ok && typeof state.lastResult.value === 'number') {
+      state.preAns = state.ans;
+      state.ans = state.lastResult.value;
+    }
+    renderAll();
+  }
+
+  function runCalcDrawer() {
+    if (!guardCompToolsMode()) return;
+    var cInputs = drawerEl.querySelectorAll('[data-calc-var]');
+    for (var ci = 0; ci < cInputs.length; ci += 1) {
+      var vn = cInputs[ci].getAttribute('data-calc-var');
+      var vp = parseScalarField(cInputs[ci].value);
+      if (!vp.ok) {
+        state.lastResult = { ok: false, error: vp.error };
+        state.justEvaluated = true;
+        state.activeDrawer = null;
+        renderAll();
+        return;
+      }
+      state.vars[vn] = vp.value;
+    }
+    runEvaluation();
+  }
+
+  function runSolveDrawer() {
+    if (!guardCompToolsMode()) return;
+    var sEqEl = drawerEl.querySelector('[data-helper-field="solve-eq"]');
+    var sX0El = drawerEl.querySelector('[data-helper-field="solve-x0"]');
+    var eqText = sEqEl ? sEqEl.value : state.drawerDrafts.solveEq;
+    var x0Raw = sX0El ? sX0El.value : state.drawerDrafts.solveX0;
+    state.lastRawSolve = { eq: eqText, x0: x0Raw };
+    state.lastEvalKind = 'solve';
+    var x0Parsed = parseScalarField(x0Raw);
+    if (!x0Parsed.ok) {
+      state.lastResult = { ok: false, error: x0Parsed.error };
+      state.justEvaluated = true;
+      state.activeDrawer = null;
+      renderAll();
+      return;
+    }
+    state.tokens = [eqText];
+    state.cursor = 1;
+    state.lastResult = solveScalarEquation(eqText, x0Parsed.value, { deg: state.deg, vars: state.vars });
+    state.justEvaluated = true;
+    state.displayMode = 'exact';
+    state.engExpOffset = 0;
+    state.activeDrawer = null;
+    if (state.lastResult.ok && typeof state.lastResult.value === 'number') {
+      state.vars.X = state.lastResult.value;
+      state.preAns = state.ans;
+      state.ans = state.lastResult.value;
+    }
+    renderAll();
+  }
+
   function onRootClick(e) {
     var target = e.target;
     if (!target || !rootEl.contains(target)) return;
@@ -2188,6 +2317,15 @@ export function mountCalculator991(containerEl, opts) {
       var val = getInsertable();
       if (val !== null && typeof options.onInsertScalar === 'function') {
         options.onInsertScalar(val);
+        if (!destroyed && insertBtn) {
+          var prevInsertLabel = '📥 إدخال في خانة الحل';
+          if (insertFeedbackTimer) clearTimeout(insertFeedbackTimer);
+          insertBtn.textContent = '✓ تم الإدخال';
+          insertFeedbackTimer = setTimeout(function () {
+            insertFeedbackTimer = null;
+            if (!destroyed && insertBtn) insertBtn.textContent = prevInsertLabel;
+          }, 1400);
+        }
       }
       return;
     }
@@ -2212,111 +2350,19 @@ export function mountCalculator991(containerEl, opts) {
       return;
     }
     if (action === 'run-deriv') {
-      var dExprEl = drawerEl.querySelector('[data-helper-field="deriv-expr"]');
-      var dXEl = drawerEl.querySelector('[data-helper-field="deriv-x"]');
-      var dExpr = dExprEl ? dExprEl.value : '';
-      var dXRaw = dXEl ? dXEl.value : '0';
-      state.lastRawDeriv = { expr: dExpr, x: dXRaw };
-      state.lastEvalKind = 'deriv';
-      var dX = parseScalarField(dXRaw);
-      if (!dX.ok) {
-        state.lastResult = { ok: false, error: dX.error };
-        state.justEvaluated = true;
-        state.activeDrawer = null;
-        renderAll();
-        return;
-      }
-      state.tokens = ['d/dx(', dExpr, ',', dXRaw, ')'];
-      state.cursor = state.tokens.length;
-      state.lastResult = numericDerivative(dExpr, dX.value, { deg: state.deg, vars: state.vars });
-      state.justEvaluated = true;
-      state.displayMode = 'exact';
-      state.engExpOffset = 0;
-      state.activeDrawer = null;
-      if (state.lastResult.ok && typeof state.lastResult.value === 'number') {
-        state.preAns = state.ans;
-        state.ans = state.lastResult.value;
-      }
-      renderAll();
+      runDerivDrawer();
       return;
     }
     if (action === 'run-integral') {
-      var iExprEl = drawerEl.querySelector('[data-helper-field="int-expr"]');
-      var iAEl = drawerEl.querySelector('[data-helper-field="int-a"]');
-      var iBEl = drawerEl.querySelector('[data-helper-field="int-b"]');
-      var iExpr = iExprEl ? iExprEl.value : '';
-      var iARaw = iAEl ? iAEl.value : '0';
-      var iBRaw = iBEl ? iBEl.value : '1';
-      state.lastRawIntegral = { expr: iExpr, a: iARaw, b: iBRaw };
-      state.lastEvalKind = 'integral';
-      var aParsed = parseScalarField(iARaw);
-      var bParsed = parseScalarField(iBRaw);
-      if (!aParsed.ok || !bParsed.ok) {
-        state.lastResult = { ok: false, error: 'Syntax ERROR' };
-        state.justEvaluated = true;
-        state.activeDrawer = null;
-        renderAll();
-        return;
-      }
-      state.tokens = ['∫(', iExpr, ',', iARaw, ',', iBRaw, ')'];
-      state.cursor = state.tokens.length;
-      state.lastResult = numericIntegral(iExpr, aParsed.value, bParsed.value, { deg: state.deg, vars: state.vars });
-      state.justEvaluated = true;
-      state.displayMode = 'exact';
-      state.engExpOffset = 0;
-      state.activeDrawer = null;
-      if (state.lastResult.ok && typeof state.lastResult.value === 'number') {
-        state.preAns = state.ans;
-        state.ans = state.lastResult.value;
-      }
-      renderAll();
+      runIntegralDrawer();
       return;
     }
     if (action === 'run-calc') {
-      var cInputs = drawerEl.querySelectorAll('[data-calc-var]');
-      for (var ci = 0; ci < cInputs.length; ci += 1) {
-        var vn = cInputs[ci].getAttribute('data-calc-var');
-        var vp = parseScalarField(cInputs[ci].value);
-        if (!vp.ok) {
-          state.lastResult = { ok: false, error: vp.error };
-          state.justEvaluated = true;
-          state.activeDrawer = null;
-          renderAll();
-          return;
-        }
-        state.vars[vn] = vp.value;
-      }
-      runEvaluation();
+      runCalcDrawer();
       return;
     }
     if (action === 'run-solve') {
-      var sEqEl = drawerEl.querySelector('[data-helper-field="solve-eq"]');
-      var sX0El = drawerEl.querySelector('[data-helper-field="solve-x0"]');
-      var eqText = sEqEl ? sEqEl.value : '';
-      var x0Raw = sX0El ? sX0El.value : '0';
-      state.lastRawSolve = { eq: eqText, x0: x0Raw };
-      state.lastEvalKind = 'solve';
-      var x0Parsed = parseScalarField(x0Raw);
-      if (!x0Parsed.ok) {
-        state.lastResult = { ok: false, error: x0Parsed.error };
-        state.justEvaluated = true;
-        state.activeDrawer = null;
-        renderAll();
-        return;
-      }
-      state.tokens = [eqText];
-      state.cursor = 1;
-      state.lastResult = solveScalarEquation(eqText, x0Parsed.value, { deg: state.deg, vars: state.vars });
-      state.justEvaluated = true;
-      state.displayMode = 'exact';
-      state.engExpOffset = 0;
-      state.activeDrawer = null;
-      if (state.lastResult.ok && typeof state.lastResult.value === 'number') {
-        state.vars.X = state.lastResult.value;
-        state.preAns = state.ans;
-        state.ans = state.lastResult.value;
-      }
-      renderAll();
+      runSolveDrawer();
       return;
     }
 
@@ -2532,6 +2578,21 @@ export function mountCalculator991(containerEl, opts) {
         } else if (active.hasAttribute('data-table-field')) {
           e.preventDefault();
           runTableBuild();
+        } else if (active.hasAttribute('data-calc-var')) {
+          e.preventDefault();
+          runCalcDrawer();
+        } else if (active.hasAttribute('data-helper-field')) {
+          var hf = active.getAttribute('data-helper-field');
+          if (hf === 'deriv-expr' || hf === 'deriv-x') {
+            e.preventDefault();
+            runDerivDrawer();
+          } else if (hf === 'int-expr' || hf === 'int-a' || hf === 'int-b') {
+            e.preventDefault();
+            runIntegralDrawer();
+          } else if (hf === 'solve-eq' || hf === 'solve-x0') {
+            e.preventDefault();
+            runSolveDrawer();
+          }
         }
       }
       return;
@@ -2549,6 +2610,10 @@ export function mountCalculator991(containerEl, opts) {
       } else if (typeof options.onClose === 'function') {
         options.onClose();
       }
+      return;
+    }
+
+    if (tag === 'BUTTON' && (k === 'Enter' || k === ' ')) {
       return;
     }
 
@@ -2599,6 +2664,11 @@ export function mountCalculator991(containerEl, opts) {
   }
 
   function reset() {
+    if (insertFeedbackTimer) {
+      clearTimeout(insertFeedbackTimer);
+      insertFeedbackTimer = null;
+    }
+    if (insertBtn) insertBtn.textContent = '📥 إدخال في خانة الحل';
     state = buildDefaultState();
     renderWorkspace();
     renderAll();
@@ -2607,6 +2677,10 @@ export function mountCalculator991(containerEl, opts) {
   function destroy() {
     if (destroyed) return;
     destroyed = true;
+    if (insertFeedbackTimer) {
+      clearTimeout(insertFeedbackTimer);
+      insertFeedbackTimer = null;
+    }
     rootEl.removeEventListener('click', onRootClick);
     rootEl.removeEventListener('input', onRootInput);
     rootEl.removeEventListener('change', onRootChange);

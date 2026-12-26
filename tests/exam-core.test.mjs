@@ -1568,3 +1568,21 @@ test('student.js cache-busts exam-core.js import and exam.css keeps AA contrast 
   assert.match(examCss, /\.honor-row\.top1 \.honor-rank-dot\s*\{\s*background:\s*var\(--amber-dark\)/);
   assert.match(examCss, /\.override-btn\.active-star\s*\{[^}]*color:\s*var\(--amber-dark\)/);
 });
+
+test('teacher.html & main.js use ?v=20261225b cache-busters, calc.html avoids offline claim, and lockOutReplacedSession has no duplicate call', () => {
+  const teacherHtml = fs.readFileSync(new URL('../teacher.html', import.meta.url), 'utf8');
+  assert.match(teacherHtml, /assets\/teacher\/main\.js\?v=20261225b/);
+
+  const teacherMainJs = fs.readFileSync(new URL('../assets/teacher/main.js', import.meta.url), 'utf8');
+  assert.match(teacherMainJs, /\.\.\/core\/exam-core\.js\?v=20261225b/);
+  assert.match(teacherMainJs, /\.\/exams\.js\?v=20261225b/);
+
+  const calcHtml = fs.readFileSync(new URL('../calc.html', import.meta.url), 'utf8');
+  assert.doesNotMatch(calcHtml, /تعمل بدون إنترنت/);
+
+  const studentJs = fs.readFileSync(new URL('../assets/exam/student.js', import.meta.url), 'utf8');
+  const lockFnMatch = studentJs.match(/function lockOutReplacedSession[\s\S]*?\n\}/);
+  assert.ok(lockFnMatch, 'lockOutReplacedSession should exist');
+  const permCalls = lockFnMatch[0].match(/applyCalculatorPermission\(false\)/g) || [];
+  assert.equal(permCalls.length, 1);
+});

@@ -318,6 +318,7 @@ test.describe('Frozen Regression Suite — UI Polish, Parent-Phone-Only, Command
     await startMockExam(page);
 
     await expect(page.locator('#btn-toggle-calc')).toBeHidden();
+    await page.waitForLoadState('networkidle');
 
     // Clear active session resume before re-entering exam with allow_calculator: true
     await page.evaluate(() => {
@@ -422,5 +423,118 @@ test.describe('Frozen Regression Suite — UI Polish, Parent-Phone-Only, Command
     const summary = monitors.getSummary();
     expect(summary.pageErrors).toEqual([]);
     expect(summary.failedRequests).toEqual([]);
+  });
+
+  test('Calculator CMPLX guards COMP-only drawers, Enter on button triggers click, and Enter in SOLVE runs solver', async ({ page }) => {
+    const monitors = attachPageMonitors(page);
+    await page.goto('/calc.html', { waitUntil: 'load' });
+    const calcShell = page.locator('.calc-991-shell');
+    const resRow = calcShell.locator('[data-role="result"]');
+    const drawer = calcShell.locator('[data-role="drawer"]');
+
+    // Switch to CMPLX mode and verify ∫dx / CALC show COMP-only notice without opening drawer or blanking LCD
+    await calcShell.locator('[data-key="mode"]').click();
+    await calcShell.locator('[data-mode="CMPLX"]').click();
+    await calcShell.locator('[data-key="2"]').click();
+    await calcShell.locator('[data-key="add"]').click();
+    await calcShell.locator('[data-cmplx-tok="i"]').click();
+    await calcShell.locator('[data-key="eq"]').click();
+    await expect(resRow).toContainText('2+i');
+
+    await calcShell.locator('[data-key="integral"]').click();
+    await expect(drawer).toBeHidden();
+    await expect(resRow).toContainText('COMP');
+
+    await calcShell.locator('[data-key="calc"]').click();
+    await expect(drawer).toBeHidden();
+    await expect(resRow).toContainText('COMP');
+
+    // Switch back to COMP, focus MODE button and press Enter -> opens mode drawer instead of running '='
+    await calcShell.locator('[data-key="mode"]').click();
+    await calcShell.locator('[data-mode="COMP"]').click();
+    await calcShell.locator('[data-key="mode"]').focus();
+    await page.keyboard.press('Enter');
+    await expect(drawer).toBeVisible();
+    await expect(drawer.locator('[data-mode="EQN"]')).toBeVisible();
+    await drawer.locator('[data-action="close-drawer"]').click();
+
+    // Open SOLVE drawer and press Enter inside equation input -> solves X - 7 = 0 -> 7
+    await calcShell.locator('[data-key="shift"]').click();
+    await calcShell.locator('[data-key="calc"]').click();
+    await expect(drawer).toBeVisible();
+    const solveEqInput = drawer.locator('[data-helper-field="solve-eq"]');
+    await solveEqInput.fill('X-7=0');
+    await solveEqInput.press('Enter');
+    await expect(drawer).toBeHidden();
+    await expect(resRow).toContainText('7');
+
+    monitors.assertClean();
+  });
+
+  test('Exam calculator preserves F12/PrintScreen anti-cheat, keeps mobile focus on insert, and shows insert feedback', async ({ page }) => {
+    const monitors = attachPageMonitors(page);
+    const tracker = await installExamMocks(page, { allowCalculator: true });
+    await startMockExam(page);
+
+    // Move to Q2 (written_steps with .template-box) and open calculator
+    await page.click('#btn-next');
+    await expect(page.locator('#q-template input.template-box')).toBeVisible();
+    await page.click('#btn-toggle-calc');
+    const calcPane = page.locator('#exam-calc-pane');
+    await expect(calcPane).not.toHaveClass(/hidden/);
+
+    // Verify focus is inside #exam-calc-pane; Ctrl+C inside calculator must NOT trigger copy_paste warning
+    const focusInCalc = await page.evaluate(() => {
+      const pane = document.getElementById('exam-calc-pane');
+      return Boolean(pane && pane.contains(document.activeElement));
+    });
+    expect(focusInCalc).toBe(true);
+    await page.keyboard.press('Control+c');
+    await expect(page.locator('#cheat-banner')).toBeHidden();
+
+    // F12 while focus is inside #exam-calc-pane MUST trigger devtools_key warning banner & sync event
+    await page.keyboard.press('F12');
+    await expect(page.locator('#cheat-banner')).toBeVisible();
+    await expect(page.locator('#cheat-banner')).toContainText('أدوات المطور');
+
+    // Wait > 2s (warn throttle window) then press PrintScreen while focus is inside #exam-calc-pane
+    await page.waitForTimeout(2100);
+    await calcPane.locator('.calc-991-shell').focus();
+    await page.keyboard.press('PrintScreen');
+    await expect(page.locator('#cheat-banner')).toBeVisible();
+    await expect(page.locator('#cheat-banner')).toContainText('لقطة شاشة');
+
+    await expect.poll(() => {
+      const events = tracker.syncCalls.flatMap((c) => c.events || []);
+      return events.map((ev) => ev.event_type);
+    }, { timeout: 6000 }).toEqual(expect.arrayContaining(['devtools_key', 'screenshot_key']));
+
+    const copyEvents = tracker.syncCalls.flatMap((c) => c.events || []).filter((ev) => ev.event_type === 'copy_paste');
+    expect(copyEvents).toEqual([]);
+
+    // Compute 6 + 7 = 13 -> click insert -> shows ✓ تم الإدخال, updates .template-box to '13', and keeps focus in calc on <900px
+    await calcPane.locator('[data-key="ac"]').click();
+    await calcPane.locator('[data-key="6"]').click();
+    await calcPane.locator('[data-key="add"]').click();
+    await calcPane.locator('[data-key="7"]').click();
+    await calcPane.locator('[data-key="eq"]').click();
+    const insertBtn = calcPane.locator('[data-action="insert"]');
+    await expect(insertBtn).toBeEnabled();
+    await insertBtn.click();
+
+    await expect(insertBtn).toContainText('✓ تم الإدخال');
+    await expect(page.locator('#q-template input.template-box')).toHaveValue('13');
+    const activeAfterInsert = await page.evaluate(() => {
+      const pane = document.getElementById('exam-calc-pane');
+      const tpl = document.querySelector('#q-template input.template-box');
+      return {
+        inCalc: Boolean(pane && pane.contains(document.activeElement)),
+        isTpl: document.activeElement === tpl
+      };
+    });
+    expect(activeAfterInsert.isTpl).toBe(false);
+    expect(activeAfterInsert.inCalc).toBe(true);
+
+    monitors.assertClean();
   });
 });
