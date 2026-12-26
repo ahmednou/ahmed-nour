@@ -67,11 +67,21 @@ function hasStoredSupabaseAuthToken() {
   return false;
 }
 
+const SUPABASE_IMPORT_TIMEOUT_MS = 15000;
+
 async function ensureSupabase() {
   if (supabase) return supabase;
   if (!supabasePromise) {
-    supabasePromise = import('https://esm.sh/@supabase/supabase-js@2')
+    let timerId = null;
+    const timeoutPromise = new Promise((_resolve, reject) => {
+      timerId = setTimeout(() => {
+        reject(new Error('supabase_import_timeout'));
+      }, SUPABASE_IMPORT_TIMEOUT_MS);
+    });
+    const importPromise = import('https://esm.sh/@supabase/supabase-js@2');
+    supabasePromise = Promise.race([importPromise, timeoutPromise])
       .then(({ createClient }) => {
+        if (timerId !== null) clearTimeout(timerId);
         supabase = createClient(EXAM_CONFIG.SUPABASE_URL, EXAM_CONFIG.SUPABASE_ANON_KEY);
         supabase.auth.onAuthStateChange((_event, session) => {
           if (session?.user) handleSignedInUser(session.user);
@@ -79,6 +89,7 @@ async function ensureSupabase() {
         return supabase;
       })
       .catch((err) => {
+        if (timerId !== null) clearTimeout(timerId);
         supabasePromise = null;
         throw err;
       });
