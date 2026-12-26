@@ -160,28 +160,92 @@ test.describe('Frozen Regression Suite — UI Polish, Parent-Phone-Only, Command
       }));
     });
 
+    // Mock esm.sh Supabase JS SDK so teacher.html never hangs on external CDN in offline E2E runs
+    await page.route('https://esm.sh/**', async (route) => {
+      const mockSdk = `
+        export function createClient(baseUrl) {
+          function readStoredSession() {
+            try {
+              for (let i = 0; i < localStorage.length; i++) {
+                const k = localStorage.key(i);
+                if (k && /^sb-.*-auth-token$/i.test(k)) {
+                  return JSON.parse(localStorage.getItem(k) || 'null');
+                }
+              }
+            } catch (_e) {}
+            return null;
+          }
+          function buildQuery(table) {
+            const params = [];
+            let singleMode = false;
+            const run = async () => {
+              const qs = params.length ? '?' + params.join('&') : '';
+              const res = await fetch(baseUrl + '/rest/v1/' + table + qs);
+              const data = await res.json();
+              return { data: singleMode && Array.isArray(data) ? (data[0] || null) : data, error: null };
+            };
+            const q = {
+              select(cols) { params.push('select=' + encodeURIComponent(cols || '*')); return q; },
+              eq(col, val) { params.push(encodeURIComponent(col) + '=eq.' + encodeURIComponent(val)); return q; },
+              ilike(col, val) { params.push(encodeURIComponent(col) + '=ilike.' + encodeURIComponent(val)); return q; },
+              order(col, opts) { params.push('order=' + encodeURIComponent(col) + (opts && opts.ascending === false ? '.desc' : '.asc')); return q; },
+              maybeSingle() { singleMode = true; return run(); },
+              then(resolve, reject) { return run().then(resolve, reject); }
+            };
+            return q;
+          }
+          return {
+            auth: {
+              onAuthStateChange() { return { data: { subscription: { unsubscribe() {} } } }; },
+              async getSession() { return { data: { session: readStoredSession() } }; },
+              async signInWithPassword() { return { data: { user: null }, error: null }; },
+              async signOut() { return { error: null }; }
+            },
+            from: buildQuery,
+            functions: {
+              async invoke(name, opts) {
+                const res = await fetch(baseUrl + '/functions/v1/' + name, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify((opts && opts.body) || {})
+                });
+                return { data: await res.json(), error: null };
+              }
+            }
+          };
+        }
+      `;
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/javascript; charset=utf-8',
+        headers: { 'Access-Control-Allow-Origin': '*' },
+        body: mockSdk
+      });
+    });
+
     await page.route('https://vwllrylmwvazedvyakfz.supabase.co/**', async (route) => {
       const url = route.request().url();
+      const cors = { 'Access-Control-Allow-Origin': '*' };
       if (url.includes('/auth/v1/user')) {
-        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 'teacher-1', email: 'teacher@example.com' }) });
+        return route.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ id: 'teacher-1', email: 'teacher@example.com' }) });
       }
       if (url.includes('/rest/v1/teacher_allowlist')) {
-        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ email: 'teacher@example.com' }) });
+        return route.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ email: 'teacher@example.com' }) });
       }
       if (url.includes('/rest/v1/students')) {
-        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([]) });
+        return route.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify([]) });
       }
       if (url.includes('/rest/v1/exams')) {
-        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MOCK_EXAMS) });
+        return route.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(MOCK_EXAMS) });
       }
       if (url.includes('/rest/v1/exam_attempts')) {
         const isLive = url.includes('ex-live-1');
-        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(isLive ? MOCK_ATTEMPTS_LIVE : []) });
+        return route.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(isLive ? MOCK_ATTEMPTS_LIVE : []) });
       }
       if (url.includes('/functions/v1/teacher-api-keys')) {
-        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ keys: [], summary: { remaining: 20 } }) });
+        return route.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ keys: [], summary: { remaining: 20 } }) });
       }
-      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([]) });
+      return route.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify([]) });
     });
 
     await page.goto('/teacher.html', { waitUntil: 'load' });
