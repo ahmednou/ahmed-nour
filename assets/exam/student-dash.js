@@ -1,11 +1,11 @@
-import { EXAM_CONFIG } from '../core/config.js';
+import { EXAM_CONFIG } from '../core/config.js?v=20261226n';
 import {
   escapeHtml,
   normalizeEgyptPhone,
   validateStudentPin,
   filterQuestionsUnified,
   classifyAttemptLifecycle,
-  fetchWithTimeout,
+  fetchWithRetry,
   safeStorageGet,
   safeStorageSet,
   safeStorageRemove,
@@ -17,11 +17,12 @@ import {
   getRankInfo,
   getStudentInitials,
   computeStudentGamification
-} from '../core/exam-core.js';
-import { renderMathInlineHtml, renderModelAnswerBlocksHtml } from '../core/math-html.js';
-import { EGYPT_GRADES, getGradeLabel } from '../core/grades.js';
+} from '../core/exam-core.js?v=20261226n';
+import { renderMathInlineHtml, renderModelAnswerBlocksHtml } from '../core/math-html.js?v=20261226n';
+import { EGYPT_GRADES, getGradeLabel } from '../core/grades.js?v=20261226n';
 
 const STUDENT_SESSION_KEY = 'exam_portal_student_session';
+const DASH_SWR_PREFIX = 'bunyan_dash_swr_v1:';
 const el = (id) => document.getElementById(id);
 
 const state = {
@@ -32,10 +33,90 @@ const state = {
   activeStuTab: 'home',
   selectedBadgeId: null,
   countdownTimer: null,
+  showingOfflineCache: false,
   detailTypeFilter: 'all',
   detailStatusFilter: 'all',
   detailExpandedIds: new Set()
 };
+
+function getDashSwrKey(phone) {
+  const norm = normalizeEgyptPhone(phone);
+  return norm ? DASH_SWR_PREFIX + norm : '';
+}
+
+function loadDashCache(phone) {
+  const key = getDashSwrKey(phone);
+  if (!key) return null;
+  const raw = safeStorageGet(localStorage, key);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || !parsed.student) return null;
+    return parsed;
+  } catch (_e) {
+    safeStorageRemove(localStorage, key);
+    return null;
+  }
+}
+
+function saveDashCache(phone, data) {
+  const key = getDashSwrKey(phone);
+  if (!key || !data || typeof data !== 'object' || !data.student) return;
+  const safeStudent = Object.assign({}, data.student);
+  delete safeStudent.pin;
+  delete safeStudent.pin_code;
+  delete safeStudent.pin_hash;
+  delete safeStudent.password;
+  const snapshot = {
+    student: safeStudent,
+    available_exams: Array.isArray(data.available_exams) ? data.available_exams : [],
+    attempts: Array.isArray(data.attempts) ? data.attempts : [],
+    retake_grants: Array.isArray(data.retake_grants) ? data.retake_grants : [],
+    gamification: data.gamification || null,
+    honor_board: Array.isArray(data.honor_board) ? data.honor_board : [],
+    server_now: data.server_now || null,
+    cached_at: Date.now()
+  };
+  safeStorageSet(localStorage, key, JSON.stringify(snapshot));
+}
+
+function clearDashCache(phone) {
+  const key = getDashSwrKey(phone);
+  if (key) safeStorageRemove(localStorage, key);
+}
+
+function setSwrBanner(mode, cachedAtMs) {
+  let banner = el('dash-swr-banner');
+  if (!mode) {
+    if (banner) banner.classList.add('hidden');
+    return;
+  }
+  if (!banner) {
+    const header = document.querySelector('.exam-shell > .exam-topbar');
+    if (!header || !header.parentNode) return;
+    banner = document.createElement('div');
+    banner.id = 'dash-swr-banner';
+    banner.setAttribute('role', 'status');
+    banner.setAttribute('aria-live', 'polite');
+    header.parentNode.insertBefore(banner, header.nextSibling);
+  }
+  if (mode === 'offline') {
+    let timePart = '';
+    if (cachedAtMs && Number.isFinite(Number(cachedAtMs))) {
+      try {
+        timePart = ' (' + new Date(Number(cachedAtMs)).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) + ')';
+      } catch (_e) {
+        timePart = '';
+      }
+    }
+    banner.style.cssText = 'background:#fffbeb;border-bottom:1.5px solid #fcd34d;color:#92400e;font-size:0.8rem;font-weight:800;padding:6px 12px;text-align:center;';
+    banner.textContent = '⚠️ أنت غير متصل — يتم عرض آخر بيانات محفوظة' + timePart;
+  } else {
+    banner.style.cssText = 'background:#eff6ff;border-bottom:1px solid #bfdbfe;color:#1e40af;font-size:0.78rem;font-weight:800;padding:5px 12px;text-align:center;';
+    banner.textContent = '🔄 جاري تحديث البيانات...';
+  }
+  banner.classList.remove('hidden');
+}
 
 const BADGE_DEFS = [
   { id: 'clean', icon: '🛡️', title: 'حل نظيف', desc: 'أنهيت امتحاناً معتمداً بالكامل بدون أي خروج من الشاشة.' },
@@ -115,7 +196,7 @@ function switchStuTab(tab) {
 const NETWORK_ERR_AR =
   'تعذر الاتصال بالخادم — تأكد من الإنترنت أو بدّل بين الواي فاي وباقة الموبايل، وافتح الرابط في Google Chrome.';
 
-async function callDashboard(payload, { retries = 1, timeoutMs = 15000 } = {}) {
+async function callDashboard(payload, { retries = 2, timeoutMs = 15000 } = {}) {
   const url = `${EXAM_CONFIG.SUPABASE_URL}/functions/v1/student-dashboard`;
   const headers = {
     'Content-Type': 'application/json',
@@ -124,42 +205,38 @@ async function callDashboard(payload, { retries = 1, timeoutMs = 15000 } = {}) {
   };
   const body = JSON.stringify(payload);
 
-  for (let attempt = 0; attempt <= retries; attempt++) {
-    let res;
-    try {
-      res = await fetchWithTimeout(url, { method: 'POST', headers, body }, timeoutMs);
-    } catch (_e) {
-      if (attempt < retries) {
-        await new Promise((r) => setTimeout(r, 600));
-        continue;
-      }
-      throw new Error(NETWORK_ERR_AR);
-    }
-
-    if (res.status >= 500 && attempt < retries) {
-      await new Promise((r) => setTimeout(r, 600));
-      continue;
-    }
-
-    let data = null;
-    let jsonOk = false;
-    try {
-      data = await res.json();
-      jsonOk = Boolean(data && typeof data === 'object');
-    } catch (_e) {
-      jsonOk = false;
-    }
-    if (!jsonOk) {
-      if (attempt < retries) {
-        await new Promise((r) => setTimeout(r, 600));
-        continue;
-      }
-      throw new Error(NETWORK_ERR_AR);
-    }
-    if (!res.ok) throw new Error(data.error || 'تعذر تحميل بيانات الطالب.');
-    return data;
+  let res;
+  try {
+    res = await fetchWithRetry(
+      url,
+      { method: 'POST', headers, body },
+      { retries, timeoutMs, baseDelayMs: 350, maxDelayMs: 3000, jitter: true }
+    );
+  } catch (_e) {
+    throw new Error(NETWORK_ERR_AR);
   }
-  throw new Error(NETWORK_ERR_AR);
+
+  if (res.status === 401 || res.status === 403) {
+    clearDashCache((payload && payload.student_phone) || state.phone);
+  }
+
+  let data = null;
+  let jsonOk = false;
+  try {
+    data = await res.json();
+    jsonOk = Boolean(data && typeof data === 'object');
+  } catch (_e) {
+    jsonOk = false;
+  }
+  if (!jsonOk) {
+    throw new Error(NETWORK_ERR_AR);
+  }
+  if (!res.ok) {
+    const err = new Error(data.error || 'تعذر تحميل بيانات الطالب.');
+    err.status = res.status;
+    throw err;
+  }
+  return data;
 }
 
 function formatArDate(iso) {
@@ -302,6 +379,9 @@ function renderProfileHeader() {
         action: 'update_grade',
         grade_level: gradeVal
       });
+      saveDashCache(state.phone, state.data);
+      state.showingOfflineCache = false;
+      setSwrBanner('');
       renderDashboard();
     } catch (err) {
       alert(err.message);
@@ -436,6 +516,9 @@ function openAvatarStudioSheet(section) {
           action: 'update_profile',
           profile: draft
         });
+        saveDashCache(state.phone, state.data);
+        state.showingOfflineCache = false;
+        setSwrBanner('');
         closeStuSheet();
         renderDashboard();
       } catch (err) {
@@ -951,7 +1034,11 @@ function renderDashboard() {
 
 async function refreshDashboard() {
   if (!state.phone || !state.pin) return;
-  state.data = await callDashboard({ student_phone: state.phone, pin_code: state.pin });
+  const fresh = await callDashboard({ student_phone: state.phone, pin_code: state.pin });
+  state.data = fresh;
+  state.showingOfflineCache = false;
+  saveDashCache(state.phone, fresh);
+  setSwrBanner('');
   renderDashboard();
 }
 
@@ -975,6 +1062,9 @@ el('dash-login-form').onsubmit = async (e) => {
     state.phone = phone;
     state.pin = pinCheck.pin;
     state.data = await callDashboard({ student_phone: phone, pin_code: pinCheck.pin });
+    state.showingOfflineCache = false;
+    saveDashCache(phone, state.data);
+    setSwrBanner('');
     safeStorageSet(localStorage, 'exam_student_phone', phone);
     safeStorageSet(sessionStorage, STUDENT_SESSION_KEY, JSON.stringify({ phone, pin: pinCheck.pin }));
     renderDashboard();
@@ -1034,35 +1124,98 @@ if (el('stu-sheet-backdrop')) {
   };
 }
 
-el('btn-dash-logout').onclick = () => {
+function resetToLoginScreen(errorMsg) {
   state.phone = '';
   state.pin = '';
   state.data = null;
   state.selectedAttemptId = null;
+  state.showingOfflineCache = false;
+  setSwrBanner('');
+  el('dash-home').classList.add('hidden');
+  el('dash-detail').classList.add('hidden');
+  if (el('stu-bottom-nav')) el('stu-bottom-nav').classList.add('hidden');
+  el('btn-dash-logout').classList.add('hidden');
+  el('dash-login').classList.remove('hidden');
+  if (errorMsg) el('dash-login-error').textContent = errorMsg;
+}
+
+el('btn-dash-logout').onclick = () => {
+  clearDashCache(state.phone || safeStorageGet(localStorage, 'exam_student_phone'));
+  state.phone = '';
+  state.pin = '';
+  state.data = null;
+  state.selectedAttemptId = null;
+  state.showingOfflineCache = false;
+  setSwrBanner('');
   safeStorageRemove(sessionStorage, STUDENT_SESSION_KEY);
   window.location.href = 'index.html?logout=1';
 };
 
+window.addEventListener('online', () => {
+  if (!state.phone || !state.pin || !state.showingOfflineCache) return;
+  setSwrBanner('refreshing', state.data ? state.data.cached_at : null);
+  refreshDashboard().catch((err) => {
+    if (err && (err.status === 401 || err.status === 403)) {
+      clearDashCache(state.phone);
+      safeStorageRemove(sessionStorage, STUDENT_SESSION_KEY);
+      resetToLoginScreen(err.message);
+      return;
+    }
+    setSwrBanner('offline', state.data ? state.data.cached_at : null);
+  });
+});
+
 (async function autoLoginFromPortal() {
   const raw = safeStorageGet(sessionStorage, STUDENT_SESSION_KEY);
   if (!raw) return;
+  let parsed = null;
   try {
-    const parsed = JSON.parse(raw);
-    if (!parsed || !parsed.phone || !parsed.pin) {
-      safeStorageRemove(sessionStorage, STUDENT_SESSION_KEY);
-      return;
-    }
-    state.phone = parsed.phone;
-    state.pin = parsed.pin;
-    state.data = await callDashboard({ student_phone: parsed.phone, pin_code: parsed.pin });
+    parsed = JSON.parse(raw);
+  } catch (_e) {
+    safeStorageRemove(sessionStorage, STUDENT_SESSION_KEY);
+    return;
+  }
+  if (!parsed || !parsed.phone || !parsed.pin) {
+    safeStorageRemove(sessionStorage, STUDENT_SESSION_KEY);
+    return;
+  }
+
+  state.phone = parsed.phone;
+  state.pin = parsed.pin;
+
+  // SWR: paint cached snapshot immediately (0 ms wait) before background refresh
+  const cached = loadDashCache(parsed.phone);
+  if (cached) {
+    state.data = cached;
+    state.showingOfflineCache = true;
+    renderDashboard();
+    setSwrBanner('refreshing', cached.cached_at);
+  }
+
+  try {
+    const fresh = await callDashboard({ student_phone: parsed.phone, pin_code: parsed.pin });
+    state.data = fresh;
+    state.showingOfflineCache = false;
+    saveDashCache(parsed.phone, fresh);
+    setSwrBanner('');
     renderDashboard();
   } catch (err) {
+    if (err && (err.status === 401 || err.status === 403)) {
+      clearDashCache(parsed.phone);
+      safeStorageRemove(sessionStorage, STUDENT_SESSION_KEY);
+      resetToLoginScreen(err.message);
+      return;
+    }
+    if (cached) {
+      state.showingOfflineCache = true;
+      setSwrBanner('offline', cached.cached_at);
+      return;
+    }
     if (err && err.message === NETWORK_ERR_AR) {
       el('dash-login-error').textContent = err.message;
       return;
     }
-    state.phone = '';
-    state.pin = '';
     safeStorageRemove(sessionStorage, STUDENT_SESSION_KEY);
+    resetToLoginScreen('');
   }
 })();

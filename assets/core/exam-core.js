@@ -1064,6 +1064,92 @@ export async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
   }
 }
 
+const RETRYABLE_HTTP_STATUSES = [408, 429, 500, 502, 503, 504];
+
+export function computeRetryDelayMs(attempt, baseDelayMs, maxDelayMs, jitterFn) {
+  const att = Math.max(0, Math.floor(Number(attempt) || 0));
+  const rawBase = Number(baseDelayMs);
+  const base = baseDelayMs != null && Number.isFinite(rawBase) && rawBase >= 0 ? rawBase : 350;
+  const rawMax = Number(maxDelayMs);
+  const cap = maxDelayMs != null && Number.isFinite(rawMax) && rawMax >= 0 ? rawMax : 3000;
+  const exp = Math.min(cap, base * Math.pow(2, att));
+  if (exp <= 0) return 0;
+  if (jitterFn === false) return Math.round(exp);
+  const randFn = typeof jitterFn === 'function' ? jitterFn : Math.random;
+  const rawRand = Number(randFn());
+  const r = Number.isFinite(rawRand) ? Math.max(0, Math.min(1, rawRand)) : 0.5;
+  return Math.round(exp * (0.5 + 0.5 * r));
+}
+
+function isRetryableStatusDefault(status) {
+  return RETRYABLE_HTTP_STATUSES.indexOf(Number(status)) !== -1;
+}
+
+export async function fetchWithRetry(url, options, retryOpts) {
+  const rOpts = retryOpts && typeof retryOpts === 'object' ? retryOpts : {};
+  const rawRetries = Number(rOpts.retries);
+  const retries = rOpts.retries != null && Number.isFinite(rawRetries) && rawRetries >= 0
+    ? Math.floor(rawRetries)
+    : 2;
+  const rawTimeout = Number(rOpts.timeoutMs);
+  const timeoutMs = rOpts.timeoutMs != null && Number.isFinite(rawTimeout) && rawTimeout > 0
+    ? rawTimeout
+    : 15000;
+  const baseDelayMs = rOpts.baseDelayMs != null ? rOpts.baseDelayMs : 350;
+  const maxDelayMs = rOpts.maxDelayMs != null ? rOpts.maxDelayMs : 3000;
+  const useJitter = rOpts.jitter !== false;
+  const jitterFn = useJitter ? (typeof rOpts.jitterFn === 'function' ? rOpts.jitterFn : Math.random) : false;
+  const shouldRetryFn = typeof rOpts.shouldRetry === 'function' ? rOpts.shouldRetry : null;
+  const failFastOffline = Boolean(rOpts.failFastOffline);
+
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const isOffline = typeof navigator !== 'undefined' && navigator && navigator.onLine === false;
+    if (isOffline && failFastOffline) {
+      throw new Error('OFFLINE');
+    }
+
+    let res = null;
+    let err = null;
+    try {
+      res = await fetchWithTimeout(url, options || {}, timeoutMs);
+    } catch (e) {
+      err = e;
+    }
+
+    const canAttemptMore = attempt < retries;
+    let retry = false;
+    if (canAttemptMore) {
+      if (shouldRetryFn) {
+        retry = Boolean(shouldRetryFn(res, err, attempt));
+      } else if (err) {
+        retry = true;
+      } else if (res && isRetryableStatusDefault(res.status)) {
+        retry = true;
+      }
+    }
+
+    if (!retry) {
+      if (err) throw err;
+      return res;
+    }
+
+    if (res && res.body && typeof res.body.cancel === 'function') {
+      try {
+        res.body.cancel();
+      } catch (_cancelErr) {
+        // ignore stream cancel errors
+      }
+    }
+
+    let delayMs = computeRetryDelayMs(attempt, baseDelayMs, maxDelayMs, jitterFn);
+    if (isOffline) delayMs = Math.min(delayMs, 500);
+    if (delayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+  throw new Error('RETRY_EXHAUSTED');
+}
+
 export function computeAttemptDurationSeconds(attempt) {
   if (attempt && attempt.started_at && attempt.submitted_at) {
     const startMs = Date.parse(attempt.started_at);

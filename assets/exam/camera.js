@@ -1,4 +1,4 @@
-import { computeOutputImageSize, rotateCropRect90CW, isFrameMostlyBlack } from '../core/exam-core.js';
+import { computeOutputImageSize, rotateCropRect90CW, isFrameMostlyBlack } from '../core/exam-core.js?v=20261226n';
 
 function isCanvasMostlyBlack(canvas) {
   if (!canvas || !canvas.width || !canvas.height) return false;

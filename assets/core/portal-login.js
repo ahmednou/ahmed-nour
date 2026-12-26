@@ -1,4 +1,4 @@
-import { EXAM_CONFIG } from './config.js';
+import { EXAM_CONFIG } from './config.js?v=20261226n';
 import {
   detectLoginIdentifierKind,
   normalizeEgyptPhone,
@@ -6,12 +6,12 @@ import {
   validateStudentPin,
   validateStudentPhones,
   validatePortalLoginInput,
-  fetchWithTimeout,
+  fetchWithRetry,
   safeStorageGet,
   safeStorageSet,
   safeStorageRemove
-} from './exam-core.js';
-import { EGYPT_GRADES } from './grades.js';
+} from './exam-core.js?v=20261226n';
+import { EGYPT_GRADES } from './grades.js?v=20261226n';
 
 const STUDENT_SESSION_KEY = 'exam_portal_student_session';
 const el = (id) => document.getElementById(id);
@@ -29,7 +29,7 @@ async function getSupabase() {
 const NETWORK_ERR_AR =
   'تعذر الاتصال بالخادم — تأكد من الإنترنت أو بدّل بين الواي فاي وباقة الموبايل، وافتح الرابط في Google Chrome.';
 
-async function callStudentDashboard(payload, { retries = 1, timeoutMs = 15000 } = {}) {
+async function callStudentDashboard(payload, { retries = 2, timeoutMs = 15000 } = {}) {
   const url = `${EXAM_CONFIG.SUPABASE_URL}/functions/v1/student-dashboard`;
   const headers = {
     'Content-Type': 'application/json',
@@ -37,43 +37,32 @@ async function callStudentDashboard(payload, { retries = 1, timeoutMs = 15000 } 
     Authorization: `Bearer ${EXAM_CONFIG.SUPABASE_ANON_KEY}`
   };
   const body = JSON.stringify(payload);
+  const effectiveRetries = payload && payload.action === 'register' ? 0 : retries;
 
-  for (let attempt = 0; attempt <= retries; attempt++) {
-    let res;
-    try {
-      res = await fetchWithTimeout(url, { method: 'POST', headers, body }, timeoutMs);
-    } catch (_e) {
-      if (attempt < retries) {
-        await new Promise((r) => setTimeout(r, 600));
-        continue;
-      }
-      throw new Error(NETWORK_ERR_AR);
-    }
-
-    if (res.status >= 500 && attempt < retries) {
-      await new Promise((r) => setTimeout(r, 600));
-      continue;
-    }
-
-    let data = null;
-    let jsonOk = false;
-    try {
-      data = await res.json();
-      jsonOk = Boolean(data && typeof data === 'object');
-    } catch (_e) {
-      jsonOk = false;
-    }
-    if (!jsonOk) {
-      if (attempt < retries) {
-        await new Promise((r) => setTimeout(r, 600));
-        continue;
-      }
-      throw new Error(NETWORK_ERR_AR);
-    }
-    if (!res.ok) throw new Error(data.error || 'تعذر تسجيل الدخول.');
-    return data;
+  let res;
+  try {
+    res = await fetchWithRetry(
+      url,
+      { method: 'POST', headers, body },
+      { retries: effectiveRetries, timeoutMs, baseDelayMs: 350, maxDelayMs: 3000, jitter: true }
+    );
+  } catch (_e) {
+    throw new Error(NETWORK_ERR_AR);
   }
-  throw new Error(NETWORK_ERR_AR);
+
+  let data = null;
+  let jsonOk = false;
+  try {
+    data = await res.json();
+    jsonOk = Boolean(data && typeof data === 'object');
+  } catch (_e) {
+    jsonOk = false;
+  }
+  if (!jsonOk) {
+    throw new Error(NETWORK_ERR_AR);
+  }
+  if (!res.ok) throw new Error(data.error || 'تعذر تسجيل الدخول.');
+  return data;
 }
 
 function saveStudentSession(phone, pin) {
