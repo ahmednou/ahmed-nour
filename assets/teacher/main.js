@@ -1,20 +1,38 @@
-import { EXAM_CONFIG } from '../core/config.js';
+import { EXAM_CONFIG } from '../core/config.js?v=20261226n';
 import {
   escapeHtml,
   classifyAttemptLifecycle,
   classifyExamScheduleStatus,
   selectCommandCenterExams
-} from '../core/exam-core.js?v=20261225b';
-import { renderStudents, wireStudentEvents } from './students.js?v=20261224a';
-import { renderExams, wireExamEvents } from './exams.js?v=20261225b';
-import { renderReviewWorkspace, stopActiveRecorder, stopLiveAutoRefresh } from './review.js?v=20261224a';
-import { renderTimingsForAttempt } from './timings.js?v=20261224a';
-import { loadApiKeysPanel, wireApiKeyEvents } from './keys.js?v=20261224a';
+} from '../core/exam-core.js?v=20261226n';
 
+const MODULE_VER = '20261226n';
 let supabase = null;
+let supabasePromise = null;
 let authInitialized = false;
 let authInFlight = false;
 let attemptsLoadSeq = 0;
+let activeTabName = 'command';
+
+const tabPromises = {
+  students: null,
+  exams: null,
+  review: null,
+  timings: null,
+  keys: null
+};
+const loadedMods = {
+  students: null,
+  exams: null,
+  review: null,
+  timings: null,
+  keys: null
+};
+const wiredTabs = {
+  students: false,
+  exams: false,
+  keys: false
+};
 
 const state = {
   students: [],
@@ -36,6 +54,95 @@ const ctx = {
   refreshAll,
   refreshAttemptsOnly: () => loadAttemptsForExam(state.selectedExamId, { preserveActive: true })
 };
+
+function hasStoredSupabaseAuthToken() {
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && /^sb-.*-auth-token$/i.test(key)) return true;
+    }
+  } catch {
+    // Ignore storage access failures.
+  }
+  return false;
+}
+
+async function ensureSupabase() {
+  if (supabase) return supabase;
+  if (!supabasePromise) {
+    supabasePromise = import('https://esm.sh/@supabase/supabase-js@2')
+      .then(({ createClient }) => {
+        supabase = createClient(EXAM_CONFIG.SUPABASE_URL, EXAM_CONFIG.SUPABASE_ANON_KEY);
+        supabase.auth.onAuthStateChange((_event, session) => {
+          if (session?.user) handleSignedInUser(session.user);
+        });
+        return supabase;
+      })
+      .catch((err) => {
+        supabasePromise = null;
+        throw err;
+      });
+  }
+  return supabasePromise;
+}
+
+function loadTabModule(name) {
+  if (loadedMods[name]) return Promise.resolve(loadedMods[name]);
+  if (tabPromises[name]) return tabPromises[name];
+
+  let p;
+  if (name === 'students') {
+    p = import(`./students.js?v=${MODULE_VER}`).then((mod) => {
+      if (!wiredTabs.students) {
+        mod.wireStudentEvents(state, ctx);
+        wiredTabs.students = true;
+      }
+      loadedMods.students = mod;
+      return mod;
+    });
+  } else if (name === 'exams') {
+    p = import(`./exams.js?v=${MODULE_VER}`).then((mod) => {
+      if (!wiredTabs.exams) {
+        mod.wireExamEvents(state, ctx);
+        wiredTabs.exams = true;
+      }
+      loadedMods.exams = mod;
+      return mod;
+    });
+  } else if (name === 'review') {
+    p = import(`./review.js?v=${MODULE_VER}`).then((mod) => {
+      loadedMods.review = mod;
+      return mod;
+    });
+  } else if (name === 'timings') {
+    p = import(`./timings.js?v=${MODULE_VER}`).then((mod) => {
+      loadedMods.timings = mod;
+      return mod;
+    });
+  } else if (name === 'keys') {
+    p = import(`./keys.js?v=${MODULE_VER}`).then((mod) => {
+      if (!wiredTabs.keys) {
+        mod.wireApiKeyEvents(state, ctx);
+        wiredTabs.keys = true;
+      }
+      loadedMods.keys = mod;
+      return mod;
+    });
+  } else {
+    return Promise.resolve(null);
+  }
+
+  tabPromises[name] = p.catch((err) => {
+    tabPromises[name] = null;
+    showDashError('تعذر تحميل القسم المطلوب — تأكد من الاتصال بالإنترنت وحاول مرة أخرى.');
+    throw err;
+  });
+  return tabPromises[name];
+}
+
+function isAttemptHashPresent() {
+  return /^#attempt=[0-9a-f-]+$/i.test(window.location.hash || '');
+}
 
 async function handleSignedInUser(user) {
   if (!user || authInitialized || authInFlight) return;
@@ -64,6 +171,9 @@ async function handleSignedInUser(user) {
     el('btn-logout').classList.remove('hidden');
     el('dash-main').classList.remove('hidden');
     if (el('teacher-bottom-nav')) el('teacher-bottom-nav').classList.remove('hidden');
+    if (isAttemptHashPresent()) {
+      switchTeacherTab('review');
+    }
     await refreshAll();
   } finally {
     authInFlight = false;
@@ -95,14 +205,30 @@ function populateReviewSelectors() {
     opt.textContent = `${a.student?.full_name || ''} (نسخة ${a.version_number})`;
     attSel.appendChild(opt);
   }
-  attSel.onchange = () => renderTimingsForAttempt(state, attSel.value);
+  attSel.onchange = () => {
+    const val = attSel.value;
+    if (loadedMods.timings) {
+      loadedMods.timings.renderTimingsForAttempt(state, val);
+    } else {
+      loadTabModule('timings').then((mod) => mod.renderTimingsForAttempt(state, val)).catch(() => {});
+    }
+  };
   renderCommandCenter();
-  renderReviewWorkspace(state, ctx);
-  renderTimingsForAttempt(state, state.attempts[0]?.id);
+  if (loadedMods.review) {
+    loadedMods.review.renderReviewWorkspace(state, ctx);
+  } else if (activeTabName === 'review' || isAttemptHashPresent()) {
+    loadTabModule('review').then((mod) => mod.renderReviewWorkspace(state, ctx)).catch(() => {});
+  }
+  if (loadedMods.timings) {
+    loadedMods.timings.renderTimingsForAttempt(state, state.attempts[0]?.id);
+  } else if (activeTabName === 'timings') {
+    loadTabModule('timings').then((mod) => mod.renderTimingsForAttempt(state, state.attempts[0]?.id)).catch(() => {});
+  }
 }
 
 function switchTeacherTab(name) {
-  stopActiveRecorder();
+  activeTabName = name;
+  if (loadedMods.review) loadedMods.review.stopActiveRecorder();
   document.querySelectorAll('.tab-btn').forEach((b) => {
     b.classList.toggle('active', b.dataset.tab === name);
   });
@@ -113,8 +239,20 @@ function switchTeacherTab(name) {
     const pane = el(`tab-${t}`);
     if (pane) pane.classList.toggle('hidden', t !== name);
   });
-  if (name === 'keys') loadApiKeysPanel(state, ctx);
-  if (name === 'command') renderCommandCenter();
+  if (name === 'command') {
+    renderCommandCenter();
+    return Promise.resolve();
+  }
+  return loadTabModule(name)
+    .then((mod) => {
+      if (!mod) return;
+      if (name === 'students') mod.renderStudents(state, ctx);
+      else if (name === 'exams') mod.renderExams(state, ctx);
+      else if (name === 'review') mod.renderReviewWorkspace(state, ctx);
+      else if (name === 'timings') mod.renderTimingsForAttempt(state, el('timing-attempt-select')?.value || state.attempts[0]?.id);
+      else if (name === 'keys') return mod.loadApiKeysPanel(state, ctx);
+    })
+    .catch(() => {});
 }
 
 function renderCommandCenter() {
@@ -278,10 +416,11 @@ function renderCommandCenter() {
   });
 
   el('btn-cmd-open-drafts')?.addEventListener('click', () => {
-    const sel = el('exam-status-filter');
-    if (sel) sel.value = 'draft';
-    switchTeacherTab('exams');
-    renderExams(state, ctx);
+    switchTeacherTab('exams').then(() => {
+      const sel = el('exam-status-filter');
+      if (sel) sel.value = 'draft';
+      if (loadedMods.exams) loadedMods.exams.renderExams(state, ctx);
+    });
   });
 
   el('btn-cmd-refresh')?.addEventListener('click', () => loadAttemptsForExam(state.selectedExamId, { preserveActive: true }));
@@ -295,7 +434,6 @@ function renderCommandCenter() {
       state.activeQuestionIndex = 0;
       window.location.hash = `#attempt=${btn.dataset.attId}`;
       switchTeacherTab('review');
-      renderReviewWorkspace(state, ctx);
     };
   });
   host.querySelectorAll('.cmd-copy-exam-btn').forEach((btn) => {
@@ -422,22 +560,27 @@ async function refreshAll() {
     const firstLive = state.exams.find((ex) => classifyExamScheduleStatus(ex) === 'live');
     state.selectedExamId = (firstLive || state.exams[0]).id;
   }
-  renderStudents(state, ctx);
-  renderExams(state, ctx);
-  await Promise.all([loadAttemptsForExam(state.selectedExamId), loadApiKeysPanel(state, ctx)]);
+  if (loadedMods.students) loadedMods.students.renderStudents(state, ctx);
+  if (loadedMods.exams) loadedMods.exams.renderExams(state, ctx);
+  const followups = [loadAttemptsForExam(state.selectedExamId)];
+  if (activeTabName === 'keys') {
+    followups.push(loadTabModule('keys').then((mod) => mod.loadApiKeysPanel(state, ctx)).catch(() => {}));
+  }
+  await Promise.all(followups);
 }
 
 async function init() {
-  wireStudentEvents(state, ctx);
-  wireExamEvents(state, ctx);
-  wireApiKeyEvents(state, ctx);
   window.addEventListener('hashchange', () => {
     const m = window.location.hash.match(/^#attempt=([0-9a-f-]+)$/i);
     const nextId = m ? m[1] : null;
     if (nextId !== state.activeAttemptId) {
       state.activeAttemptId = nextId && state.attempts.some((a) => a.id === nextId) ? nextId : null;
       state.activeQuestionIndex = 0;
-      renderReviewWorkspace(state, ctx);
+      if (loadedMods.review) {
+        loadedMods.review.renderReviewWorkspace(state, ctx);
+      } else if (nextId && authInitialized) {
+        switchTeacherTab('review');
+      }
     }
   });
 
@@ -448,15 +591,12 @@ async function init() {
     btn.onclick = () => switchTeacherTab(btn.dataset.tBnav);
   });
 
+  // Defer external Supabase SDK hop until a stored session exists or login is submitted.
+  if (!hasStoredSupabaseAuthToken()) return;
+
   try {
-    const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2');
-    supabase = createClient(EXAM_CONFIG.SUPABASE_URL, EXAM_CONFIG.SUPABASE_ANON_KEY);
-
-    supabase.auth.onAuthStateChange((_event, session) => {
-      if (session?.user) handleSignedInUser(session.user);
-    });
-
-    const { data: { session } } = await supabase.auth.getSession();
+    const sb = await ensureSupabase();
+    const { data: { session } } = await sb.auth.getSession();
     if (session?.user) await handleSignedInUser(session.user);
   } catch (_err) {
     supabase = null;
@@ -466,10 +606,6 @@ async function init() {
 
 el('login-form').onsubmit = async (e) => {
   e.preventDefault();
-  if (!supabase) {
-    el('auth-error').textContent = 'تعذر الاتصال بالخادم — أعد تحميل الصفحة والمحاولة مرة أخرى.';
-    return;
-  }
   const btn = el('btn-pass-login');
   if (btn && btn.disabled) return;
   el('auth-error').textContent = '';
@@ -485,9 +621,12 @@ el('login-form').onsubmit = async (e) => {
     btn.textContent = 'جاري الدخول...';
   }
   try {
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    const sb = await ensureSupabase();
+    const { data, error } = await sb.auth.signInWithPassword({ email, password });
     if (error) el('auth-error').textContent = error.message;
     else if (data?.user) await handleSignedInUser(data.user);
+  } catch (_err) {
+    el('auth-error').textContent = 'تعذر الاتصال بالخادم — تأكد من الإنترنت وأعد المحاولة.';
   } finally {
     if (btn) {
       btn.disabled = false;
@@ -497,8 +636,10 @@ el('login-form').onsubmit = async (e) => {
 };
 
 el('btn-logout').onclick = async () => {
-  stopActiveRecorder();
-  stopLiveAutoRefresh();
+  if (loadedMods.review) {
+    loadedMods.review.stopActiveRecorder();
+    loadedMods.review.stopLiveAutoRefresh();
+  }
   if (supabase) await supabase.auth.signOut();
   window.location.href = 'index.html?logout=1';
 };

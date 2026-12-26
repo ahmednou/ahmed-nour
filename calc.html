@@ -13,14 +13,19 @@
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#0b2545">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <link rel="stylesheet" href="assets/exam/exam.css?v=20261225b">
+  <link rel="preconnect" href="https://vwllrylmwvazedvyakfz.supabase.co" crossorigin>
+  <link rel="dns-prefetch" href="https://vwllrylmwvazedvyakfz.supabase.co">
+  <link rel="preload" as="image" href="assets/logo.png" fetchpriority="high">
+  <link rel="modulepreload" href="assets/core/calc-ui.js?v=20261226n">
+  <link rel="modulepreload" href="assets/core/calc-engine.js?v=20261226n">
+  <link rel="stylesheet" href="assets/exam/exam.css?v=20261226n">
 </head>
 <body class="exam-body">
   <div class="exam-shell bp-surface">
     <header class="exam-topbar" style="background:var(--bp-navy,#0b2545);">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;flex-wrap:wrap;">
         <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1 1 180px;">
-          <img src="assets/logo.png" alt="شعار أ/ أحمد نورالدين — بنيان الرياضيات" class="topbar-logo">
+          <img src="assets/logo.png" alt="شعار أ/ أحمد نورالدين — بنيان الرياضيات" class="topbar-logo" decoding="async" fetchpriority="high">
           <div style="min-width:0;">
             <div style="font-weight:900;font-size:0.94rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">بنيان الرياضيات — الآلة الحاسبة <span dir="ltr" style="unicode-bidi:isolate;">991 ES</span></div>
             <div style="font-size:0.74rem;color:#cbd5e1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">أ/ أحمد نورالدين • حاسبة علمية متكاملة</div>
@@ -39,7 +44,7 @@
   </div>
 
   <script type="module">
-    import { mountCalculator991 } from './assets/core/calc-ui.js?v=20261225b';
+    import { mountCalculator991 } from './assets/core/calc-ui.js?v=20261226n';
     var host = document.getElementById('standalone-calc-host');
     if (host) {
       mountCalculator991(host, {
