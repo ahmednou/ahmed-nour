@@ -380,4 +380,47 @@ test.describe('Frozen Regression Suite — UI Polish, Parent-Phone-Only, Command
 
     monitors.assertClean();
   });
+
+  test('Exam calculator button restores after failed submitExam (HTTP 500)', async ({ page }) => {
+    const monitors = attachPageMonitors(page);
+    await installExamMocks(page, { allowCalculator: true });
+
+    let failSubmit = true;
+    await page.route('https://vwllrylmwvazedvyakfz.supabase.co/functions/v1/student-submit-grade', async (route) => {
+      if (failSubmit) {
+        await route.fulfill({
+          status: 500,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: 'خطأ مؤقت في الخادم' })
+        });
+        return;
+      }
+      await route.fallback();
+    });
+
+    await startMockExam(page);
+    const toggleBtn = page.locator('#btn-toggle-calc');
+    await expect(toggleBtn).toBeVisible();
+
+    // Answer Q1 so dirty sync runs during submitExam and triggers applyCalculatorPermission(true) while submitting=true
+    await page.locator('#q-choices .choice-btn').first().click();
+
+    await page.click('#btn-submit');
+    await expect(page.locator('#submit-confirm-box')).toBeVisible();
+    await page.click('#btn-submit-confirm');
+
+    await expect(page.locator('#submit-error')).toContainText('خطأ مؤقت في الخادم', { timeout: 10000 });
+    await expect(toggleBtn).toBeVisible();
+
+    // Retry submit cleanly after server recovers
+    failSubmit = false;
+    await page.click('#btn-submit');
+    await expect(page.locator('#submit-confirm-box')).toBeVisible();
+    await page.click('#btn-submit-confirm');
+    await expect(page.locator('#screen-done')).toBeVisible({ timeout: 10000 });
+
+    const summary = monitors.getSummary();
+    expect(summary.pageErrors).toEqual([]);
+    expect(summary.failedRequests).toEqual([]);
+  });
 });

@@ -1568,6 +1568,7 @@ async function submitExam(isCutoff = false, reason = '') {
   } catch (err) {
     if (state.sessionReplaced) return;
     state.submitting = false;
+    applyCalculatorPermission(state.allowCalculator);
     el('btn-submit').disabled = false;
     el('btn-submit').textContent = 'تسليم الامتحان وإنهاء المحاولة ✓';
     if (isCutoff) {
