@@ -15,13 +15,15 @@ import { makeNotebookPhotoPng } from './helpers/image-gen.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
-const MAIN_PAGES = ['index.html', 'exam.html', 'student.html', 'lessons.html'];
+const MAIN_PAGES = ['index.html', 'exam.html', 'student.html', 'lessons.html', 'calc.html'];
 
 const STUDENT_JS_FILES = [
   'assets/core/exam-core.js',
   'assets/core/grades.js',
   'assets/core/math-html.js',
   'assets/core/portal-login.js',
+  'assets/core/calc-engine.js',
+  'assets/core/calc-ui.js',
   'assets/exam/student.js',
   'assets/exam/canvas.js',
   'assets/exam/camera.js',
@@ -134,6 +136,8 @@ test.describe('Device Matrix Page Health & Overflow', () => {
     await page.click('#btn-dash-login');
 
     await expect(page.locator('#dash-home')).toBeVisible();
+    await expect(page.locator('#btn-stu-calc')).toBeVisible();
+    await expect(page.locator('#btn-stu-calc')).toHaveAttribute('href', 'calc.html');
     await assertNoBrokenImages(page);
     await assertNoHorizontalOverflow(page, 'student-dash home');
 

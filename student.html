@@ -13,7 +13,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#0b2545">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <link rel="stylesheet" href="assets/exam/exam.css?v=20261225a">
+  <link rel="stylesheet" href="assets/exam/exam.css?v=20261225b">
 </head>
 <body class="exam-body">
   <div class="exam-shell bp-surface">
@@ -55,6 +55,12 @@
       <!-- Tab 1: Home -->
       <div id="stu-pane-home" class="bp-pane-enter">
         <div id="dash-profile-card" style="margin:12px 14px 0;"></div>
+        <div style="margin:10px 14px 0;">
+          <a id="btn-stu-calc" href="calc.html" class="btn-secondary" style="display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:44px;text-decoration:none;">
+            <span>🧮 الآلة الحاسبة العلمية</span>
+            <span dir="ltr" style="unicode-bidi:isolate;">991 ES</span>
+          </a>
+        </div>
         <div id="dash-retakes-wrap" style="padding:0 14px;"></div>
         <div id="dash-available-wrap"></div>
       </div>
@@ -105,7 +111,7 @@
     </div>
   </div>
 
-  <script type="module" src="assets/exam/student-dash.js?v=20261224a"></script>
+  <script type="module" src="assets/exam/student-dash.js?v=20261225b"></script>
   <script>if ('serviceWorker' in navigator) { navigator.serviceWorker.register('./sw.js').catch(function () {}); }</script>
 </body>
 </html>

@@ -267,4 +267,117 @@ test.describe('Frozen Regression Suite — UI Polish, Parent-Phone-Only, Command
     expect(tracker.submitCalls.length).toBe(1);
     monitors.assertClean();
   });
+
+  test('Standalone calculator (calc.html): renders and evaluates COMP S<=>D, EQN exact surd, and MATRIX det with 0 overflow', async ({ page }) => {
+    const monitors = attachPageMonitors(page);
+    await page.goto('/calc.html', { waitUntil: 'load' });
+    await assertNoHorizontalOverflow(page, 'calc.html initial');
+
+    const calcShell = page.locator('.calc-991-shell');
+    await expect(calcShell).toBeVisible();
+
+    // COMP: 1 / 2 = 1/2 -> S<=>D -> 0.5
+    await calcShell.locator('[data-key="1"]').click();
+    await calcShell.locator('[data-key="div"]').click();
+    await calcShell.locator('[data-key="2"]').click();
+    await calcShell.locator('[data-key="eq"]').click();
+    const resRow = calcShell.locator('[data-role="result"]');
+    await expect(resRow).toContainText('1');
+    await expect(resRow).toContainText('2');
+    await calcShell.locator('[data-key="sd"]').click();
+    await expect(resRow).toContainText('0.5');
+
+    // EQN: MODE -> 3: EQN -> 3: aX²+bX+c=0 -> a=1, b=0, c=-2 -> exact surd ±√2
+    await calcShell.locator('[data-key="mode"]').click();
+    await calcShell.locator('[data-mode="EQN"]').click();
+    await calcShell.locator('[data-eqn-type="quad"]').click();
+    await calcShell.locator('[data-eqn-idx="0"]').fill('1');
+    await calcShell.locator('[data-eqn-idx="1"]').fill('0');
+    await calcShell.locator('[data-eqn-idx="2"]').fill('-2');
+    await calcShell.locator('[data-action="eqn-solve"]').click();
+    await expect(resRow).toContainText('√');
+    await expect(resRow).toContainText('2');
+
+    // MATRIX: MODE -> 4: MATRIX -> 2x2 [[1,2],[3,4]] -> det = -2
+    await calcShell.locator('[data-key="mode"]').click();
+    await calcShell.locator('[data-mode="MATRIX"]').click();
+    await calcShell.locator('[data-mat-cell="0,0"]').fill('1');
+    await calcShell.locator('[data-mat-cell="0,1"]').fill('2');
+    await calcShell.locator('[data-mat-cell="1,0"]').fill('3');
+    await calcShell.locator('[data-mat-cell="1,1"]').fill('4');
+    await calcShell.locator('[data-mat-op="det"]').click();
+    await expect(resRow).toContainText('-2');
+
+    await assertNoHorizontalOverflow(page, 'calc.html after modes');
+    monitors.assertClean();
+  });
+
+  test('Exam calculator gating: hidden when allow_calculator=false; opens, inserts scalar into written_steps box, causes 0 cheat strikes, and closes live on revocation', async ({ page }) => {
+    const monitors = attachPageMonitors(page);
+    const tracker = await installExamMocks(page, { allowCalculator: false });
+    await startMockExam(page);
+
+    await expect(page.locator('#btn-toggle-calc')).toBeHidden();
+
+    // Clear active session resume before re-entering exam with allow_calculator: true
+    await page.evaluate(() => {
+      localStorage.clear();
+      sessionStorage.clear();
+    });
+    tracker.allowCalculator = true;
+    await startMockExam(page);
+
+    const toggleBtn = page.locator('#btn-toggle-calc');
+    await expect(toggleBtn).toBeVisible();
+    await toggleBtn.click();
+
+    const calcPane = page.locator('#exam-calc-pane');
+    const calcShell = calcPane.locator('.calc-991-shell');
+    await expect(calcPane).not.toHaveClass(/hidden/);
+    await expect(calcShell).toBeVisible();
+    await assertNoHorizontalOverflow(page, 'exam calc open');
+
+    // On Q1 (MCQ, no active written_steps .template-box): compute 1 + 2 = -> insert button stays disabled
+    await calcPane.locator('[data-key="1"]').click();
+    await calcPane.locator('[data-key="add"]').click();
+    await calcPane.locator('[data-key="2"]').click();
+    await calcPane.locator('[data-key="eq"]').click();
+    const insertBtn = calcPane.locator('[data-action="insert"]');
+    await expect(insertBtn).toBeDisabled();
+
+    // Close sheet on mobile backdrop, move to Q2 (written_steps with .template-box), then re-open calculator
+    await calcPane.locator('[data-action="close"]').click();
+    await expect(calcShell).toBeHidden();
+    await page.click('#btn-next');
+    await expect(page.locator('#q-template .template-box')).toBeVisible();
+    await toggleBtn.click();
+    await expect(calcShell).toBeVisible();
+
+    await calcPane.locator('[data-key="ac"]').click();
+    await calcPane.locator('[data-key="3"]').click();
+    await calcPane.locator('[data-key="div"]').click();
+    await calcPane.locator('[data-key="4"]').click();
+    await calcPane.locator('[data-key="eq"]').click();
+    await expect(insertBtn).toBeEnabled();
+
+    // Set allowCalculator = false right before inserting so the resulting 1.5s debounced sync revokes it live
+    tracker.allowCalculator = false;
+    await insertBtn.click();
+    await expect(page.locator('#q-template .template-box')).toHaveValue('3/4');
+
+    // Keyboard typing inside calculator must NOT cause cheat strikes
+    await calcShell.focus();
+    await page.keyboard.press('5');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#strikes-pill')).toContainText('٠');
+
+    // Live revocation via automatic debounced student-sync closes calculator & hides button
+    await expect(calcShell).toBeHidden({ timeout: 6000 });
+    await expect(calcPane).toHaveClass(/hidden/, { timeout: 6000 });
+    await expect(toggleBtn).toBeHidden({ timeout: 6000 });
+    await expect(page.locator('.exam-shell')).not.toHaveClass(/calc-open/);
+    await expect(page.locator('#exam-workspace')).not.toHaveClass(/calc-visible/);
+
+    monitors.assertClean();
+  });
 });

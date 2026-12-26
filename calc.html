@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>أ/ أحمد نورالدين — الآلة الحاسبة العلمية 991 ES</title>
+  <meta name="description" content="الآلة الحاسبة العلمية 991 ES من منصة أ/ أحمد نورالدين — بنيان الرياضيات لحل المعادلات والمصفوفات والمتجهات والكسور والجذور.">
+  <meta property="og:title" content="أ/ أحمد نورالدين — الآلة الحاسبة العلمية 991 ES">
+  <meta property="og:description" content="آلة حاسبة علمية متكاملة للطلاب تعمل بدون إنترنت مع وضع الحساب والمعادلات والمصفوفات والمتجهات والجدول.">
+  <meta property="og:image" content="https://ahmednou.github.io/ahmed-nour/assets/logo-square.png">
+  <link rel="icon" type="image/png" href="assets/favicon.png">
+  <link rel="apple-touch-icon" href="assets/logo-square.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#0b2545">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="stylesheet" href="assets/exam/exam.css?v=20261225b">
+</head>
+<body class="exam-body">
+  <div class="exam-shell bp-surface">
+    <header class="exam-topbar" style="background:var(--bp-navy,#0b2545);">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1 1 180px;">
+          <img src="assets/logo.png" alt="شعار أ/ أحمد نورالدين — بنيان الرياضيات" class="topbar-logo">
+          <div style="min-width:0;">
+            <div style="font-weight:900;font-size:0.94rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">بنيان الرياضيات — الآلة الحاسبة <span dir="ltr" style="unicode-bidi:isolate;">991 ES</span></div>
+            <div style="font-size:0.74rem;color:#cbd5e1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">أ/ أحمد نورالدين • حاسبة علمية متكاملة</div>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+          <a href="index.html" class="topbar-home-link">الرئيسية</a>
+          <a href="student.html" class="topbar-home-link">درجاتي</a>
+        </div>
+      </div>
+    </header>
+
+    <main style="padding:14px 10px 28px;">
+      <div id="standalone-calc-host"></div>
+    </main>
+  </div>
+
+  <script type="module">
+    import { mountCalculator991 } from './assets/core/calc-ui.js?v=20261225b';
+    var host = document.getElementById('standalone-calc-host');
+    if (host) {
+      mountCalculator991(host, {
+        showInsertButton: false,
+        logoSrc: 'assets/logo.png'
+      });
+    }
+  </script>
+  <script>if ('serviceWorker' in navigator) { navigator.serviceWorker.register('./sw.js').catch(function () {}); }</script>
+</body>
+</html>

@@ -31,6 +31,7 @@ import { renderQuestionCanvas, prefetchExamDiagrams } from './canvas.js';
 import { openCameraCropModal } from './camera.js';
 import { EGYPT_GRADES } from '../core/grades.js';
 import { renderMathInlineHtml } from '../core/math-html.js';
+import { mountCalculator991 } from '../core/calc-ui.js?v=20261225b';
 
 const { examId, examCode, isTeacherPreview } = parseExamLinkParams(window.location.search);
 const EXAM_RESUME_KEY = 'exam_active_session_v1';
@@ -118,7 +119,10 @@ const state = {
   activeTemplateInput: null,
   inAppBrowser: false,
   inAppAcknowledged: false,
-  stepperFilter: 'all'
+  stepperFilter: 'all',
+  allowCalculator: false,
+  calcOpen: false,
+  calcInstance: null
 };
 
 const el = (id) => document.getElementById(id);
@@ -334,9 +338,87 @@ function releaseWakeLock() {
   wakeLockSentinel = null;
 }
 
+function isExamScreenActive() {
+  const scr = el('screen-exam');
+  return Boolean(scr && !scr.classList.contains('hidden') && !state.sessionReplaced && !state.submitting);
+}
+
+function insertScalarIntoActiveTemplate(val) {
+  const target = state.activeTemplateInput;
+  if (!target || target.isConnected === false || target.disabled) return;
+  const isEq = target.classList.contains('template-box-wide');
+  const cleanVal = isEq ? sanitizeEquationInput(val) : sanitizeMathInput(val);
+  if (!cleanVal) return;
+  const start = target.selectionStart != null ? target.selectionStart : target.value.length;
+  const end = target.selectionEnd != null ? target.selectionEnd : target.value.length;
+  target.value = target.value.slice(0, start) + cleanVal + target.value.slice(end);
+  target.focus();
+  if (typeof target.setSelectionRange === 'function') {
+    target.setSelectionRange(start + cleanVal.length, start + cleanVal.length);
+  }
+  target.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+function toggleExamCalculator(forceOpen) {
+  let nextOpen = typeof forceOpen === 'boolean' ? forceOpen : !state.calcOpen;
+  if (nextOpen && (!state.allowCalculator || !isExamScreenActive())) {
+    nextOpen = false;
+  }
+  state.calcOpen = nextOpen;
+
+  if (nextOpen && !state.calcInstance) {
+    const host = el('exam-calc-host');
+    if (host) {
+      state.calcInstance = mountCalculator991(host, {
+        isSheet: true,
+        showInsertButton: true,
+        logoSrc: 'assets/logo.png',
+        canInsert: () => Boolean(
+          state.activeTemplateInput &&
+          state.activeTemplateInput.isConnected !== false &&
+          !state.activeTemplateInput.disabled
+        ),
+        onInsertScalar: insertScalarIntoActiveTemplate,
+        onClose: () => toggleExamCalculator(false)
+      });
+    }
+  }
+
+  const shell = document.querySelector('.exam-shell');
+  if (shell) shell.classList.toggle('calc-open', nextOpen);
+  const workspace = el('exam-workspace');
+  if (workspace) workspace.classList.toggle('calc-visible', nextOpen);
+  const calcPane = el('exam-calc-pane');
+  if (calcPane) calcPane.classList.toggle('hidden', !nextOpen);
+  const backdrop = el('calc-backdrop');
+  if (backdrop) backdrop.classList.toggle('hidden', !nextOpen);
+
+  const toggleBtn = el('btn-toggle-calc');
+  if (toggleBtn) {
+    toggleBtn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+    toggleBtn.classList.toggle('is-active', nextOpen);
+  }
+
+  if (nextOpen && state.calcInstance) {
+    state.calcInstance.refreshInsertState();
+    state.calcInstance.focus();
+  }
+}
+
+function applyCalculatorPermission(allowed) {
+  state.allowCalculator = Boolean(allowed);
+  const canShowBtn = state.allowCalculator && isExamScreenActive();
+  const toggleBtn = el('btn-toggle-calc');
+  if (toggleBtn) toggleBtn.classList.toggle('hidden', !canShowBtn);
+  if (!canShowBtn) {
+    toggleExamCalculator(false);
+  }
+}
+
 function lockOutReplacedSession(message) {
   if (state.sessionReplaced) return;
   state.sessionReplaced = true;
+  applyCalculatorPermission(false);
   releaseWakeLock();
   teardownSessionListeners();
   setSyncBanner('');
@@ -346,6 +428,7 @@ function lockOutReplacedSession(message) {
   clearTimeout(state.syncDebounceHandle);
   clearLocalDraft(state.attempt ? state.attempt.id : null);
   clearActiveExamResume();
+  applyCalculatorPermission(false);
   el('screen-exam').classList.add('hidden');
   const gateEl = el('screen-gate');
   if (gateEl) gateEl.classList.add('hidden');
@@ -732,6 +815,7 @@ async function renderCurrentQuestion() {
   el('btn-prev').disabled = state.currentIndex === 0;
   el('btn-next').disabled = state.currentIndex === state.questions.length - 1;
   updateQuestionStatusHint();
+  if (state.calcInstance) state.calcInstance.refreshInsertState();
 
   await renderActiveQuestionCanvas();
 }
@@ -886,6 +970,9 @@ async function syncProgress({ force = false, all = false } = {}) {
       setSyncBanner('');
       if (res && typeof res.max_cheat_exits === 'number') {
         state.maxCheatExits = normalizeMaxCheatExits(res.max_cheat_exits);
+      }
+      if (res && typeof res.allow_calculator === 'boolean') {
+        applyCalculatorPermission(res.allow_calculator);
       }
       if (res && typeof res.cheat_exit_count === 'number') {
         state.cheatExitCount = res.cheat_exit_count;
@@ -1272,6 +1359,8 @@ function setupAntiCheatListeners() {
   };
 
   const isInsideExam = (target) => {
+    const calcPane = el('exam-calc-pane');
+    if (calcPane && target && calcPane.contains(target)) return false;
     const examScreen = el('screen-exam');
     return Boolean(examScreen && !examScreen.classList.contains('hidden') && (!target || examScreen.contains(target)));
   };
@@ -1447,6 +1536,7 @@ async function submitExam(isCutoff = false, reason = '') {
   clearInterval(state.syncHandle);
   clearTimeout(state.syncDebounceHandle);
   if (state.previewMode) {
+    applyCalculatorPermission(false);
     el('screen-exam').classList.add('hidden');
     hideExamHud();
     el('screen-done').classList.remove('hidden');
@@ -1501,6 +1591,7 @@ async function submitExam(isCutoff = false, reason = '') {
   setSyncBanner('');
   clearLocalDraft(state.attempt ? state.attempt.id : null);
   clearActiveExamResume();
+  applyCalculatorPermission(false);
   el('screen-exam').classList.add('hidden');
   hideExamHud();
   el('cheat-banner').classList.add('hidden');
@@ -1826,6 +1917,7 @@ async function executeExamStart(payload, autoResume) {
 
     if (res.attempt.status !== 'in_progress') {
       clearActiveExamResume();
+      applyCalculatorPermission(false);
       el('screen-login').classList.add('hidden');
       setExamHomeLinkVisible(false);
       if (el('screen-gate')) el('screen-gate').classList.add('hidden');
@@ -1871,6 +1963,7 @@ async function executeExamStart(payload, autoResume) {
     setExamHomeLinkVisible(false);
     if (el('screen-gate')) el('screen-gate').classList.add('hidden');
     el('screen-exam').classList.remove('hidden');
+    applyCalculatorPermission(Boolean(res.exam && res.exam.allow_calculator));
     showViolationBanner();
 
     setupAntiCheatListeners();
@@ -1882,6 +1975,7 @@ async function executeExamStart(payload, autoResume) {
     state.syncHandle = setInterval(() => syncProgress(), 30000);
   } catch (err) {
     stopGateTimer();
+    applyCalculatorPermission(false);
     if (el('screen-gate')) el('screen-gate').classList.add('hidden');
     el('screen-login').classList.remove('hidden');
     setExamHomeLinkVisible(true);
@@ -1994,6 +2088,8 @@ el('btn-start').onclick = () => startExamFlow();
 el('btn-prev').onclick = () => openQuestionAt(state.currentIndex - 1);
 el('btn-next').onclick = () => openQuestionAt(state.currentIndex + 1);
 el('btn-camera').onclick = handleCameraCapture;
+if (el('btn-toggle-calc')) el('btn-toggle-calc').onclick = () => toggleExamCalculator();
+if (el('calc-backdrop')) el('calc-backdrop').onclick = () => toggleExamCalculator(false);
 el('btn-submit').onclick = () => requestSubmitConfirmation();
 if (el('btn-submit-cancel')) {
   el('btn-submit-cancel').onclick = () => hideSubmitConfirmation();
@@ -2085,6 +2181,7 @@ async function initTeacherPreview() {
     el('screen-login').classList.add('hidden');
     setExamHomeLinkVisible(false);
     el('screen-exam').classList.remove('hidden');
+    applyCalculatorPermission(Boolean(data.exam && data.exam.allow_calculator));
     startCountdownTimer();
     prefetchExamDiagrams(state.questions.map((q) => q.diagram_url));
     openQuestionAt(0);

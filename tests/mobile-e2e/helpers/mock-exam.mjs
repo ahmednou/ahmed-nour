@@ -127,9 +127,12 @@ export async function assertNoHorizontalOverflow(page, label = '') {
   ).toBeLessThanOrEqual(metrics.innerWidth);
 }
 
-export async function installExamMocks(page, baseOrigin = 'http://127.0.0.1:4173') {
+export async function installExamMocks(page, baseOriginOrOpts = 'http://127.0.0.1:4173', maybeOpts = {}) {
+  const baseOrigin = typeof baseOriginOrOpts === 'string' ? baseOriginOrOpts : 'http://127.0.0.1:4173';
+  const opts = typeof baseOriginOrOpts === 'object' && baseOriginOrOpts !== null ? baseOriginOrOpts : (maybeOpts || {});
   const tracker = {
     offline: false,
+    allowCalculator: Boolean(opts.allowCalculator),
     authCalls: [],
     syncCalls: [],
     uploadUrlCalls: [],
@@ -189,7 +192,8 @@ export async function installExamMocks(page, baseOrigin = 'http://127.0.0.1:4173
             id: MOCK_EXAM_ID,
             title: 'امتحان تجريبي — اختبارات الفوضى والموبايل',
             duration_minutes: 60,
-            max_cheat_exits: 3
+            max_cheat_exits: 3,
+            allow_calculator: Boolean(tracker.allowCalculator)
           },
           attempt: {
             id: MOCK_ATTEMPT_ID,
@@ -230,6 +234,7 @@ export async function installExamMocks(page, baseOrigin = 'http://127.0.0.1:4173
           server_now: new Date().toISOString(),
           cheat_exit_count: 0,
           max_cheat_exits: 3,
+          allow_calculator: Boolean(tracker.allowCalculator),
           force_submit: false
         })
       });

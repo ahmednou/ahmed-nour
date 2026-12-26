@@ -13,22 +13,23 @@
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#0b2545">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <link rel="stylesheet" href="assets/exam/exam.css?v=20261225a">
+  <link rel="stylesheet" href="assets/exam/exam.css?v=20261225b">
 </head>
 <body class="exam-body">
   <div class="exam-shell">
     <div id="exam-chrome" class="exam-chrome">
       <header class="exam-topbar">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;">
-          <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+          <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
             <img src="assets/logo.png" alt="شعار أ/ أحمد نورالدين — بنيان الرياضيات" class="topbar-logo">
             <div style="min-width:0;">
               <div id="hdr-title" style="font-weight:900;font-size:0.92rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">امتحان الرياضيات</div>
               <div id="hdr-student" style="font-size:0.74rem;color:#cbd5e1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">أ/ أحمد نورالدين • بنيان الرياضيات</div>
             </div>
           </div>
-          <div style="display:flex;align-items:center;gap:6px;">
+          <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
             <a id="btn-exam-home" href="index.html" class="topbar-home-link">الرئيسية</a>
+            <button id="btn-toggle-calc" type="button" class="topbar-calc-btn hidden" aria-expanded="false">🧮 الآلة الحاسبة</button>
             <span id="fs-status-badge" class="fs-badge hidden">🔒 مراقَب</span>
           </div>
         </div>
@@ -200,68 +201,75 @@
     </section>
 
     <!-- Screen 2: Active Exam -->
-    <section id="screen-exam" class="hidden">
-      <div id="q-stepper-filters" class="exam-stepper-filters">
-        <button type="button" class="filter-pill active" data-sfilter="all">الكل</button>
-        <button type="button" class="filter-pill" data-sfilter="unsolved">لم يُحل بعد</button>
-      </div>
-      <div id="q-stepper" class="q-stepper"></div>
-
-      <div class="exam-card">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <strong id="q-label" style="color:var(--primary);">سؤال ١</strong>
-          <span id="q-points" class="badge badge-warn"></span>
+    <div id="exam-workspace" class="exam-workspace">
+      <section id="screen-exam" class="hidden">
+        <div id="q-stepper-filters" class="exam-stepper-filters">
+          <button type="button" class="filter-pill active" data-sfilter="all">الكل</button>
+          <button type="button" class="filter-pill" data-sfilter="unsolved">لم يُحل بعد</button>
         </div>
+        <div id="q-stepper" class="q-stepper"></div>
 
-        <canvas id="q-canvas" class="question-canvas"></canvas>
-
-        <!-- MCQ choices -->
-        <div id="q-choices" class="choice-list hidden"></div>
-
-        <!-- Fill-in-the-blank structured math template -->
-        <div id="q-template-wrap" class="hidden">
-          <div id="q-template-hint" style="font-size:0.82rem;font-weight:800;color:var(--slate-700);margin-top:10px;">
-            اكتب الناتج النهائي داخل الخانات (أرقام أو الرموز − . ٫ / √ π):
+        <div class="exam-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <strong id="q-label" style="color:var(--primary);">سؤال ١</strong>
+            <span id="q-points" class="badge badge-warn"></span>
           </div>
-          <div id="q-template" class="template-row"></div>
-          <div id="q-math-keypad" class="math-keypad"></div>
-          <p id="q-template-error" class="inline-error hidden"></p>
+
+          <canvas id="q-canvas" class="question-canvas"></canvas>
+
+          <!-- MCQ choices -->
+          <div id="q-choices" class="choice-list hidden"></div>
+
+          <!-- Fill-in-the-blank structured math template -->
+          <div id="q-template-wrap" class="hidden">
+            <div id="q-template-hint" style="font-size:0.82rem;font-weight:800;color:var(--slate-700);margin-top:10px;">
+              اكتب الناتج النهائي داخل الخانات (أرقام أو الرموز − . ٫ / √ π):
+            </div>
+            <div id="q-template" class="template-row"></div>
+            <div id="q-math-keypad" class="math-keypad"></div>
+            <p id="q-template-error" class="inline-error hidden"></p>
+          </div>
+
+          <!-- In-page camera + crop box -->
+          <div id="q-photo-wrap" style="margin-top:14px;">
+            <button id="btn-camera" type="button" class="btn-secondary" style="width:100%;">
+              📷 تصوير خطوات الحل وتحديد الإجابة
+            </button>
+            <p id="q-photo-error" class="inline-error hidden"></p>
+            <div id="q-photo-preview" class="photo-preview hidden">
+              <img id="q-photo-img" alt="معاينة خطوات الحل">
+              <div id="q-photo-meta" style="font-size:0.78rem;font-weight:700;color:#065f46;"></div>
+            </div>
+          </div>
+
+          <div id="q-status-hint" class="q-status-hint hidden" role="status"></div>
+
+          <div style="display:flex;gap:8px;margin-top:16px;">
+            <button id="btn-prev" type="button" class="btn-secondary" style="flex:1;">السابق</button>
+            <button id="btn-next" type="button" class="btn-primary" style="flex:1;">التالي</button>
+          </div>
         </div>
 
-        <!-- In-page camera + crop box -->
-        <div id="q-photo-wrap" style="margin-top:14px;">
-          <button id="btn-camera" type="button" class="btn-secondary" style="width:100%;">
-            📷 تصوير خطوات الحل وتحديد الإجابة
+        <div style="padding:12px 14px 28px;">
+          <p id="submit-error" style="color:var(--rose);font-weight:800;font-size:0.85rem;margin-bottom:8px;"></p>
+          <div id="submit-confirm-box" class="hidden" role="alertdialog" aria-labelledby="submit-confirm-msg" style="background:#fef3c7;border:2px solid #d97706;border-radius:12px;padding:12px;margin-bottom:10px;">
+            <p id="submit-confirm-msg" style="font-size:0.9rem;font-weight:800;color:#78350f;margin-bottom:10px;line-height:1.6;">هل أنت متأكد من تسليم الامتحان وإنهاء المحاولة؟ لا يمكن التعديل بعد التسليم.</p>
+            <div style="display:flex;gap:8px;">
+              <button id="btn-submit-confirm" type="button" class="btn-primary" style="flex:1;min-height:46px;background:var(--success-dark);">نعم، سلّم الامتحان الآن ✓</button>
+              <button id="btn-submit-cancel" type="button" class="btn-secondary" style="flex:1;min-height:46px;">رجوع للمراجعة</button>
+            </div>
+          </div>
+          <button id="btn-submit" type="button" class="btn-primary" style="background:var(--success-dark);">
+            تسليم الامتحان وإنهاء المحاولة ✓
           </button>
-          <p id="q-photo-error" class="inline-error hidden"></p>
-          <div id="q-photo-preview" class="photo-preview hidden">
-            <img id="q-photo-img" alt="معاينة خطوات الحل">
-            <div id="q-photo-meta" style="font-size:0.78rem;font-weight:700;color:#065f46;"></div>
-          </div>
         </div>
+      </section>
 
-        <div id="q-status-hint" class="q-status-hint hidden" role="status"></div>
-
-        <div style="display:flex;gap:8px;margin-top:16px;">
-          <button id="btn-prev" type="button" class="btn-secondary" style="flex:1;">السابق</button>
-          <button id="btn-next" type="button" class="btn-primary" style="flex:1;">التالي</button>
-        </div>
-      </div>
-
-      <div style="padding:12px 14px 28px;">
-        <p id="submit-error" style="color:var(--rose);font-weight:800;font-size:0.85rem;margin-bottom:8px;"></p>
-        <div id="submit-confirm-box" class="hidden" role="alertdialog" aria-labelledby="submit-confirm-msg" style="background:#fef3c7;border:2px solid #d97706;border-radius:12px;padding:12px;margin-bottom:10px;">
-          <p id="submit-confirm-msg" style="font-size:0.9rem;font-weight:800;color:#78350f;margin-bottom:10px;line-height:1.6;">هل أنت متأكد من تسليم الامتحان وإنهاء المحاولة؟ لا يمكن التعديل بعد التسليم.</p>
-          <div style="display:flex;gap:8px;">
-            <button id="btn-submit-confirm" type="button" class="btn-primary" style="flex:1;min-height:46px;background:var(--success-dark);">نعم، سلّم الامتحان الآن ✓</button>
-            <button id="btn-submit-cancel" type="button" class="btn-secondary" style="flex:1;min-height:46px;">رجوع للمراجعة</button>
-          </div>
-        </div>
-        <button id="btn-submit" type="button" class="btn-primary" style="background:var(--success-dark);">
-          تسليم الامتحان وإنهاء المحاولة ✓
-        </button>
-      </div>
-    </section>
+      <aside id="exam-calc-pane" class="exam-calc-pane hidden" aria-label="الآلة الحاسبة العلمية">
+        <div id="exam-calc-host"></div>
+      </aside>
+    </div>
+    <div id="calc-backdrop" class="calc-backdrop hidden"></div>
 
     <!-- Screen 3: Submitted / Confirmed -->
     <section id="screen-done" class="exam-card hidden" style="text-align:center;">
@@ -276,7 +284,7 @@
   </div>
   <div id="exam-confetti-layer" class="confetti-layer hidden"></div>
 
-  <script type="module" src="assets/exam/student.js?v=20261225a"></script>
+  <script type="module" src="assets/exam/student.js?v=20261225b"></script>
   <script>if ('serviceWorker' in navigator) { navigator.serviceWorker.register('./sw.js').catch(function () {}); }</script>
 </body>
 </html>
