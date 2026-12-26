@@ -37,6 +37,18 @@ function dataUrlToBlob(dataUrl) {
   }
 }
 
+function getAdaptiveCompressionOptions() {
+  var conn = typeof navigator !== 'undefined' && navigator
+    ? (navigator.connection || navigator.mozConnection || navigator.webkitConnection || null)
+    : null;
+  var eff = conn && conn.effectiveType ? String(conn.effectiveType).toLowerCase() : '';
+  var slow = Boolean(conn && (conn.saveData === true || eff === 'slow-2g' || eff === '2g'));
+  if (slow) {
+    return { maxEdge: 1200, quality: 0.68 };
+  }
+  return { maxEdge: 1500, quality: 0.76 };
+}
+
 function compressCroppedCanvas(sourceCanvas, crop, maxEdge = 1500, quality = 0.76) {
   const { width, height } = computeOutputImageSize(crop.w, crop.h, maxEdge);
   const out = document.createElement('canvas');
@@ -440,7 +452,8 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
     setCamError('');
     confirmBtn.disabled = true;
     confirmBtn.textContent = 'جاري تجهيز الصورة...';
-    const result = await compressCroppedCanvas(sourceCanvas, crop);
+    const comp = getAdaptiveCompressionOptions();
+    const result = await compressCroppedCanvas(sourceCanvas, crop, comp.maxEdge, comp.quality);
     if (!result || !result.ok) {
       confirmBtn.disabled = false;
       confirmBtn.textContent = 'اعتماد القص والحفظ ✓';

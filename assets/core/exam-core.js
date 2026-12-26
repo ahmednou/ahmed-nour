@@ -1094,7 +1094,7 @@ export async function fetchWithRetry(url, options, retryOpts) {
   const rawTimeout = Number(rOpts.timeoutMs);
   const timeoutMs = rOpts.timeoutMs != null && Number.isFinite(rawTimeout) && rawTimeout > 0
     ? rawTimeout
-    : 15000;
+    : 25000;
   const baseDelayMs = rOpts.baseDelayMs != null ? rOpts.baseDelayMs : 350;
   const maxDelayMs = rOpts.maxDelayMs != null ? rOpts.maxDelayMs : 3000;
   const useJitter = rOpts.jitter !== false;
@@ -1133,11 +1133,11 @@ export async function fetchWithRetry(url, options, retryOpts) {
       return res;
     }
 
-    if (res && res.body && typeof res.body.cancel === 'function') {
+    if (res && typeof res.text === 'function') {
       try {
-        res.body.cancel();
-      } catch (_cancelErr) {
-        // ignore stream cancel errors
+        res.text().then(function () {}, function () {});
+      } catch (_drainErr) {
+        // ignore body drain errors
       }
     }
 
