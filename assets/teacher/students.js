@@ -5,8 +5,8 @@ import {
   validateStudentPhones,
   normalizeArabicName,
   classifyAttemptLifecycle
-} from '../core/exam-core.js?v=20261226n';
-import { EGYPT_GRADES, getGradeLabel } from '../core/grades.js?v=20261226n';
+} from '../core/exam-core.js?v=20261227a';
+import { EGYPT_GRADES, getGradeLabel } from '../core/grades.js?v=20261227a';
 
 const el = (id) => document.getElementById(id);
 let profileModalSeq = 0;

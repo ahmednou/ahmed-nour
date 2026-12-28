@@ -17,7 +17,7 @@ import {
   matrixOp,
   vectorOp,
   buildFunctionTable
-} from './calc-engine.js?v=20261226n';
+} from './calc-engine.js?v=20261227a';
 
 function ltrIso(text) {
   return '<span dir="ltr" style="unicode-bidi:isolate;">' + escapeHtml(text) + '</span>';
@@ -779,6 +779,7 @@ export function mountCalculator991(containerEl, opts) {
   var state = buildDefaultState();
   var destroyed = false;
   var insertFeedbackTimer = null;
+  var copyFeedbackTimer = null;
   var COMP_TOOLS_ONLY_MSG = '\u2066CALC / d/dx / ∫ / SOLVE\u2069 متاح في وضع \u2066COMP\u2069 فقط';
 
   var rootEl = document.createElement('section');
@@ -2303,13 +2304,31 @@ export function mountCalculator991(containerEl, opts) {
     }
     if (action === 'copy') {
       var txt = getPlainCopyText();
+      var prev = '📋 نسخ الناتج';
+      if (!txt) {
+        if (copyBtn) {
+          if (copyFeedbackTimer) clearTimeout(copyFeedbackTimer);
+          copyBtn.classList.remove('is-copied');
+          copyBtn.textContent = 'لا يوجد ناتج للنسخ';
+          copyFeedbackTimer = setTimeout(function () {
+            copyFeedbackTimer = null;
+            if (!destroyed && copyBtn) copyBtn.textContent = prev;
+          }, 1800);
+        }
+        return;
+      }
       copyTextSafe(txt).then(function (ok) {
         if (destroyed || !copyBtn) return;
-        var prev = '📋 نسخ الناتج';
+        if (copyFeedbackTimer) clearTimeout(copyFeedbackTimer);
+        copyBtn.classList.toggle('is-copied', Boolean(ok));
         copyBtn.textContent = ok ? '✓ تم النسخ' : '⚠️ تعذر النسخ';
-        setTimeout(function () {
-          if (!destroyed && copyBtn) copyBtn.textContent = prev;
-        }, 1200);
+        copyFeedbackTimer = setTimeout(function () {
+          copyFeedbackTimer = null;
+          if (!destroyed && copyBtn) {
+            copyBtn.classList.remove('is-copied');
+            copyBtn.textContent = prev;
+          }
+        }, 2200);
       });
       return;
     }
@@ -2668,7 +2687,15 @@ export function mountCalculator991(containerEl, opts) {
       clearTimeout(insertFeedbackTimer);
       insertFeedbackTimer = null;
     }
+    if (copyFeedbackTimer) {
+      clearTimeout(copyFeedbackTimer);
+      copyFeedbackTimer = null;
+    }
     if (insertBtn) insertBtn.textContent = '📥 إدخال في خانة الحل';
+    if (copyBtn) {
+      copyBtn.classList.remove('is-copied');
+      copyBtn.textContent = '📋 نسخ الناتج';
+    }
     state = buildDefaultState();
     renderWorkspace();
     renderAll();
@@ -2680,6 +2707,10 @@ export function mountCalculator991(containerEl, opts) {
     if (insertFeedbackTimer) {
       clearTimeout(insertFeedbackTimer);
       insertFeedbackTimer = null;
+    }
+    if (copyFeedbackTimer) {
+      clearTimeout(copyFeedbackTimer);
+      copyFeedbackTimer = null;
     }
     rootEl.removeEventListener('click', onRootClick);
     rootEl.removeEventListener('input', onRootInput);

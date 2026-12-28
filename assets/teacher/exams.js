@@ -1,7 +1,7 @@
-import { escapeHtml, normalizeExamShortCode, normalizeMaxCheatExits, classifyExamScheduleStatus } from '../core/exam-core.js?v=20261226n';
-import { renderMathInlineHtml, renderModelAnswerBlocksHtml } from '../core/math-html.js?v=20261226n';
-import { EGYPT_GRADES } from '../core/grades.js?v=20261226n';
-import { openExamCalendarPicker, formatTriggerDateAr } from './calendar-picker.js?v=20261226n';
+import { escapeHtml, normalizeExamShortCode, normalizeMaxCheatExits, classifyExamScheduleStatus } from '../core/exam-core.js?v=20261227a';
+import { renderMathInlineHtml, renderModelAnswerBlocksHtml } from '../core/math-html.js?v=20261227a';
+import { EGYPT_GRADES } from '../core/grades.js?v=20261227a';
+import { openExamCalendarPicker, formatTriggerDateAr } from './calendar-picker.js?v=20261227a';
 
 const el = (id) => document.getElementById(id);
 let previewSeq = 0;

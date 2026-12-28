@@ -643,7 +643,7 @@ export function formatPointsAr(points) {
 }
 
 export function sanitizeMathInput(raw) {
-  return String(raw != null ? raw : '').replace(/[^0-9٠-٩\-−.,٫\/√π]/g, '');
+  return String(raw != null ? raw : '').replace(/[^0-9٠-٩\-−.,٫\/:√π]/g, '');
 }
 
 export function isEquationTemplatePart(part) {
@@ -653,7 +653,7 @@ export function isEquationTemplatePart(part) {
 }
 
 export function sanitizeEquationInput(raw) {
-  return String(raw != null ? raw : '').replace(/[^0-9٠-٩سصعكلمن+\-−×*/=^²³().,٫√π\s]/g, '');
+  return String(raw != null ? raw : '').replace(/[^0-9٠-٩سصعكلمن+\-−×*/=:^²³().,٫√π\s]/g, '');
 }
 
 export function normalizeMathInput(raw) {
@@ -1831,4 +1831,192 @@ export function validatePortalLoginInput(rawIdentifier, rawSecret) {
     };
   }
   return { ok: false, kind: 'unknown', identifier: '', secret: '', error: 'اكتب رقم هاتفك المصري أو بريد المعلم الإلكتروني.' };
+}
+
+const SENIOR_GRADE_VALUES = [
+  '1s', '2s', '3s',
+  '١ث', '٢ث', '٣ث',
+  'الصف الأول الثانوي', 'الصف الثاني الثانوي', 'الصف الثالث الثانوي'
+];
+
+export function isSeniorGrade(gradeLevel) {
+  const s = String(gradeLevel != null ? gradeLevel : '').trim();
+  return SENIOR_GRADE_VALUES.indexOf(s) !== -1;
+}
+
+export function shouldShowStudentOnboarding(student, localCompletedAt) {
+  if (!student || !student.id) return false;
+  if (student.onboarding_completed_at) return false;
+  if (localCompletedAt) return false;
+  return true;
+}
+
+export function getOnboardingTourSteps(gender, gradeLevel) {
+  const isF = gender === 'female';
+  const senior = isSeniorGrade(gradeLevel);
+
+  const toolItems = [];
+  if (senior) {
+    toolItems.push({
+      icon: '🧮',
+      text: isF
+        ? 'آلة حاسبة علمية <span class="math-expr" dir="ltr">991 ES</span> متاحة لكِ للتدريب وداخل الامتحانات المسموح بها.'
+        : 'آلة حاسبة علمية <span class="math-expr" dir="ltr">991 ES</span> متاحة لك للتدريب وداخل الامتحانات المسموح بها.',
+      isLocked: false
+    });
+  }
+  toolItems.push({
+    icon: '🔒',
+    text: 'قسم الدروس التفاعلية قيد التجهيز وسيُفتح قريباً لجميع الصفوف.',
+    isLocked: true
+  });
+  toolItems.push({
+    icon: '🧭',
+    text: isF
+      ? 'يمكنكِ إعادة هذه الجولة أو تغيير الشكل واللون من زر «هويتي» و«جولة بالموقع» أعلى صفحتكِ.'
+      : 'يمكنك إعادة هذه الجولة أو تغيير الشكل واللون من زر «هويتي» و«جولة بالموقع» أعلى صفحتك.',
+    isLocked: false
+  });
+
+  return [
+    {
+      id: 'exam_and_results',
+      icon: '📝',
+      title: isF ? 'الامتحان ودرجتكِ' : 'الامتحان ودرجتك',
+      sub: isF
+        ? 'كل ما تحتاجينه لبدء الامتحان ومراجعة نتيجتكِ وملاحظات المعلم.'
+        : 'كل ما تحتاجه لبدء الامتحان ومراجعة نتيجتك وملاحظات المعلم.',
+      items: [
+        {
+          icon: '✅',
+          text: isF
+            ? 'قبل البداية ستظهر لكِ قواعد الامتحان والمؤقّت بوضوح حتى تكوني جاهزة.'
+            : 'قبل البداية ستظهر لك قواعد الامتحان والمؤقّت بوضوح حتى تكون جاهزاً.',
+          isLocked: false
+        },
+        {
+          icon: '🛡️',
+          text: isF
+            ? 'ابقي داخل صفحة الامتحان حتى التسليم — الخروج يحسب مخالفة ويكسر درع التركيز.'
+            : 'ابقَ داخل صفحة الامتحان حتى التسليم — الخروج يحسب مخالفة ويكسر درع التركيز.',
+          isLocked: false
+        },
+        {
+          icon: '🎙️',
+          text: isF
+            ? 'بعد اعتماد الدرجة، افتحي «سجلي» لمشاهدة نموذج الإجابة وملاحظات أ/ أحمد النصية والصوتية.'
+            : 'بعد اعتماد الدرجة، افتح «سجلي» لمشاهدة نموذج الإجابة وملاحظات أ/ أحمد النصية والصوتية.',
+          isLocked: false
+        }
+      ]
+    },
+    {
+      id: 'xp_and_tools',
+      icon: senior ? '🏆' : '🔒',
+      title: 'النقاط والأدوات',
+      sub: isF
+        ? 'حافظي على تركيزكِ لتتطوّر رتبتكِ، واعرفي أين تجدين أدواتكِ.'
+        : 'حافظ على تركيزك لتتطوّر رتبتك، واعرف أين تجد أدواتك.',
+      items: [
+        {
+          icon: '🏆',
+          text: isF
+            ? 'حل نظيف (<span class="math-expr">0 خروج</span>) يمنحكِ <span class="math-expr">النسبة% + 30 درع</span> ويرفع برواز صورتكِ حتى التاج الماسي.'
+            : 'حل نظيف (<span class="math-expr">0 خروج</span>) يمنحك <span class="math-expr">النسبة% + 30 درع</span> ويرفع برواز صورتك حتى التاج الماسي.',
+          isLocked: false
+        }
+      ].concat(toolItems)
+    }
+  ];
+}
+
+function toEasternArabicDigits(val) {
+  return String(val != null ? val : '').replace(/[0-9]/g, function (d) {
+    return ARABIC_DIGITS.charAt(Number(d));
+  });
+}
+
+function formatArabicCountUnit(n, singular, dual, plural, genitiveSingular) {
+  if (n === 1) return singular;
+  if (n === 2) return dual;
+  if (n >= 3 && n <= 10) return toEasternArabicDigits(n) + ' ' + plural;
+  return toEasternArabicDigits(n) + ' ' + (genitiveSingular || singular);
+}
+
+export function formatCountdownAr(msLeft) {
+  const totalSec = Math.max(0, Math.floor((Number(msLeft) || 0) / 1000));
+  if (totalSec <= 0) return 'انتهى الموعد';
+  const d = Math.floor(totalSec / 86400);
+  const h = Math.floor((totalSec % 86400) / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const sec = totalSec % 60;
+  const parts = [];
+  if (d > 0) parts.push(formatArabicCountUnit(d, 'يوم', 'يومان', 'أيام', 'يوماً'));
+  if (h > 0) parts.push(formatArabicCountUnit(h, 'ساعة', 'ساعتان', 'ساعات', 'ساعة'));
+  if (m > 0 || (d === 0 && h === 0 && sec === 0)) {
+    parts.push(formatArabicCountUnit(m, 'دقيقة', 'دقيقتان', 'دقائق', 'دقيقة'));
+  }
+  if (d === 0 && h === 0) {
+    parts.push(formatArabicCountUnit(sec, 'ثانية', 'ثانيتان', 'ثوانٍ', 'ثانية'));
+  }
+  return parts.join(' و');
+}
+
+export function buildDoneScreenCopy(opts) {
+  const o = opts || {};
+  const autoReason = o.autoReason || '';
+  const isCutoff = Boolean(o.isCutoff);
+  const answeredCount = Math.max(0, Math.floor(Number(o.answeredCount) || 0));
+  const totalCount = Math.max(0, Math.floor(Number(o.totalCount) || 0));
+  const photoCount = Math.max(0, Math.floor(Number(o.photoCount) || 0));
+  const cheatCount = Math.max(0, Math.floor(Number(o.cheatExitCount) || 0));
+  const limit = normalizeMaxCheatExits(o.maxCheatExits);
+
+  if (autoReason === 'cheat') {
+    return {
+      icon: '🚨',
+      title: '🚨 تم تسليم الامتحان تلقائياً',
+      message:
+        'تم تسجيل الحد الأقصى لمخالفات الخروج من شاشة الامتحان (' +
+        toEasternArabicDigits(limit) +
+        ')، وتم حفظ وتسليم إجاباتك الحالية للمعلم تلقائياً.',
+      shieldText: '💔 تم إيقاف نقاط الشرف لهذا الامتحان بسبب تجاوز حد الخروج.',
+      shieldWarn: true,
+      confetti: false
+    };
+  }
+
+  const summaryParts = [];
+  if (totalCount > 0) {
+    summaryParts.push('(' + toEasternArabicDigits(answeredCount) + ' من ' + toEasternArabicDigits(totalCount) + ' سؤال)');
+  }
+  if (photoCount > 0) {
+    summaryParts.push('مع ' + formatArabicCountUnit(photoCount, 'صورة خطوات', 'صورتَي خطوات', 'صور خطوات', 'صورة خطوات'));
+  }
+  const detailSuffix = summaryParts.length > 0 ? ' ' + summaryParts.join(' ') : '';
+  const msg = isCutoff
+    ? 'انتهى الوقت المحدد للامتحان وتم تسليم إجاباتك' + detailSuffix + ' تلقائياً — جاري التصحيح وفي انتظار تأكيد المعلم.'
+    : 'تم استلام إجاباتك' + detailSuffix + ' بنجاح — جاري التصحيح وستظهر النتيجة بعد مراجعة واعتماد المعلم.';
+
+  if (cheatCount === 0) {
+    return {
+      icon: '🛡️',
+      title: 'تم التسليم بنجاح — حل نظيف!',
+      message: msg,
+      shieldText: '🛡️ حافظت على درع التركيز! تُضاف +30 XP ونقاط درجتك والسلسلة فور مراجعة واعتماد أ/ أحمد.',
+      shieldWarn: false,
+      confetti: true
+    };
+  }
+  return {
+    icon: '✅',
+    title: 'تم التسليم بنجاح',
+    message: msg,
+    shieldText:
+      'تم تسجيل خروج ' +
+      toEasternArabicDigits(cheatCount) +
+      ' مرة أثناء الامتحان — حافظ على ٠ خروج في الامتحان القادم لحماية درعك ونقاط الشرف.',
+    shieldWarn: true,
+    confetti: false
+  };
 }

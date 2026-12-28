@@ -13,6 +13,7 @@ Catalog of all architecture specs and execution plans under `docs/superpowers/`.
 - [2026-12-25 — Allow Unanswered Exam Submission](superpowers/specs/2026-12-25-allow-unanswered-submit-design.md)
 - [2026-12-25 — Brand Identity (`بنيان الرياضيات`)](superpowers/specs/2026-12-25-brand-identity-design.md)
 - [2026-12-25 — Focused `1ث–3ث` 991 ES Scientific Calculator](superpowers/specs/2026-12-25-scientific-calculator-design.md)
+- [2026-12-27 — Student Onboarding & Profile Personalization](superpowers/specs/2026-12-27-student-onboarding-design.md)
 
 ## Implementation Plans (`docs/superpowers/plans/`)
 - [2026-12-16 — Teacher Tinder Grading](superpowers/plans/2026-12-16-teacher-tinder-grading.md)
@@ -26,3 +27,4 @@ Catalog of all architecture specs and execution plans under `docs/superpowers/`.
 - [2026-12-25 — Allow Unanswered Exam Submission](superpowers/plans/2026-12-25-allow-unanswered-submit.md)
 - [2026-12-25 — Brand Identity Rollout](superpowers/plans/2026-12-25-brand-identity-rollout.md)
 - [2026-12-25 — Focused `1ث–3ث` 991 ES Scientific Calculator](superpowers/plans/2026-12-25-scientific-calculator.md)
+- [2026-12-27 — Student Onboarding & Profile Personalization](superpowers/plans/2026-12-27-student-onboarding.md)

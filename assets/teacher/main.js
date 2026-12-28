@@ -1,12 +1,12 @@
-import { EXAM_CONFIG } from '../core/config.js?v=20261226n';
+import { EXAM_CONFIG } from '../core/config.js?v=20261227a';
 import {
   escapeHtml,
   classifyAttemptLifecycle,
   classifyExamScheduleStatus,
   selectCommandCenterExams
-} from '../core/exam-core.js?v=20261226n';
+} from '../core/exam-core.js?v=20261227a';
 
-const MODULE_VER = '20261226n';
+const MODULE_VER = '20261227a';
 let supabase = null;
 let supabasePromise = null;
 let authInitialized = false;

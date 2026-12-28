@@ -15,12 +15,12 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <link rel="preconnect" href="https://vwllrylmwvazedvyakfz.supabase.co" crossorigin>
   <link rel="dns-prefetch" href="https://vwllrylmwvazedvyakfz.supabase.co">
-  <link rel="modulepreload" href="assets/exam/student-dash.js?v=20261226n">
-  <link rel="modulepreload" href="assets/core/config.js?v=20261226n">
-  <link rel="modulepreload" href="assets/core/exam-core.js?v=20261226n">
-  <link rel="modulepreload" href="assets/core/math-html.js?v=20261226n">
-  <link rel="modulepreload" href="assets/core/grades.js?v=20261226n">
-  <link rel="stylesheet" href="assets/exam/exam.css?v=20261226n">
+  <link rel="modulepreload" href="assets/exam/student-dash.js?v=20261227a">
+  <link rel="modulepreload" href="assets/core/config.js?v=20261227a">
+  <link rel="modulepreload" href="assets/core/exam-core.js?v=20261227a">
+  <link rel="modulepreload" href="assets/core/math-html.js?v=20261227a">
+  <link rel="modulepreload" href="assets/core/grades.js?v=20261227a">
+  <link rel="stylesheet" href="assets/exam/exam.css?v=20261227a">
 </head>
 <body class="exam-body">
   <div class="exam-shell bp-surface">
@@ -48,6 +48,7 @@
       <form id="dash-login-form">
         <label class="field-label" for="dash-phone">رقم الهاتف المسجّل (الطالب أو ولي الأمر)</label>
         <input id="dash-phone" class="exam-input math-ltr" type="tel" inputmode="tel" required>
+        <div class="phone-change-row"><button type="button" id="btn-dash-change-phone" class="phone-change-btn hidden">تغيير الرقم</button></div>
 
         <label class="field-label" for="dash-pin">الكود السري</label>
         <input id="dash-pin" class="exam-input math-ltr" type="password" inputmode="numeric" maxlength="6" required placeholder="••••">
@@ -62,11 +63,10 @@
       <!-- Tab 1: Home -->
       <div id="stu-pane-home" class="bp-pane-enter">
         <div id="dash-profile-card" style="margin:12px 14px 0;"></div>
-        <div style="margin:10px 14px 0;">
-          <a id="btn-stu-calc" href="calc.html" class="btn-secondary" style="display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:44px;text-decoration:none;">
-            <span>🧮 الآلة الحاسبة العلمية</span>
-            <span dir="ltr" style="unicode-bidi:isolate;">991 ES</span>
-          </a>
+        <div id="dash-tools-wrap"></div>
+        <div id="stu-lessons-wall-notice" class="lock-notice hidden" role="status">
+          <span>🔒 قسم الدروس التفاعلية قيد التجهيز وسيُفتح قريباً.</span>
+          <button type="button" class="lock-notice-close" id="btn-close-lessons-wall">حسناً</button>
         </div>
         <div id="dash-retakes-wrap" style="padding:0 14px;"></div>
         <div id="dash-available-wrap"></div>
@@ -116,9 +116,13 @@
         <div id="stu-sheet-body"></div>
       </div>
     </div>
+
+    <!-- Student Onboarding Overlay -->
+    <div id="stu-onboarding-backdrop" class="ob-backdrop hidden" role="dialog" aria-modal="true" aria-label="جولة الترحيب وتخصيص الحساب"></div>
+    <div id="stu-toast" class="ob-toast hidden" role="status" aria-live="polite"></div>
   </div>
 
-  <script type="module" src="assets/exam/student-dash.js?v=20261226n"></script>
+  <script type="module" src="assets/exam/student-dash.js?v=20261227a"></script>
   <script>if ('serviceWorker' in navigator) { navigator.serviceWorker.register('./sw.js').catch(function () {}); }</script>
 </body>
 </html>

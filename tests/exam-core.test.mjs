@@ -95,7 +95,12 @@ import {
   validatePortalLoginInput,
   buildSubmitConfirmMessageAr,
   computeRetryDelayMs,
-  fetchWithRetry
+  fetchWithRetry,
+  isSeniorGrade,
+  shouldShowStudentOnboarding,
+  getOnboardingTourSteps,
+  formatCountdownAr,
+  buildDoneScreenCopy
 } from '../assets/core/exam-core.js';
 import {
   renderMathInlineHtml,
@@ -1571,13 +1576,13 @@ test('student.js cache-busts exam-core.js import and exam.css keeps AA contrast 
   assert.match(examCss, /\.override-btn\.active-star\s*\{[^}]*color:\s*var\(--amber-dark\)/);
 });
 
-test('teacher.html & main.js use ?v=20261226n cache-busters, calc.html avoids offline claim, and lockOutReplacedSession has no duplicate call', () => {
+test('teacher.html & main.js use ?v=20261227a cache-busters, calc.html avoids offline claim, and lockOutReplacedSession has no duplicate call', () => {
   const teacherHtml = fs.readFileSync(new URL('../teacher.html', import.meta.url), 'utf8');
-  assert.match(teacherHtml, /assets\/teacher\/main\.js\?v=20261226n/);
+  assert.match(teacherHtml, /assets\/teacher\/main\.js\?v=20261227a/);
 
   const teacherMainJs = fs.readFileSync(new URL('../assets/teacher/main.js', import.meta.url), 'utf8');
-  assert.match(teacherMainJs, /\.\.\/core\/exam-core\.js\?v=20261226n/);
-  assert.match(teacherMainJs, /const MODULE_VER = '20261226n'/);
+  assert.match(teacherMainJs, /\.\.\/core\/exam-core\.js\?v=20261227a/);
+  assert.match(teacherMainJs, /const MODULE_VER = '20261227a'/);
   assert.match(teacherMainJs, /\.\/exams\.js\?v=\$\{MODULE_VER\}/);
 
   const calcHtml = fs.readFileSync(new URL('../calc.html', import.meta.url), 'utf8');
@@ -1673,4 +1678,91 @@ test('fetchWithRetry recovers from transient 503s and network errors while faili
   } finally {
     globalThis.fetch = origFetch;
   }
+});
+
+test('isSeniorGrade identifies 1s-3s grades across IDs, Arabic short codes, and full names', () => {
+  for (const g of ['1s', '2s', '3s', '١ث', '٢ث', '٣ث', 'الصف الأول الثانوي', 'الصف الثاني الثانوي', 'الصف الثالث الثانوي']) {
+    assert.equal(isSeniorGrade(g), true, `expected senior for ${g}`);
+  }
+  for (const g of ['4p', '5p', '6p', '1m', '2m', '3m', '٤ب', '٥ب', '٣ع', '', null, undefined]) {
+    assert.equal(isSeniorGrade(g), false, `expected non-senior for ${String(g)}`);
+  }
+});
+
+test('shouldShowStudentOnboarding respects both DB onboarding_completed_at and local fallback', () => {
+  assert.equal(shouldShowStudentOnboarding(null, null), false);
+  assert.equal(shouldShowStudentOnboarding({}, null), false);
+  assert.equal(shouldShowStudentOnboarding({ id: 'stu-1', onboarding_completed_at: null }, null), true);
+  assert.equal(shouldShowStudentOnboarding({ id: 'stu-1' }, ''), true);
+  assert.equal(shouldShowStudentOnboarding({ id: 'stu-1', onboarding_completed_at: '2026-12-27T10:00:00Z' }, null), false);
+  assert.equal(shouldShowStudentOnboarding({ id: 'stu-1', onboarding_completed_at: null }, '2026-12-27T10:00:00Z'), false);
+});
+
+test('getOnboardingTourSteps returns exactly 2 cards with full feminine Arabic and 1s-3s calculator gating', () => {
+  const fSenior = getOnboardingTourSteps('female', '3s');
+  assert.equal(fSenior.length, 2);
+  assert.equal(fSenior[0].id, 'exam_and_results');
+  assert.equal(fSenior[1].id, 'xp_and_tools');
+
+  const fText = JSON.stringify(fSenior);
+  assert.match(fText, /ابقي/);
+  assert.match(fText, /افتحي/);
+  assert.match(fText, /حافظي/);
+  assert.match(fText, /يمكنكِ/);
+  assert.doesNotMatch(fText, /ابقَ/);
+  assert.doesNotMatch(fText, /حتى تكون جاهزاً/);
+  assert.match(fText, /991 ES/);
+  assert.match(fText, /الدروس التفاعلية/);
+  assert.match(fText, /قيد التجهيز/);
+
+  const fJunior = getOnboardingTourSteps('female', '5p');
+  assert.equal(fJunior.length, 2);
+  const fJuniorText = JSON.stringify(fJunior);
+  assert.doesNotMatch(fJuniorText, /991 ES/);
+  assert.match(fJuniorText, /الدروس التفاعلية/);
+  assert.match(fJuniorText, /قيد التجهيز/);
+
+  const mSenior = getOnboardingTourSteps('male', '1s');
+  assert.equal(mSenior.length, 2);
+  const mText = JSON.stringify(mSenior);
+  assert.match(mText, /991 ES/);
+  assert.match(mText, /ابقَ/);
+});
+
+test('sanitizeMathInput preserves colon for ratios like 3:4 and ١:٢', () => {
+  assert.equal(sanitizeMathInput('٣:٤'), '٣:٤');
+  assert.equal(sanitizeMathInput('1:2'), '1:2');
+  assert.equal(sanitizeMathInput('س 3:4!'), '3:4');
+});
+
+test('formatCountdownAr formats clear Arabic days/hours/minutes/seconds', () => {
+  assert.equal(formatCountdownAr(0), 'انتهى الموعد');
+  assert.equal(formatCountdownAr((1 * 86400 + 19 * 3600 + 40 * 60) * 1000), 'يوم و١٩ ساعة و٤٠ دقيقة');
+  assert.equal(formatCountdownAr((2 * 86400 + 3 * 3600) * 1000), 'يومان و٣ ساعات');
+  assert.equal(formatCountdownAr((5 * 60 + 12) * 1000), '٥ دقائق و١٢ ثانية');
+});
+
+test('buildDoneScreenCopy omits photos claim when photoCount is 0 and avoids reserved XP wording', () => {
+  const noPhotos = buildDoneScreenCopy({
+    isCutoff: false,
+    answeredCount: 2,
+    totalCount: 20,
+    photoCount: 0,
+    cheatExitCount: 0,
+    maxCheatExits: 3
+  });
+  assert.doesNotMatch(noPhotos.message, /صور الخطوات/);
+  assert.match(noPhotos.message, /٢ من ٢٠ سؤال/);
+  assert.doesNotMatch(noPhotos.shieldText, /محجوزة/);
+  assert.match(noPhotos.shieldText, /فور مراجعة واعتماد/);
+
+  const withPhotos = buildDoneScreenCopy({
+    isCutoff: false,
+    answeredCount: 15,
+    totalCount: 20,
+    photoCount: 3,
+    cheatExitCount: 0,
+    maxCheatExits: 3
+  });
+  assert.match(withPhotos.message, /٣ صور خطوات/);
 });

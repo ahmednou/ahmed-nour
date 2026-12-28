@@ -119,13 +119,17 @@ serve(async (req) => {
 
     if (body.action === 'update_profile') {
       const patch = sanitizeStudentProfilePatch(body.profile ?? body);
-      if (Object.keys(patch).length > 0) {
+      const updatePayload: Record<string, unknown> = { ...patch };
+      if (body.complete_onboarding === true) {
+        updatePayload.onboarding_completed_at = new Date().toISOString();
+      }
+      if (Object.keys(updatePayload).length > 0) {
         const { error: profErr } = await admin
           .from('students')
-          .update(patch)
+          .update(updatePayload)
           .eq('id', student.id);
         if (profErr) throw profErr;
-        student = { ...student, ...patch };
+        student = { ...student, ...updatePayload };
       }
     }
 
@@ -203,11 +207,12 @@ serve(async (req) => {
       return jsonResponse({ ok: true, attempt_id: att.id, model_answers_unlocked: unlocked, items });
     }
 
-    const { data: profileRow } = await admin
+    const { data: profileRow, error: profileRowErr } = await admin
       .from('students')
-      .select('gender, dream_id, avatar_mode, avatar_icon, avatar_bg_id, hide_from_honor_board')
+      .select('gender, dream_id, avatar_mode, avatar_icon, avatar_bg_id, hide_from_honor_board, onboarding_completed_at')
       .eq('id', student.id)
       .maybeSingle();
+    if (profileRowErr) throw profileRowErr;
 
     const studentProfile = {
       gender: profileRow?.gender === 'female' ? 'female' : 'male',
@@ -215,7 +220,8 @@ serve(async (req) => {
       avatar_mode: profileRow?.avatar_mode === 'icon' ? 'icon' : 'initials',
       avatar_icon: profileRow?.avatar_icon ?? '🩺',
       avatar_bg_id: profileRow?.avatar_bg_id ?? 'navy',
-      hide_from_honor_board: Boolean(profileRow?.hide_from_honor_board)
+      hide_from_honor_board: Boolean(profileRow?.hide_from_honor_board),
+      onboarding_completed_at: profileRow?.onboarding_completed_at ?? null
     };
 
     const nowIso = new Date().toISOString();
@@ -477,7 +483,8 @@ serve(async (req) => {
         avatar_mode: studentProfile.avatar_mode,
         avatar_icon: studentProfile.avatar_icon,
         avatar_bg_id: studentProfile.avatar_bg_id,
-        hide_from_honor_board: studentProfile.hide_from_honor_board
+        hide_from_honor_board: studentProfile.hide_from_honor_board,
+        onboarding_completed_at: studentProfile.onboarding_completed_at
       },
       gamification,
       honor_board: honorBoard,

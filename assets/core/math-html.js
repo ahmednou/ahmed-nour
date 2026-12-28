@@ -1,4 +1,4 @@
-import { escapeHtml } from './exam-core.js?v=20261226n';
+import { escapeHtml } from './exam-core.js?v=20261227a';
 
 const AR_SQRT_SVG =
   '<svg class="sqrt-svg" viewBox="0 0 14 26" preserveAspectRatio="none" aria-hidden="true">' +

@@ -1,4 +1,4 @@
-import { EXAM_CONFIG } from './config.js?v=20261226n';
+import { EXAM_CONFIG } from './config.js?v=20261227a';
 import {
   detectLoginIdentifierKind,
   normalizeEgyptPhone,
@@ -10,8 +10,8 @@ import {
   safeStorageGet,
   safeStorageSet,
   safeStorageRemove
-} from './exam-core.js?v=20261226n';
-import { EGYPT_GRADES } from './grades.js?v=20261226n';
+} from './exam-core.js?v=20261227a';
+import { EGYPT_GRADES } from './grades.js?v=20261227a';
 
 const STUDENT_SESSION_KEY = 'exam_portal_student_session';
 const el = (id) => document.getElementById(id);
@@ -154,6 +154,19 @@ function init() {
   if (savedPhone) {
     el('portal-identifier').value = savedPhone;
     syncSecretPrompt();
+    const chgBtn = el('btn-portal-change-phone');
+    if (chgBtn) {
+      chgBtn.classList.remove('hidden');
+      chgBtn.onclick = () => {
+        safeStorageRemove(localStorage, 'exam_student_phone');
+        el('portal-identifier').value = '';
+        el('portal-secret').value = '';
+        el('portal-login-error').textContent = '';
+        syncSecretPrompt();
+        chgBtn.classList.add('hidden');
+        el('portal-identifier').focus();
+      };
+    }
   }
 
   el('portal-identifier').addEventListener('input', () => {
@@ -214,7 +227,8 @@ function init() {
 
     const btn = el('btn-portal-login');
     btn.disabled = true;
-    btn.textContent = 'جاري الدخول...';
+    btn.setAttribute('aria-busy', 'true');
+    btn.textContent = '⏳ جاري الدخول...';
 
     try {
       if (check.kind === 'teacher') {
@@ -248,6 +262,7 @@ function init() {
     } catch (err) {
       errEl.textContent = err.message || 'تعذر تسجيل الدخول.';
       btn.disabled = false;
+      btn.removeAttribute('aria-busy');
       btn.textContent = 'دخول ←';
     }
   });
@@ -285,7 +300,8 @@ function init() {
 
     const btn = el('btn-portal-register');
     btn.disabled = true;
-    btn.textContent = 'جاري إنشاء الحساب...';
+    btn.setAttribute('aria-busy', 'true');
+    btn.textContent = '⏳ جاري إنشاء الحساب...';
 
     try {
       await callStudentDashboard({
@@ -306,6 +322,7 @@ function init() {
     } catch (err) {
       errEl.textContent = err.message || 'تعذر إنشاء الحساب.';
       btn.disabled = false;
+      btn.removeAttribute('aria-busy');
       btn.innerHTML = 'إنشاء الحساب والدخول <span class="nowrap-arrow">لبروفايلي ←</span>';
     }
   });

@@ -1,10 +1,12 @@
-import { EXAM_CONFIG } from '../core/config.js?v=20261226n';
+import { EXAM_CONFIG } from '../core/config.js?v=20261227a';
 import {
   normalizeEgyptPhone,
   validateStudentPin,
   validateStudentPhones,
   validateFullNameAr,
   buildSubmitConfirmMessageAr,
+  buildDoneScreenCopy,
+  isAnswerSolved,
   getQuestionMissingReasonAr,
   shouldCountLeaveEvent,
   mergeAnswerWithDraft,
@@ -26,10 +28,10 @@ import {
   normalizeMaxCheatExits,
   shouldAutoSubmitForCheating,
   isLikelySplitScreen
-} from '../core/exam-core.js?v=20261226n';
-import { renderQuestionCanvas, prefetchExamDiagrams } from './canvas.js?v=20261226n';
-import { EGYPT_GRADES } from '../core/grades.js?v=20261226n';
-import { renderMathInlineHtml } from '../core/math-html.js?v=20261226n';
+} from '../core/exam-core.js?v=20261227a';
+import { renderQuestionCanvas, prefetchExamDiagrams } from './canvas.js?v=20261227a';
+import { EGYPT_GRADES } from '../core/grades.js?v=20261227a';
+import { renderMathInlineHtml } from '../core/math-html.js?v=20261227a';
 
 const { examId, examCode, isTeacherPreview } = parseExamLinkParams(window.location.search);
 const EXAM_RESUME_KEY = 'exam_active_session_v1';
@@ -433,7 +435,7 @@ function toggleExamCalculator(forceOpen) {
   if (state.calcLoadPromise) return;
 
   host.innerHTML = '<div style="padding:24px 12px;text-align:center;color:var(--slate-600,#475569);font-weight:800;font-size:0.9rem;">جاري تحميل الآلة الحاسبة...</div>';
-  state.calcLoadPromise = import('../core/calc-ui.js?v=20261226n')
+  state.calcLoadPromise = import('../core/calc-ui.js?v=20261227a')
     .then((mod) => {
       if (!state.allowCalculator || !state.calcOpen || !isExamScreenActive() || state.sessionReplaced || state.submitting) {
         if (!state.calcInstance && host) host.innerHTML = '';
@@ -1154,7 +1156,7 @@ function handleCameraCapture() {
     camBtn.textContent = '⏳ جاري تحميل الكاميرا...';
   }
 
-  state.cameraLoadPromise = import('./camera.js?v=20261226n')
+  state.cameraLoadPromise = import('./camera.js?v=20261227a')
     .then((mod) => {
       if (state.sessionReplaced || state.submitting || !isExamScreenActive() || !mod || typeof mod.openCameraCropModal !== 'function') {
         state.cameraModalOpen = false;
@@ -1162,6 +1164,7 @@ function handleCameraCapture() {
         return;
       }
       if (camBtn) camBtn.disabled = false;
+      updatePhotoSectionUI();
       mod.openCameraCropModal({
         onClose: () => {
           state.cameraModalOpen = false;
@@ -1318,7 +1321,9 @@ function setupAntiCheatListeners() {
       state.hiddenAtMs = Date.now();
       const curQ = state.questions[state.currentIndex];
       state.hiddenQuestionId = curQ && curQ.id != null ? curQ.id : null;
-      state.hiddenUsedPicker = state.cameraFallbackAtMs !== null;
+      const pickerFresh = state.cameraFallbackAtMs !== null && (Date.now() - state.cameraFallbackAtMs) < 60000;
+      if (!pickerFresh) state.cameraFallbackAtMs = null;
+      state.hiddenUsedPicker = pickerFresh;
       state.hiddenWasDocumentHidden = isHiddenNow;
     } else if (isHiddenNow) {
       state.hiddenWasDocumentHidden = true;
@@ -1338,6 +1343,7 @@ function setupAntiCheatListeners() {
     state.hiddenQuestionId = null;
     state.hiddenUsedPicker = false;
     state.hiddenWasDocumentHidden = false;
+    if (usedPicker) state.cameraFallbackAtMs = null;
 
     const awaySec = Math.max(1, Math.round(awayMs / 1000));
 
@@ -1675,40 +1681,32 @@ async function submitExam(isCutoff = false, reason = '') {
   const autoReason = reason || state.autoSubmitReason;
   const shieldBanner = el('done-shield-banner');
   const doneIcon = el('done-icon');
-  if (autoReason === 'cheat') {
-    if (doneIcon) doneIcon.textContent = '🚨';
-    el('done-title').textContent = '🚨 تم تسليم الامتحان تلقائياً';
-    el('done-msg').textContent =
-      'تم تسجيل الحد الأقصى لمخالفات الخروج من شاشة الامتحان (' +
-      toArabicDigits(normalizeMaxCheatExits(state.maxCheatExits)) +
-      ')، وتم حفظ وتسليم إجاباتك الحالية للمعلم تلقائياً.';
-    if (shieldBanner) {
-      shieldBanner.textContent = '💔 تم إيقاف نقاط الشرف لهذا الامتحان بسبب تجاوز حد الخروج.';
-      shieldBanner.className = 'shield-done-banner warn';
-    }
-  } else {
-    el('done-msg').textContent = isCutoff
-      ? 'انتهى الوقت المحدد للامتحان وتم تسليم الأسئلة التي قمت بحلها تلقائياً — جاري التصحيح وفي انتظار تأكيد المعلم.'
-      : 'تم استلام إجاباتك وصور الخطوات بنجاح — جاري التصحيح وستظهر النتيجة بعد تأكيد المعلم.';
-    if (state.cheatExitCount === 0) {
-      if (doneIcon) doneIcon.textContent = '🛡️';
-      el('done-title').textContent = 'تم التسليم بنجاح — حل نظيف!';
-      if (shieldBanner) {
-        shieldBanner.textContent = '🛡️ حافظت على درع التركيز! +30 XP محجوزة الآن، وتُضاف نقاط درجتك والسلسلة فور اعتماد أ/ أحمد.';
-        shieldBanner.className = 'shield-done-banner';
-      }
-      launchSubmitConfetti();
-    } else {
-      if (doneIcon) doneIcon.textContent = '✅';
-      if (shieldBanner) {
-        shieldBanner.textContent =
-          'تم تسجيل خروج ' +
-          toArabicDigits(state.cheatExitCount) +
-          ' مرة أثناء الامتحان — حافظ على ٠ خروج في الامتحان القادم لحماية درعك ونقاط الشرف.';
-        shieldBanner.className = 'shield-done-banner warn';
-      }
-    }
+  const totalCount = Array.isArray(state.questions) ? state.questions.length : 0;
+  let answeredCount = 0;
+  let photoCount = 0;
+  for (let i = 0; i < totalCount; i++) {
+    const q = state.questions[i];
+    const a = q && state.answers ? state.answers[q.id] : null;
+    if (q && isAnswerSolved(q, a)) answeredCount += 1;
+    if (a && (a.photo_path || a.has_local_photo)) photoCount += 1;
   }
+  const copy = buildDoneScreenCopy({
+    autoReason: autoReason,
+    isCutoff: isCutoff,
+    answeredCount: answeredCount,
+    totalCount: totalCount,
+    photoCount: photoCount,
+    cheatExitCount: state.cheatExitCount,
+    maxCheatExits: state.maxCheatExits
+  });
+  if (doneIcon) doneIcon.textContent = copy.icon;
+  el('done-title').textContent = copy.title;
+  el('done-msg').textContent = copy.message;
+  if (shieldBanner) {
+    shieldBanner.textContent = copy.shieldText;
+    shieldBanner.className = copy.shieldWarn ? 'shield-done-banner warn' : 'shield-done-banner';
+  }
+  if (copy.confetti) launchSubmitConfetti();
 }
 
 function launchSubmitConfetti() {
@@ -1760,6 +1758,17 @@ const savedPhone = safeStorageGet(localStorage, 'exam_student_phone');
 if (savedPhone) {
   el('inp-login-phone').value = savedPhone;
   setAuthMode('login');
+  const chgExamBtn = el('btn-exam-change-phone');
+  if (chgExamBtn) {
+    chgExamBtn.classList.remove('hidden');
+    chgExamBtn.onclick = () => {
+      safeStorageRemove(localStorage, 'exam_student_phone');
+      el('inp-login-phone').value = '';
+      el('inp-login-pin').value = '';
+      chgExamBtn.classList.add('hidden');
+      el('inp-login-phone').focus();
+    };
+  }
 }
 
 function showInAppCopyFeedback(msg) {
@@ -1950,11 +1959,13 @@ async function executeExamStart(payload, autoResume) {
   const gateBtn = el('btn-gate-start');
   if (startBtn) {
     startBtn.disabled = true;
-    startBtn.textContent = 'جاري الدخول...';
+    startBtn.setAttribute('aria-busy', 'true');
+    startBtn.textContent = '⏳ جاري الدخول...';
   }
   if (gateBtn) {
     gateBtn.disabled = true;
-    gateBtn.textContent = 'جاري فتح الامتحان...';
+    gateBtn.setAttribute('aria-busy', 'true');
+    gateBtn.textContent = '⏳ جاري فتح الامتحان...';
   }
 
   try {
@@ -2063,7 +2074,11 @@ async function executeExamStart(payload, autoResume) {
     }
     if (startBtn) {
       startBtn.disabled = false;
+      startBtn.removeAttribute('aria-busy');
       startBtn.textContent = 'متابعة لقراءة التعليمات ←';
+    }
+    if (gateBtn) {
+      gateBtn.removeAttribute('aria-busy');
     }
     updateGateStartButton();
   }

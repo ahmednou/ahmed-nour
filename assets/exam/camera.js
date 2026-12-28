@@ -1,4 +1,4 @@
-import { computeOutputImageSize, rotateCropRect90CW, isFrameMostlyBlack } from '../core/exam-core.js?v=20261226n';
+import { computeOutputImageSize, rotateCropRect90CW, isFrameMostlyBlack } from '../core/exam-core.js?v=20261227a';
 
 function isCanvasMostlyBlack(canvas) {
   if (!canvas || !canvas.width || !canvas.height) return false;
@@ -587,6 +587,12 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
   };
 
   if (navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function') {
+    let timedOut = false;
+    const camTimeout = setTimeout(() => {
+      if (closed || stream) return;
+      timedOut = true;
+      showNoCameraFallback(new Error('CameraTimeout'));
+    }, 6000);
     navigator.mediaDevices
       .getUserMedia({
         video: {
@@ -597,7 +603,8 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
         audio: false
       })
       .then((s) => {
-        if (closed) {
+        clearTimeout(camTimeout);
+        if (closed || timedOut) {
           if (s && typeof s.getTracks === 'function') {
             s.getTracks().forEach((t) => t.stop());
           }
@@ -619,7 +626,8 @@ export function openCameraCropModal({ onCropped, onFallbackStateChange, onClose 
         } catch (_e2) { /* ignore */ }
       })
       .catch((err) => {
-        if (closed) return;
+        clearTimeout(camTimeout);
+        if (closed || timedOut) return;
         showNoCameraFallback(err);
       });
   } else {

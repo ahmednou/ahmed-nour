@@ -1,4 +1,4 @@
-import { formatDurationAr, formatAttemptEventAr, escapeHtml } from '../core/exam-core.js?v=20261226n';
+import { formatDurationAr, formatAttemptEventAr, escapeHtml } from '../core/exam-core.js?v=20261227a';
 
 const el = (id) => document.getElementById(id);
 

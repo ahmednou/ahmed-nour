@@ -6,7 +6,7 @@ import {
   parseSupRuns,
   parseCanvasLineSegments,
   needsSegmentedCanvasDraw
-} from '../core/exam-core.js?v=20261226n';
+} from '../core/exam-core.js?v=20261227a';
 
 const MAIN_FONT = "700 20px 'Segoe UI', Tahoma, Cairo, sans-serif";
 const SUP_FONT = "700 13px 'Segoe UI', Tahoma, Cairo, sans-serif";

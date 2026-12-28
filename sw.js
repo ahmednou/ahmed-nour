@@ -5,7 +5,7 @@
 // - Exam diagram PNGs: cache-first in dedicated bunyan-diagrams cache.
 // - Static JS/CSS/images/manifest: cache-first in bunyan-static cache (exact URL preserves ?v=).
 
-var VERSION = '20261226n';
+var VERSION = '20261227a';
 var STATIC_CACHE = 'bunyan-static-v' + VERSION;
 var DIAGRAM_CACHE = 'bunyan-diagrams-v' + VERSION;
 

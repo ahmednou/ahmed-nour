@@ -1,4 +1,4 @@
-import { EXAM_CONFIG } from '../core/config.js?v=20261226n';
+import { EXAM_CONFIG } from '../core/config.js?v=20261227a';
 import {
   escapeHtml,
   normalizeEgyptPhone,
@@ -16,17 +16,95 @@ import {
   getGenderedLabel,
   getRankInfo,
   getStudentInitials,
-  computeStudentGamification
-} from '../core/exam-core.js?v=20261226n';
-import { renderMathInlineHtml, renderModelAnswerBlocksHtml } from '../core/math-html.js?v=20261226n';
-import { EGYPT_GRADES, getGradeLabel } from '../core/grades.js?v=20261226n';
+  formatHonorDisplayName,
+  computeStudentGamification,
+  isSeniorGrade,
+  shouldShowStudentOnboarding,
+  getOnboardingTourSteps,
+  formatCountdownAr
+} from '../core/exam-core.js?v=20261227a';
+import { renderMathInlineHtml, renderModelAnswerBlocksHtml } from '../core/math-html.js?v=20261227a';
+import { EGYPT_GRADES, getGradeLabel } from '../core/grades.js?v=20261227a';
 
 const STUDENT_SESSION_KEY = 'exam_portal_student_session';
 const DASH_SWR_PREFIX = 'bunyan_dash_swr_v1:';
+const ONBOARDING_LOCAL_PREFIX = 'bunyan_ob_done_v1:';
+const ONBOARDING_PENDING_PREFIX = 'bunyan_ob_pending_v1:';
 const VOICE_CACHE_NAME = 'bunyan-voice-notes-v1';
 const VOICE_CACHE_MAX_ENTRIES = 30;
 const activeAudioObjectUrls = [];
+let toastTimer = null;
 const el = (id) => document.getElementById(id);
+
+function showStuToast(msg) {
+  const t = el('stu-toast');
+  if (!t) return;
+  t.textContent = String(msg || '');
+  t.classList.remove('hidden');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    t.classList.add('hidden');
+  }, 2600);
+}
+
+function getOnboardingLocalKey(phone) {
+  const norm = normalizeEgyptPhone(phone);
+  return norm ? ONBOARDING_LOCAL_PREFIX + norm : '';
+}
+
+function getLocalOnboardingDone(phone) {
+  const key = getOnboardingLocalKey(phone);
+  return key ? safeStorageGet(localStorage, key) : '';
+}
+
+function setLocalOnboardingDone(phone, iso) {
+  const key = getOnboardingLocalKey(phone);
+  if (key) safeStorageSet(localStorage, key, String(iso || new Date().toISOString()));
+}
+
+function getPendingOnboardingKey(phone) {
+  const norm = normalizeEgyptPhone(phone);
+  return norm ? ONBOARDING_PENDING_PREFIX + norm : '';
+}
+
+function savePendingOnboardingProfile(phone, profile) {
+  const key = getPendingOnboardingKey(phone);
+  if (key && profile && typeof profile === 'object') {
+    safeStorageSet(localStorage, key, JSON.stringify(profile));
+  }
+}
+
+function clearPendingOnboardingProfile(phone) {
+  const key = getPendingOnboardingKey(phone);
+  if (key) safeStorageRemove(localStorage, key);
+}
+
+async function flushPendingOnboardingProfile(phone, pin) {
+  const key = getPendingOnboardingKey(phone);
+  if (!key || !phone || !pin) return null;
+  const raw = safeStorageGet(localStorage, key);
+  if (!raw) return null;
+  let profile = null;
+  try {
+    profile = JSON.parse(raw);
+  } catch (_e) {
+    safeStorageRemove(localStorage, key);
+    return null;
+  }
+  if (!profile || typeof profile !== 'object') {
+    safeStorageRemove(localStorage, key);
+    return null;
+  }
+  const fresh = await callDashboard({
+    student_phone: phone,
+    pin_code: pin,
+    action: 'update_profile',
+    profile: profile,
+    complete_onboarding: true
+  }, { retries: 1, timeoutMs: 12000 });
+  safeStorageRemove(localStorage, key);
+  return fresh;
+}
 
 function revokeActiveAudioUrls() {
   while (activeAudioObjectUrls.length > 0) {
@@ -181,7 +259,13 @@ const state = {
   showingOfflineCache: false,
   detailTypeFilter: 'all',
   detailStatusFilter: 'all',
-  detailExpandedIds: new Set()
+  detailExpandedIds: new Set(),
+  onboardingOpen: false,
+  onboardingChecked: false,
+  onboardingStep: 0,
+  onboardingDraft: null,
+  onboardingIsReplay: false,
+  onboardingSaving: false
 };
 
 function getDashSwrKey(phone) {
@@ -477,6 +561,7 @@ function renderProfileHeader() {
         <div style="display:flex;gap:5px;flex-wrap:wrap;">
           <button type="button" class="rank-ladder-btn" id="btn-open-avatar">🎨 هويتي</button>
           <button type="button" class="rank-ladder-btn" id="btn-open-ranks">🎖️ الرتب</button>
+          <button type="button" class="rank-ladder-btn tour-btn" id="btn-open-tour">🧭 جولة بالموقع</button>
         </div>
       </div>
 
@@ -512,6 +597,7 @@ function renderProfileHeader() {
   el('btn-stu-avatar').onclick = () => openAvatarStudioSheet('avatar');
   el('btn-open-avatar').onclick = () => openAvatarStudioSheet('avatar');
   el('btn-open-ranks').onclick = () => openAvatarStudioSheet('ranks');
+  if (el('btn-open-tour')) el('btn-open-tour').onclick = () => openOnboardingWizard(true);
 
   el('btn-save-grade').onclick = async () => {
     const gradeVal = el('dash-grade-sel').value;
@@ -572,6 +658,8 @@ function openAvatarStudioSheet(section) {
 
   const draft = Object.assign({}, profile);
   const drawStudio = () => {
+    const sheetBox = document.querySelector('#stu-sheet-backdrop .sheet-box');
+    const prevScrollTop = sheetBox ? sheetBox.scrollTop : 0;
     const f = draft.gender === 'female';
     const dObj = getDreamObj(draft.dream_id);
     const dBg = getBgCss(draft.avatar_bg_id);
@@ -672,8 +760,365 @@ function openAvatarStudioSheet(section) {
         btn.textContent = 'حفظ هويتي ✓';
       }
     };
+    const nextSheetBox = document.querySelector('#stu-sheet-backdrop .sheet-box');
+    if (nextSheetBox && prevScrollTop > 0) {
+      nextSheetBox.scrollTop = prevScrollTop;
+    }
   };
   drawStudio();
+}
+
+function renderQuickTools() {
+  const wrap = el('dash-tools-wrap');
+  if (!wrap) return;
+  const student = state.data && state.data.student ? state.data.student : {};
+  const senior = isSeniorGrade(student.grade_level);
+  let html = '<div class="stu-tools-grid' + (senior ? ' two-col' : '') + '">';
+  if (senior) {
+    html +=
+      '<a id="btn-stu-calc" href="calc.html" class="tool-tile-btn">' +
+        '<span>🧮 الآلة الحاسبة</span>' +
+        '<span class="math-expr" dir="ltr">991 ES</span>' +
+      '</a>';
+  }
+  html += '<button id="btn-stu-lessons-wall" type="button" class="tool-tile-btn locked-wall">🔒 الدروس التفاعلية (قريباً)</button>';
+  html += '</div>';
+  wrap.innerHTML = html;
+
+  const wallBtn = el('btn-stu-lessons-wall');
+  const wallNotice = el('stu-lessons-wall-notice');
+  if (wallBtn && wallNotice) {
+    wallBtn.onclick = () => {
+      wallNotice.classList.toggle('hidden');
+    };
+  }
+  const closeWallBtn = el('btn-close-lessons-wall');
+  if (closeWallBtn && wallNotice) {
+    closeWallBtn.onclick = () => {
+      wallNotice.classList.add('hidden');
+    };
+  }
+}
+
+function buildOnboardingDotsHtml(total, activeIdx) {
+  let h = '<div class="ob-dots">';
+  for (let i = 0; i < total; i++) {
+    const cls = i < activeIdx ? 'done' : (i === activeIdx ? 'active' : '');
+    h += '<span class="ob-dot ' + cls + '"></span>';
+  }
+  h += '</div>';
+  return h;
+}
+
+function buildOnboardingPreviewHtml(draft) {
+  const student = state.data && state.data.student ? state.data.student : {};
+  const stats = getStudentStats();
+  const curRank = stats.cleanShieldActive !== false
+    ? (stats.rank ? stats.rank.cur : RANKS[0])
+    : { id: 'broken', m: 'مُعلّقة', f: 'مُعلّقة', frameLabel: 'مكسور', cls: 'rank-broken', crown: false };
+  const isF = draft.gender === 'female';
+  const dObj = getDreamObj(draft.dream_id);
+  const bgCss = getBgCss(draft.avatar_bg_id);
+  const fullName = student.full_name || 'طالب';
+  const honorName = formatHonorDisplayName(fullName);
+  const xpVal = Number(stats.lifetimeXp) || 0;
+  const avatarInner = renderAvatarInnerHtml(draft.avatar_mode, draft.avatar_icon, fullName);
+
+  return (
+    '<div>' +
+      '<div class="ob-preview-label">' + (isF ? 'معاينة بطاقتكِ الشخصية:' : 'معاينة بطاقتك الشخصية:') + '</div>' +
+      '<div class="stu-hero" style="padding:10px;">' +
+        '<div style="display:flex;align-items:center;gap:10px;">' +
+          '<span class="avatar-frame ' + escapeHtml(curRank.cls) + '" style="background:' + escapeHtml(bgCss) + ';">' +
+            (curRank.crown ? '<span class="avatar-crown">👑</span>' : '') +
+            avatarInner +
+          '</span>' +
+          '<div style="min-width:0;">' +
+            '<div style="font-weight:900;font-size:0.94rem;">' + escapeHtml(fullName) + '</div>' +
+            '<div class="dream-pill">🎯 حلمي: ' + escapeHtml(getGenderedLabel(dObj, draft.gender)) + '</div>' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+    '</div>' +
+    '<div>' +
+      '<div class="ob-preview-label">' + (isF ? 'معاينة صفّكِ في لوحة الشرف:' : 'معاينة صفّك في لوحة الشرف:') + '</div>' +
+      '<div class="honor-row me" style="margin-bottom:0;">' +
+        '<div style="display:flex;align-items:center;gap:8px;min-width:0;">' +
+          '<span class="honor-rank-dot">1</span>' +
+          '<span class="avatar-frame sm ' + escapeHtml(curRank.cls) + '" style="background:' + escapeHtml(bgCss) + ';">' +
+            (curRank.crown ? '<span class="avatar-crown">👑</span>' : '') +
+            avatarInner +
+          '</span>' +
+          '<div style="min-width:0;">' +
+            '<strong style="display:block;font-size:0.82rem;">' + escapeHtml(honorName + (isF ? ' (أنتِ)' : ' (أنت)')) + '</strong>' +
+            '<span style="font-size:0.7rem;color:var(--slate-600);font-weight:700;">' + escapeHtml(getGenderedLabel(dObj, draft.gender)) + '</span>' +
+          '</div>' +
+        '</div>' +
+        '<span class="badge badge-warn math-expr">' + escapeHtml(xpVal) + ' XP</span>' +
+      '</div>' +
+    '</div>'
+  );
+}
+
+function updateOnboardingStep1InPlace() {
+  const backdrop = el('stu-onboarding-backdrop');
+  const draft = state.onboardingDraft;
+  if (!backdrop || !draft) return;
+  const isF = draft.gender === 'female';
+
+  const titleEl = el('ob-step1-title');
+  if (titleEl) {
+    titleEl.textContent = isF ? 'أهلاً بكِ! اختاري نوعكِ وحلمكِ' : 'أهلاً بك! اختر نوعك وحلمك';
+  }
+  const dreamLbl = el('ob-dream-lbl');
+  if (dreamLbl) {
+    dreamLbl.textContent = isF ? 'اختاري حلمكِ المستقبلي:' : 'اختر حلمك المستقبلي:';
+  }
+  const previewEl = el('ob-live-preview');
+  if (previewEl) {
+    previewEl.innerHTML = buildOnboardingPreviewHtml(draft);
+  }
+  const gBtns = backdrop.querySelectorAll('[data-ob-gender]');
+  for (let i = 0; i < gBtns.length; i++) {
+    gBtns[i].classList.toggle('selected', gBtns[i].getAttribute('data-ob-gender') === draft.gender);
+  }
+  const dBtns = backdrop.querySelectorAll('[data-ob-dr]');
+  for (let j = 0; j < dBtns.length; j++) {
+    const drId = dBtns[j].getAttribute('data-ob-dr');
+    const drObj = getDreamObj(drId);
+    dBtns[j].classList.toggle('selected', drId === draft.dream_id);
+    dBtns[j].textContent = drObj.icon + ' ' + getGenderedLabel(drObj, draft.gender);
+  }
+  const hintEl = el('ob-step1-hint');
+  if (hintEl) {
+    hintEl.textContent = isF
+      ? '💡 يمكنكِ تغيير الشكل واللون وإعدادات لوحة الشرف لاحقاً من زر «هويتي».'
+      : '💡 يمكنك تغيير الشكل واللون وإعدادات لوحة الشرف لاحقاً من زر «هويتي».';
+  }
+}
+
+async function finishOnboardingWizard(skipped) {
+  if (state.onboardingSaving) return;
+  state.onboardingSaving = true;
+  const sessionPhone = state.phone;
+  const sessionPin = state.pin;
+  const backdrop = el('stu-onboarding-backdrop');
+  const skipBtn = el('ob-skip-btn');
+  const nextBtn = el('ob-next-btn');
+  const prevBtn = el('ob-prev-btn');
+  if (skipBtn) skipBtn.disabled = true;
+  if (prevBtn) prevBtn.disabled = true;
+  if (nextBtn) {
+    nextBtn.disabled = true;
+    nextBtn.textContent = 'جاري الحفظ...';
+  }
+  if (backdrop) {
+    const choiceBtns = backdrop.querySelectorAll('[data-ob-gender], [data-ob-dr]');
+    for (let i = 0; i < choiceBtns.length; i++) {
+      choiceBtns[i].disabled = true;
+    }
+  }
+
+  const draft = state.onboardingDraft || getProfileFromStudent(state.data && state.data.student);
+  const nowIso = new Date().toISOString();
+  const payload = {
+    student_phone: sessionPhone,
+    pin_code: sessionPin,
+    action: 'update_profile',
+    profile: {
+      gender: draft.gender === 'female' ? 'female' : 'male',
+      dream_id: draft.dream_id || 'doctor',
+      avatar_mode: draft.avatar_mode === 'icon' ? 'icon' : 'initials',
+      avatar_icon: draft.avatar_icon || '🩺',
+      avatar_bg_id: draft.avatar_bg_id || 'navy',
+      hide_from_honor_board: Boolean(draft.hide_from_honor_board)
+    },
+    complete_onboarding: true
+  };
+
+  setLocalOnboardingDone(sessionPhone, nowIso);
+  if (state.data && state.data.student) {
+    state.data.student.gender = payload.profile.gender;
+    state.data.student.dream_id = payload.profile.dream_id;
+    state.data.student.avatar_mode = payload.profile.avatar_mode;
+    state.data.student.avatar_icon = payload.profile.avatar_icon;
+    state.data.student.avatar_bg_id = payload.profile.avatar_bg_id;
+    state.data.student.hide_from_honor_board = payload.profile.hide_from_honor_board;
+    state.data.student.onboarding_completed_at = nowIso;
+    saveDashCache(sessionPhone, state.data);
+  }
+
+  let savedRemote = false;
+  try {
+    const fresh = await callDashboard(payload, { retries: 1, timeoutMs: 12000 });
+    if (state.phone !== sessionPhone || state.pin !== sessionPin) {
+      return;
+    }
+    state.data = fresh;
+    clearPendingOnboardingProfile(sessionPhone);
+    saveDashCache(sessionPhone, state.data);
+    state.showingOfflineCache = false;
+    setSwrBanner('');
+    savedRemote = true;
+  } catch (err) {
+    if (state.phone !== sessionPhone || state.pin !== sessionPin) {
+      return;
+    }
+    if (err && (err.status === 401 || err.status === 403)) {
+      clearDashCache(sessionPhone);
+      clearPendingOnboardingProfile(sessionPhone);
+      safeStorageRemove(sessionStorage, STUDENT_SESSION_KEY);
+      resetToLoginScreen(err.message);
+      return;
+    }
+    // Queue profile patch so reconnect/next load syncs it to server before overwriting
+    savePendingOnboardingProfile(sessionPhone, payload.profile);
+  }
+
+  if (state.phone !== sessionPhone || state.pin !== sessionPin || !state.data) {
+    state.onboardingSaving = false;
+    return;
+  }
+
+  state.onboardingSaving = false;
+  state.onboardingOpen = false;
+  state.onboardingChecked = true;
+  if (backdrop) {
+    backdrop.classList.add('hidden');
+    backdrop.innerHTML = '';
+  }
+  renderDashboard();
+
+  const isF = payload.profile.gender === 'female';
+  if (skipped) {
+    showStuToast(isF ? 'تم تخطي الجولة — يمكنكِ إعادتها من زر «جولة بالموقع»' : 'تم تخطي الجولة — يمكنك إعادتها من زر «جولة بالموقع»');
+  } else if (savedRemote) {
+    showStuToast(isF ? '✓ تم حفظ اختياركِ وإكمال الجولة بنجاح' : '✓ تم حفظ اختيارك وإكمال الجولة بنجاح');
+  } else {
+    showStuToast(isF ? '✓ تم الحفظ على جهازكِ — سيتزامن عند عودة الإنترنت' : '✓ تم الحفظ على جهازك — سيتزامن عند عودة الإنترنت');
+  }
+}
+
+function renderOnboardingWizard() {
+  const backdrop = el('stu-onboarding-backdrop');
+  if (!backdrop) return;
+  if (!state.onboardingOpen) {
+    backdrop.classList.add('hidden');
+    backdrop.innerHTML = '';
+    return;
+  }
+
+  const student = state.data && state.data.student ? state.data.student : {};
+  const draft = state.onboardingDraft || getProfileFromStudent(student);
+  state.onboardingDraft = draft;
+  const isF = draft.gender === 'female';
+  const step = state.onboardingStep;
+  const totalSteps = 3;
+
+  let bodyHtml = '';
+  let nextLabel = 'التالي ←';
+  let isLast = false;
+
+  if (step === 0) {
+    let dreamsHtml = '';
+    for (let i = 0; i < DREAMS.length; i++) {
+      const dr = DREAMS[i];
+      dreamsHtml += '<button type="button" class="dream-chip-btn' + (dr.id === draft.dream_id ? ' selected' : '') + '" data-ob-dr="' + escapeHtml(dr.id) + '">' + escapeHtml(dr.icon + ' ' + getGenderedLabel(dr, draft.gender)) + '</button>';
+    }
+    bodyHtml =
+      '<div id="ob-step1-title" class="ob-title">' + (isF ? 'أهلاً بكِ! اختاري نوعكِ وحلمكِ' : 'أهلاً بك! اختر نوعك وحلمك') + '</div>' +
+      '<div class="ob-section-lbl">النوع (يضبط صيغة الموقع تلقائياً):</div>' +
+      '<div id="ob-gender-group" class="ob-gender-grid">' +
+        '<button type="button" class="dream-chip-btn' + (!isF ? ' selected' : '') + '" data-ob-gender="male">👦 طالب</button>' +
+        '<button type="button" class="dream-chip-btn' + (isF ? ' selected' : '') + '" data-ob-gender="female">👧 طالبة</button>' +
+      '</div>' +
+      '<div id="ob-live-preview" class="ob-dual-preview">' + buildOnboardingPreviewHtml(draft) + '</div>' +
+      '<div id="ob-dream-lbl" class="ob-section-lbl">' + (isF ? 'اختاري حلمكِ المستقبلي:' : 'اختر حلمك المستقبلي:') + '</div>' +
+      '<div class="ob-dream-grid">' + dreamsHtml + '</div>' +
+      '<div id="ob-step1-hint" class="ob-hint-note">' + (isF ? '💡 يمكنكِ تغيير الشكل واللون وإعدادات لوحة الشرف لاحقاً من زر «هويتي».' : '💡 يمكنك تغيير الشكل واللون وإعدادات لوحة الشرف لاحقاً من زر «هويتي».') + '</div>';
+    nextLabel = 'التالي: جولة سريعة ←';
+  } else {
+    const cards = getOnboardingTourSteps(draft.gender, student.grade_level);
+    const card = cards[step - 1] || cards[0];
+    let itemsHtml = '';
+    for (let k = 0; k < card.items.length; k++) {
+      const it = card.items[k];
+      itemsHtml += '<div class="ob-feature-item' + (it.isLocked ? ' locked-note' : '') + '"><span>' + escapeHtml(it.icon) + '</span><span>' + it.text + '</span></div>';
+    }
+    bodyHtml =
+      '<div style="display:flex;align-items:center;gap:10px;">' +
+        '<div class="ob-feature-icon">' + escapeHtml(card.icon) + '</div>' +
+        '<div style="min-width:0;">' +
+          '<div class="ob-title">' + escapeHtml(card.title) + '</div>' +
+          '<div class="ob-sub">' + escapeHtml(card.sub) + '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="ob-feature-box">' + itemsHtml + '</div>';
+    isLast = step === totalSteps - 1;
+    nextLabel = isLast ? (isF ? 'حفظ وابدئي الآن ✓' : 'حفظ وابدأ الآن ✓') : 'التالي ←';
+  }
+
+  backdrop.innerHTML =
+    '<div class="ob-card">' +
+      '<div class="ob-header">' +
+        '<span id="ob-step-pill" class="ob-step-pill">خطوة ' + (step + 1) + ' من ' + totalSteps + '</span>' +
+        '<button id="ob-skip-btn" type="button" class="ob-skip-btn">تخطي الآن</button>' +
+      '</div>' +
+      buildOnboardingDotsHtml(totalSteps, step) +
+      bodyHtml +
+      '<div class="ob-footer">' +
+        (step > 0 ? '<button id="ob-prev-btn" type="button" class="ob-btn-back">→ السابق</button>' : '') +
+        '<button id="ob-next-btn" type="button" class="ob-btn-next' + (isLast ? ' finish' : '') + '">' + escapeHtml(nextLabel) + '</button>' +
+      '</div>' +
+    '</div>';
+  backdrop.classList.remove('hidden');
+
+  if (step === 0) {
+    const gBtns = backdrop.querySelectorAll('[data-ob-gender]');
+    for (let i = 0; i < gBtns.length; i++) {
+      gBtns[i].onclick = () => {
+        draft.gender = gBtns[i].getAttribute('data-ob-gender') === 'female' ? 'female' : 'male';
+        updateOnboardingStep1InPlace();
+      };
+    }
+    const dBtns = backdrop.querySelectorAll('[data-ob-dr]');
+    for (let j = 0; j < dBtns.length; j++) {
+      dBtns[j].onclick = () => {
+        draft.dream_id = dBtns[j].getAttribute('data-ob-dr');
+        if (draft.avatar_mode === 'icon') {
+          draft.avatar_icon = getDreamObj(draft.dream_id).icon;
+        }
+        updateOnboardingStep1InPlace();
+      };
+    }
+  }
+
+  el('ob-skip-btn').onclick = () => finishOnboardingWizard(true);
+  const prevBtn = el('ob-prev-btn');
+  if (prevBtn) {
+    prevBtn.onclick = () => {
+      state.onboardingStep = Math.max(0, state.onboardingStep - 1);
+      renderOnboardingWizard();
+    };
+  }
+  el('ob-next-btn').onclick = () => {
+    if (state.onboardingStep >= totalSteps - 1) {
+      finishOnboardingWizard(false);
+    } else {
+      state.onboardingStep += 1;
+      renderOnboardingWizard();
+    }
+  };
+}
+
+function openOnboardingWizard(isReplay) {
+  const student = state.data && state.data.student ? state.data.student : {};
+  state.onboardingDraft = getProfileFromStudent(student);
+  state.onboardingStep = 0;
+  state.onboardingIsReplay = Boolean(isReplay);
+  state.onboardingOpen = true;
+  state.onboardingChecked = true;
+  renderOnboardingWizard();
 }
 
 function buildExamHref(examId, shortCode) {
@@ -701,16 +1146,6 @@ function renderRetakeGrants() {
     `;
     wrap.appendChild(card);
   }
-}
-
-function formatCountdownAr(msLeft) {
-  const s = Math.max(0, Math.floor(msLeft / 1000));
-  const d = Math.floor(s / 86400);
-  const h = Math.floor((s % 86400) / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const sec = s % 60;
-  const p = (n) => (n < 10 ? '0' : '') + n;
-  return d + 'ي : ' + p(h) + 'س : ' + p(m) + 'د : ' + p(sec) + 'ث';
 }
 
 function startAvailableCountdowns() {
@@ -827,11 +1262,22 @@ function renderHonorBoard() {
     `;
   }).join('');
 
+  const isInBoard = board.some((r) => Boolean(r && r.is_me));
   const noticeText = profile.hide_from_honor_board
-    ? 'اسمك مخفي حالياً من لوحة الشرف حسب اختيارك — يمكنك إظهاره من «تخصيص هويتي».'
-    : clean
-      ? (isF ? 'أنتِ ضمن أوائل الصف لأنكِ حافظتِ على تركيزكِ الكامل (٠ خروج) — استمري في الصدارة.' : 'أنت ضمن أوائل الصف لأنك حافظت على تركيزك الكامل (٠ خروج) — استمر في الصدارة.')
-      : (isF ? 'تم استبعادكِ من لوحة الشرف هذا الأسبوع بسبب الخروج — التزمي بـ ٠ خروج في الامتحان القادم للعودة.' : 'تم استبعادك من لوحة الشرف هذا الأسبوع بسبب الخروج — التزم بـ ٠ خروج في الامتحان القادم للعودة.');
+    ? (isF
+      ? 'اسمكِ مخفي حالياً من لوحة الشرف حسب اختياركِ — يمكنكِ إظهاره من «تخصيص هويتي».'
+      : 'اسمك مخفي حالياً من لوحة الشرف حسب اختيارك — يمكنك إظهاره من «تخصيص هويتي».')
+    : !clean
+      ? (isF
+        ? 'تم استبعادكِ من لوحة الشرف هذا الأسبوع بسبب الخروج — التزمي بـ ٠ خروج في الامتحان القادم للعودة.'
+        : 'تم استبعادك من لوحة الشرف هذا الأسبوع بسبب الخروج — التزم بـ ٠ خروج في الامتحان القادم للعودة.')
+      : isInBoard
+        ? (isF
+          ? 'أنتِ ضمن أوائل الصف لأنكِ حافظتِ على تركيزكِ الكامل (٠ خروج) — استمري في الصدارة.'
+          : 'أنت ضمن أوائل الصف لأنك حافظت على تركيزك الكامل (٠ خروج) — استمر في الصدارة.')
+        : (isF
+          ? 'أكملي امتحاناتكِ بدون خروج لتحصدي نقاطاً وتدخلي قائمة أوائل الصف.'
+          : 'أكمل امتحاناتك بدون خروج لتحصد نقاطاً وتدخل قائمة أوائل الصف.');
 
   wrap.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
@@ -1227,26 +1673,55 @@ function renderDashboard() {
   el('dash-home').classList.remove('hidden');
   if (el('stu-bottom-nav')) el('stu-bottom-nav').classList.remove('hidden');
   renderProfileHeader();
+  renderQuickTools();
   renderRetakeGrants();
   renderAvailableExams();
   renderExamsList();
   renderHonorBoard();
   renderBadges();
   switchStuTab(state.activeStuTab);
+
+  if (
+    !state.onboardingOpen &&
+    !state.onboardingChecked &&
+    state.data &&
+    state.data.student &&
+    shouldShowStudentOnboarding(state.data.student, getLocalOnboardingDone(state.phone))
+  ) {
+    openOnboardingWizard(false);
+  }
 }
 
 async function refreshDashboard() {
   if (!state.phone || !state.pin) return;
-  const fresh = await callDashboard({ student_phone: state.phone, pin_code: state.pin, summary_only: true });
+  const sessionPhone = state.phone;
+  const sessionPin = state.pin;
+  const flushed = await flushPendingOnboardingProfile(sessionPhone, sessionPin);
+  if (state.phone !== sessionPhone || state.pin !== sessionPin) return;
+  const fresh = flushed || await callDashboard({ student_phone: sessionPhone, pin_code: sessionPin, summary_only: true });
+  if (state.phone !== sessionPhone || state.pin !== sessionPin) return;
   state.data = fresh;
   state.showingOfflineCache = false;
-  saveDashCache(state.phone, fresh);
+  saveDashCache(sessionPhone, fresh);
   setSwrBanner('');
   renderDashboard();
 }
 
 const savedPhone = safeStorageGet(localStorage, 'exam_student_phone');
-if (savedPhone) el('dash-phone').value = savedPhone;
+if (savedPhone) {
+  el('dash-phone').value = savedPhone;
+  const chgDashBtn = el('btn-dash-change-phone');
+  if (chgDashBtn) {
+    chgDashBtn.classList.remove('hidden');
+    chgDashBtn.onclick = () => {
+      safeStorageRemove(localStorage, 'exam_student_phone');
+      el('dash-phone').value = '';
+      el('dash-pin').value = '';
+      chgDashBtn.classList.add('hidden');
+      el('dash-phone').focus();
+    };
+  }
+}
 
 el('dash-login-form').onsubmit = async (e) => {
   e.preventDefault();
@@ -1334,7 +1809,15 @@ function resetToLoginScreen(errorMsg) {
   state.data = null;
   state.selectedAttemptId = null;
   state.showingOfflineCache = false;
+  state.onboardingOpen = false;
+  state.onboardingChecked = false;
+  state.onboardingSaving = false;
   setSwrBanner('');
+  const obBackdrop = el('stu-onboarding-backdrop');
+  if (obBackdrop) {
+    obBackdrop.classList.add('hidden');
+    obBackdrop.innerHTML = '';
+  }
   el('dash-home').classList.add('hidden');
   el('dash-detail').classList.add('hidden');
   if (el('stu-bottom-nav')) el('stu-bottom-nav').classList.add('hidden');
@@ -1351,22 +1834,33 @@ el('btn-dash-logout').onclick = () => {
   state.data = null;
   state.selectedAttemptId = null;
   state.showingOfflineCache = false;
+  state.onboardingOpen = false;
+  state.onboardingChecked = false;
+  state.onboardingSaving = false;
   setSwrBanner('');
+  const obBackdrop = el('stu-onboarding-backdrop');
+  if (obBackdrop) {
+    obBackdrop.classList.add('hidden');
+    obBackdrop.innerHTML = '';
+  }
   safeStorageRemove(sessionStorage, STUDENT_SESSION_KEY);
   window.location.href = 'index.html?logout=1';
 };
 
 window.addEventListener('online', () => {
-  if (!state.phone || !state.pin || !state.showingOfflineCache) return;
-  setSwrBanner('refreshing', state.data ? state.data.cached_at : null);
+  if (!state.phone || !state.pin) return;
+  const hasPending = Boolean(safeStorageGet(localStorage, getPendingOnboardingKey(state.phone)));
+  if (!state.showingOfflineCache && !hasPending) return;
+  if (state.showingOfflineCache) setSwrBanner('refreshing', state.data ? state.data.cached_at : null);
   refreshDashboard().catch((err) => {
     if (err && (err.status === 401 || err.status === 403)) {
       clearDashCache(state.phone);
+      clearPendingOnboardingProfile(state.phone);
       safeStorageRemove(sessionStorage, STUDENT_SESSION_KEY);
       resetToLoginScreen(err.message);
       return;
     }
-    setSwrBanner('offline', state.data ? state.data.cached_at : null);
+    if (state.showingOfflineCache) setSwrBanner('offline', state.data ? state.data.cached_at : null);
   });
 });
 
@@ -1398,7 +1892,8 @@ window.addEventListener('online', () => {
   }
 
   try {
-    const fresh = await callDashboard({ student_phone: parsed.phone, pin_code: parsed.pin, summary_only: true });
+    const flushed = await flushPendingOnboardingProfile(parsed.phone, parsed.pin);
+    const fresh = flushed || await callDashboard({ student_phone: parsed.phone, pin_code: parsed.pin, summary_only: true });
     state.data = fresh;
     state.showingOfflineCache = false;
     saveDashCache(parsed.phone, fresh);

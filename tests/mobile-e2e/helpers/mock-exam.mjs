@@ -133,6 +133,21 @@ export async function installExamMocks(page, baseOriginOrOpts = 'http://127.0.0.
   const tracker = {
     offline: false,
     allowCalculator: Boolean(opts.allowCalculator),
+    studentState: {
+      id: '44444444-4444-4444-8444-444444444444',
+      full_name: opts.studentName || 'يوسف محمد علي',
+      student_phone: '01012345678',
+      grade_level: opts.studentGrade || '1s',
+      gender: opts.studentGender === 'female' ? 'female' : 'male',
+      dream_id: opts.studentDreamId || 'doctor',
+      avatar_mode: opts.studentAvatarMode === 'icon' ? 'icon' : 'initials',
+      avatar_icon: opts.studentAvatarIcon || '🩺',
+      avatar_bg_id: opts.studentAvatarBgId || 'navy',
+      hide_from_honor_board: Boolean(opts.hideFromHonorBoard),
+      onboarding_completed_at: Object.prototype.hasOwnProperty.call(opts, 'onboardingCompletedAt')
+        ? opts.onboardingCompletedAt
+        : '2026-12-27T10:00:00.000Z'
+    },
     authCalls: [],
     syncCalls: [],
     uploadUrlCalls: [],
@@ -253,22 +268,29 @@ export async function installExamMocks(page, baseOriginOrOpts = 'http://127.0.0.
 
     if (url.endsWith('/student-dashboard')) {
       tracker.dashboardCalls.push(payload);
+      if (payload.action === 'update_profile') {
+        const patch = payload.profile && typeof payload.profile === 'object' ? payload.profile : payload;
+        if (patch.gender === 'male' || patch.gender === 'female') tracker.studentState.gender = patch.gender;
+        if (typeof patch.dream_id === 'string' && patch.dream_id) tracker.studentState.dream_id = patch.dream_id;
+        if (patch.avatar_mode === 'initials' || patch.avatar_mode === 'icon') tracker.studentState.avatar_mode = patch.avatar_mode;
+        if (typeof patch.avatar_icon === 'string' && patch.avatar_icon) tracker.studentState.avatar_icon = patch.avatar_icon;
+        if (typeof patch.avatar_bg_id === 'string' && patch.avatar_bg_id) tracker.studentState.avatar_bg_id = patch.avatar_bg_id;
+        if (typeof patch.hide_from_honor_board === 'boolean') tracker.studentState.hide_from_honor_board = patch.hide_from_honor_board;
+        if (payload.complete_onboarding === true) {
+          tracker.studentState.onboarding_completed_at = new Date().toISOString();
+        }
+      }
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
           server_now: new Date().toISOString(),
-          student: {
-            id: '44444444-4444-4444-8444-444444444444',
-            full_name: 'يوسف محمد علي',
-            student_phone: '01012345678',
-            grade_level: '1s'
-          },
+          student: Object.assign({}, tracker.studentState),
           available_exams: [
             {
               id: MOCK_EXAM_ID,
               title: 'امتحان تجريبي — متاح الآن',
-              grade_level: '1s',
+              grade_level: tracker.studentState.grade_level,
               duration_minutes: 60,
               short_code: 'demo',
               close_at: new Date(Date.now() + 86400000).toISOString()
