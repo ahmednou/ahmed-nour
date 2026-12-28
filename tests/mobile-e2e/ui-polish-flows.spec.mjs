@@ -332,45 +332,77 @@ test.describe('Frozen Regression Suite — UI Polish, Parent-Phone-Only, Command
     monitors.assertClean();
   });
 
-  test('Standalone calculator (calc.html): renders and evaluates COMP S<=>D, EQN exact surd, and MATRIX det with 0 overflow', async ({ page }) => {
+  test('Standalone calculator (calc.html): renders and evaluates 2D templates, EQN exact surd, and MATRIX 3x3 det with 0 overflow', async ({ page }) => {
     const monitors = attachPageMonitors(page);
     await page.goto('/calc.html', { waitUntil: 'load' });
     await assertNoHorizontalOverflow(page, 'calc.html initial');
 
     const calcShell = page.locator('.calc-991-shell');
     await expect(calcShell).toBeVisible();
+    await expect(calcShell.locator('[data-key="frac"] .calc-key-frac-ico')).toBeVisible();
 
-    // COMP: 1 / 2 = 1/2 -> S<=>D -> 0.5
+    // COMP 2D stacked fraction: frac -> 1 -> down -> 2 -> right -> + -> frac -> 1 -> down -> 3 -> = -> 5/6
+    await calcShell.locator('[data-key="frac"]').click();
     await calcShell.locator('[data-key="1"]').click();
-    await calcShell.locator('[data-key="div"]').click();
+    await calcShell.locator('[data-key="down"]').click();
+    await calcShell.locator('[data-key="2"]').click();
+    await calcShell.locator('[data-key="right"]').click();
+    await calcShell.locator('[data-key="add"]').click();
+    await calcShell.locator('[data-key="frac"]').click();
+    await calcShell.locator('[data-key="1"]').click();
+    await calcShell.locator('[data-key="down"]').click();
+    await calcShell.locator('[data-key="3"]').click();
+    await calcShell.locator('[data-key="eq"]').click();
+    await expect(calcShell.locator('[data-role="result"]')).toContainText('5');
+    await expect(calcShell.locator('[data-role="result"]')).toContainText('6');
+    await calcShell.locator('[data-key="sd"]').click();
+    await expect(calcShell.locator('[data-role="result"]')).toContainText('0.8333');
+
+    // COMP 2D integral on LCD: ∫_0^2 (X^2) dx = 8/3
+    await calcShell.locator('[data-key="ac"]').click();
+    await calcShell.locator('[data-key="integral"]').click();
+    await expect(calcShell.locator('.casio-int')).toBeVisible();
+    await calcShell.locator('[data-key="alpha"]').click();
+    await calcShell.locator('[data-key="rparen"]').click();
+    await calcShell.locator('[data-key="sq"]').click();
+    await calcShell.locator('[data-key="down"]').click();
+    await calcShell.locator('[data-key="0"]').click();
+    await calcShell.locator('[data-key="up"]').click();
     await calcShell.locator('[data-key="2"]').click();
     await calcShell.locator('[data-key="eq"]').click();
-    const resRow = calcShell.locator('[data-role="result"]');
-    await expect(resRow).toContainText('1');
-    await expect(resRow).toContainText('2');
-    await calcShell.locator('[data-key="sd"]').click();
-    await expect(resRow).toContainText('0.5');
+    await expect(calcShell.locator('[data-role="result"]')).toContainText('8');
+    await expect(calcShell.locator('[data-role="result"]')).toContainText('3');
 
-    // EQN: MODE -> 3: EQN -> 3: aX²+bX+c=0 -> a=1, b=0, c=-2 -> exact surd ±√2
+    // EQN via LCD & keypad: MODE -> 3 (EQN) -> 3 (aX^2+bX+c=0) -> a=1, b=0, c=-2 -> exact surd ±√2
     await calcShell.locator('[data-key="mode"]').click();
-    await calcShell.locator('[data-mode="EQN"]').click();
-    await calcShell.locator('[data-eqn-type="quad"]').click();
-    await calcShell.locator('[data-eqn-idx="0"]').fill('1');
-    await calcShell.locator('[data-eqn-idx="1"]').fill('0');
-    await calcShell.locator('[data-eqn-idx="2"]').fill('-2');
-    await calcShell.locator('[data-action="eqn-solve"]').click();
-    await expect(resRow).toContainText('√');
-    await expect(resRow).toContainText('2');
+    await calcShell.locator('[data-key="3"]').click();
+    await calcShell.locator('[data-key="3"]').click();
+    await calcShell.locator('[data-key="1"]').click();
+    await calcShell.locator('[data-key="eq"]').click();
+    await calcShell.locator('[data-key="0"]').click();
+    await calcShell.locator('[data-key="eq"]').click();
+    await calcShell.locator('[data-key="sub"]').click();
+    await calcShell.locator('[data-key="2"]').click();
+    await calcShell.locator('[data-key="eq"]').click();
+    await expect(calcShell.locator('[data-role="result"]')).toContainText('√');
+    await expect(calcShell.locator('[data-role="result"]')).toContainText('2');
 
-    // MATRIX: MODE -> 4: MATRIX -> 2x2 [[1,2],[3,4]] -> det = -2
+    // MATRIX via LCD & keypad: MODE -> 4 (MATRIX) -> 1 (MatA) -> 1 (3x3) -> 9 cells -> AC -> det(MatA) = -2
     await calcShell.locator('[data-key="mode"]').click();
-    await calcShell.locator('[data-mode="MATRIX"]').click();
-    await calcShell.locator('[data-mat-cell="0,0"]').fill('1');
-    await calcShell.locator('[data-mat-cell="0,1"]').fill('2');
-    await calcShell.locator('[data-mat-cell="1,0"]').fill('3');
-    await calcShell.locator('[data-mat-cell="1,1"]').fill('4');
-    await calcShell.locator('[data-mat-op="det"]').click();
-    await expect(resRow).toContainText('-2');
+    await calcShell.locator('[data-key="4"]').click();
+    await calcShell.locator('[data-key="1"]').click();
+    await calcShell.locator('[data-key="1"]').click();
+    await expect(calcShell.locator('[data-mat-cell]')).toHaveCount(9);
+    await calcShell.locator('[data-key="ac"]').click();
+    await calcShell.locator('[data-key="shift"]').click();
+    await calcShell.locator('[data-key="4"]').click();
+    await calcShell.locator('[data-key="7"]').click();
+    await calcShell.locator('[data-key="shift"]').click();
+    await calcShell.locator('[data-key="4"]').click();
+    await calcShell.locator('[data-key="3"]').click();
+    await calcShell.locator('[data-key="rparen"]').click();
+    await calcShell.locator('[data-key="eq"]').click();
+    await expect(calcShell.locator('[data-role="result"]')).toContainText('-2');
 
     await assertNoHorizontalOverflow(page, 'calc.html after modes');
     monitors.assertClean();
@@ -494,48 +526,49 @@ test.describe('Frozen Regression Suite — UI Polish, Parent-Phone-Only, Command
     expect(summary.failedRequests).toEqual([]);
   });
 
-  test('Calculator CMPLX guards COMP-only drawers, Enter on button triggers click, and Enter in SOLVE runs solver', async ({ page }) => {
+  test('Calculator CMPLX guards COMP-only tools, Enter on button triggers click, and Enter in SOLVE runs LCD solver', async ({ page }) => {
     const monitors = attachPageMonitors(page);
     await page.goto('/calc.html', { waitUntil: 'load' });
     const calcShell = page.locator('.calc-991-shell');
-    const resRow = calcShell.locator('[data-role="result"]');
-    const drawer = calcShell.locator('[data-role="drawer"]');
 
-    // Switch to CMPLX mode and verify ∫dx / CALC show COMP-only notice without opening drawer or blanking LCD
+    // Switch to CMPLX mode via MODE -> 2 and verify ∫dx / CALC show COMP-only notice on LCD
     await calcShell.locator('[data-key="mode"]').click();
-    await calcShell.locator('[data-mode="CMPLX"]').click();
+    await calcShell.locator('[data-key="2"]').click();
     await calcShell.locator('[data-key="2"]').click();
     await calcShell.locator('[data-key="add"]').click();
-    await calcShell.locator('[data-cmplx-tok="i"]').click();
+    await calcShell.locator('[data-key="alpha"]').click();
+    await calcShell.locator('[data-key="eng"]').click();
     await calcShell.locator('[data-key="eq"]').click();
-    await expect(resRow).toContainText('2+i');
+    await expect(calcShell.locator('[data-role="result"]')).toContainText('2+i');
 
     await calcShell.locator('[data-key="integral"]').click();
-    await expect(drawer).toBeHidden();
-    await expect(resRow).toContainText('COMP');
+    await expect(calcShell.locator('[data-role="result"]')).toContainText('COMP');
 
     await calcShell.locator('[data-key="calc"]').click();
-    await expect(drawer).toBeHidden();
-    await expect(resRow).toContainText('COMP');
+    await expect(calcShell.locator('[data-role="result"]')).toContainText('COMP');
 
-    // Switch back to COMP, focus MODE button and press Enter -> opens mode drawer instead of running '='
+    // Switch back to COMP, focus MODE button and press Enter -> opens MODE LCD menu instead of running '='
     await calcShell.locator('[data-key="mode"]').click();
-    await calcShell.locator('[data-mode="COMP"]').click();
+    await calcShell.locator('[data-key="1"]').click();
     await calcShell.locator('[data-key="mode"]').focus();
     await page.keyboard.press('Enter');
-    await expect(drawer).toBeVisible();
-    await expect(drawer.locator('[data-mode="EQN"]')).toBeVisible();
-    await drawer.locator('[data-action="close-drawer"]').click();
+    await expect(calcShell.locator('[data-menu-pick="3"]')).toBeVisible();
+    await calcShell.locator('[data-key="mode"]').click();
 
-    // Open SOLVE drawer and press Enter inside equation input -> solves X - 7 = 0 -> 7
+    // Type X - 7 = 0 on LCD, open SOLVE via SHIFT + CALC -> runs on LCD -> X = 7
+    await calcShell.locator('[data-key="alpha"]').click();
+    await calcShell.locator('[data-key="rparen"]').click();
+    await calcShell.locator('[data-key="sub"]').click();
+    await calcShell.locator('[data-key="7"]').click();
+    await calcShell.locator('[data-key="alpha"]').click();
+    await calcShell.locator('[data-key="calc"]').click();
+    await calcShell.locator('[data-key="0"]').click();
     await calcShell.locator('[data-key="shift"]').click();
     await calcShell.locator('[data-key="calc"]').click();
-    await expect(drawer).toBeVisible();
-    const solveEqInput = drawer.locator('[data-helper-field="solve-eq"]');
-    await solveEqInput.fill('X-7=0');
-    await solveEqInput.press('Enter');
-    await expect(drawer).toBeHidden();
-    await expect(resRow).toContainText('7');
+    await expect(calcShell.locator('.casio-lcd-screen')).toContainText('SOLVE');
+    await calcShell.focus();
+    await page.keyboard.press('Enter');
+    await expect(calcShell.locator('[data-role="result"]')).toContainText('7');
 
     monitors.assertClean();
   });

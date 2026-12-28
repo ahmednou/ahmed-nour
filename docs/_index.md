@@ -14,6 +14,8 @@ Catalog of all architecture specs and execution plans under `docs/superpowers/`.
 - [2026-12-25 — Brand Identity (`بنيان الرياضيات`)](superpowers/specs/2026-12-25-brand-identity-design.md)
 - [2026-12-25 — Focused `1ث–3ث` 991 ES Scientific Calculator](superpowers/specs/2026-12-25-scientific-calculator-design.md)
 - [2026-12-27 — Student Onboarding & Profile Personalization](superpowers/specs/2026-12-27-student-onboarding-design.md)
+- [2026-12-28 — Equation Radar & Factoring Interactive Lessons](superpowers/specs/2026-12-28-radar-factoring-interactive-lessons-design.md)
+- [2026-12-28 — Real Casio fx-991ES PLUS LCD & 2D Template Calculator](superpowers/specs/2026-12-28-real-casio-lcd-design.md)
 
 ## Implementation Plans (`docs/superpowers/plans/`)
 - [2026-12-16 — Teacher Tinder Grading](superpowers/plans/2026-12-16-teacher-tinder-grading.md)
@@ -28,3 +30,5 @@ Catalog of all architecture specs and execution plans under `docs/superpowers/`.
 - [2026-12-25 — Brand Identity Rollout](superpowers/plans/2026-12-25-brand-identity-rollout.md)
 - [2026-12-25 — Focused `1ث–3ث` 991 ES Scientific Calculator](superpowers/plans/2026-12-25-scientific-calculator.md)
 - [2026-12-27 — Student Onboarding & Profile Personalization](superpowers/plans/2026-12-27-student-onboarding.md)
+- [2026-12-28 — Equation Radar & Factoring Interactive Lessons](superpowers/plans/2026-12-28-radar-factoring-interactive-lessons.md)
+- [2026-12-28 — Real Casio fx-991ES PLUS LCD & 2D Template Calculator](superpowers/plans/2026-12-28-real-casio-lcd.md)

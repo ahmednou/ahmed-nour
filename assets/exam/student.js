@@ -435,7 +435,7 @@ function toggleExamCalculator(forceOpen) {
   if (state.calcLoadPromise) return;
 
   host.innerHTML = '<div style="padding:24px 12px;text-align:center;color:var(--slate-600,#475569);font-weight:800;font-size:0.9rem;">جاري تحميل الآلة الحاسبة...</div>';
-  state.calcLoadPromise = import('../core/calc-ui.js?v=20261227a')
+  state.calcLoadPromise = import('../core/calc-ui.js?v=20261228a')
     .then((mod) => {
       if (!state.allowCalculator || !state.calcOpen || !isExamScreenActive() || state.sessionReplaced || state.submitting) {
         if (!state.calcInstance && host) host.innerHTML = '';

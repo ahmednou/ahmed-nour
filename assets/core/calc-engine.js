@@ -2521,3 +2521,306 @@ export function buildFunctionTable(exprStr, start, end, step, opts) {
 
   return { ok: true, rows: rows, error: null };
 }
+
+function tokenizeAlgebraicObjectExpr(rawExpr, kind) {
+  var s = normalizeExprString(rawExpr);
+  var tokens = [];
+  var i = 0;
+  var objNames = kind === 'matrix'
+    ? ['MatAns', 'MatA', 'MatB', 'MatC']
+    : ['VctAns', 'VctA', 'VctB', 'VctC'];
+  var fnNames = kind === 'matrix' ? ['det', 'Trn'] : ['abs'];
+
+  while (i < s.length) {
+    var ch = s[i];
+    if (ch === ' ' || ch === '\t' || ch === '\n') {
+      i += 1;
+      continue;
+    }
+    if ((ch >= '0' && ch <= '9') || ch === '.') {
+      var start = i;
+      var dots = 0;
+      while (i < s.length && ((s[i] >= '0' && s[i] <= '9') || s[i] === '.')) {
+        if (s[i] === '.') dots += 1;
+        if (dots > 1) throw new CalcError('Syntax ERROR');
+        i += 1;
+      }
+      var numStr = s.slice(start, i);
+      if (numStr === '.') throw new CalcError('Syntax ERROR');
+      var num = Number(numStr);
+      if (!Number.isFinite(num)) throw new CalcError('Math ERROR');
+      tokens.push({ type: 'num', value: num });
+      continue;
+    }
+    if (ch === '+' || ch === '-' || ch === '*' || ch === '/' || ch === '(' || ch === ')' || ch === '^') {
+      tokens.push({ type: ch });
+      i += 1;
+      continue;
+    }
+    if (kind === 'vector' && s.slice(i, i + 3) === 'Dot') {
+      tokens.push({ type: 'dot' });
+      i += 3;
+      continue;
+    }
+    var matchedObj = null;
+    for (var oi = 0; oi < objNames.length; oi += 1) {
+      var onm = objNames[oi];
+      if (s.slice(i, i + onm.length) === onm) {
+        matchedObj = onm;
+        break;
+      }
+    }
+    if (matchedObj) {
+      tokens.push({ type: 'obj', name: matchedObj });
+      i += matchedObj.length;
+      continue;
+    }
+    var matchedFn = null;
+    for (var fi = 0; fi < fnNames.length; fi += 1) {
+      var fnm = fnNames[fi];
+      if (s.slice(i, i + fnm.length) === fnm) {
+        matchedFn = fnm;
+        break;
+      }
+    }
+    if (matchedFn) {
+      tokens.push({ type: 'fn', name: matchedFn });
+      i += matchedFn.length;
+      continue;
+    }
+    throw new CalcError('Syntax ERROR');
+  }
+  return tokens;
+}
+
+function evalAlgebraicObjectExpr(rawExpr, kind, resolverFn) {
+  var tokens;
+  try {
+    tokens = tokenizeAlgebraicObjectExpr(rawExpr, kind);
+  } catch (err) {
+    return { ok: false, error: (err && err.errorType) || 'Syntax ERROR' };
+  }
+  if (tokens.length === 0) return { ok: false, error: 'Syntax ERROR' };
+  var pos = 0;
+  function peek() { return pos < tokens.length ? tokens[pos] : null; }
+  function next() { var t = peek(); pos += 1; return t; }
+
+  function scaleMatrix(mat, k) {
+    var out = [];
+    for (var r = 0; r < mat.length; r += 1) {
+      var row = [];
+      for (var c = 0; c < mat[r].length; c += 1) {
+        row.push(cleanNearZero(mat[r][c] * k));
+      }
+      out.push(row);
+    }
+    return { kind: 'matrix', data: out };
+  }
+
+  function scaleVector(vec, k) {
+    var out = [];
+    for (var i = 0; i < vec.length; i += 1) {
+      out.push(cleanNearZero(vec[i] * k));
+    }
+    return { kind: 'vector', data: out };
+  }
+
+  function parsePrimary() {
+    var t = peek();
+    if (!t) throw new CalcError('Syntax ERROR');
+    if (t.type === 'num') {
+      next();
+      return { kind: 'scalar', value: t.value };
+    }
+    if (t.type === 'obj') {
+      next();
+      var raw = typeof resolverFn === 'function' ? resolverFn(t.name) : null;
+      if (!raw) throw new CalcError('Syntax ERROR');
+      if (kind === 'matrix') {
+        var vm = validateMatrix(raw);
+        if (vm.error) throw new CalcError(vm.error);
+        return { kind: 'matrix', data: vm.data };
+      }
+      var vv = validateVector(raw);
+      if (vv.error) throw new CalcError(vv.error);
+      return { kind: 'vector', data: vv.data };
+    }
+    if (t.type === 'fn') {
+      next();
+      var openP = next();
+      if (!openP || openP.type !== '(') throw new CalcError('Syntax ERROR');
+      var inner = parseAddSub();
+      var closeP = peek();
+      if (closeP && closeP.type === ')') next();
+      if (kind === 'matrix') {
+        if (inner.kind !== 'matrix') throw new CalcError('Syntax ERROR');
+        var mRes = matrixOp(t.name === 'det' ? 'det' : 'trn', inner.data);
+        if (!mRes.ok) throw new CalcError(mRes.error);
+        if (typeof mRes.scalar === 'number') return { kind: 'scalar', value: mRes.scalar };
+        return { kind: 'matrix', data: mRes.matrix };
+      }
+      if (inner.kind !== 'vector') throw new CalcError('Syntax ERROR');
+      var vRes = vectorOp('abs', inner.data);
+      if (!vRes.ok) throw new CalcError(vRes.error);
+      return { kind: 'scalar', value: vRes.scalar };
+    }
+    if (t.type === '(') {
+      next();
+      var val = parseAddSub();
+      var cl = peek();
+      if (!cl || cl.type !== ')') throw new CalcError('Syntax ERROR');
+      next();
+      return val;
+    }
+    throw new CalcError('Syntax ERROR');
+  }
+
+  function parsePostfix() {
+    var val = parsePrimary();
+    while (peek() && peek().type === '^') {
+      next();
+      var neg = false;
+      if (peek() && peek().type === '-') {
+        neg = true;
+        next();
+      }
+      var expTok = next();
+      if (!expTok || expTok.type !== 'num') throw new CalcError('Syntax ERROR');
+      var expVal = neg ? -expTok.value : expTok.value;
+      if (val.kind === 'scalar') {
+        var p = Math.pow(val.value, expVal);
+        if (!Number.isFinite(p)) throw new CalcError('Math ERROR');
+        val = { kind: 'scalar', value: cleanNearZero(p) };
+      } else if (val.kind === 'matrix' && expVal === -1) {
+        var invRes = matrixOp('inv', val.data);
+        if (!invRes.ok) throw new CalcError(invRes.error);
+        val = { kind: 'matrix', data: invRes.matrix };
+      } else {
+        throw new CalcError('Syntax ERROR');
+      }
+    }
+    return val;
+  }
+
+  function parseUnary() {
+    var t = peek();
+    if (t && (t.type === '+' || t.type === '-')) {
+      next();
+      var v = parseUnary();
+      if (t.type === '+') return v;
+      if (v.kind === 'scalar') return { kind: 'scalar', value: cleanNearZero(-v.value) };
+      if (v.kind === 'matrix') return scaleMatrix(v.data, -1);
+      return scaleVector(v.data, -1);
+    }
+    return parsePostfix();
+  }
+
+  function startsImplicitMul(t) {
+    return Boolean(t && (t.type === 'obj' || t.type === 'fn' || t.type === '('));
+  }
+
+  function parseMul() {
+    var left = parseUnary();
+    while (true) {
+      var t = peek();
+      var opType = null;
+      if (t && (t.type === '*' || t.type === '/' || t.type === 'dot')) {
+        opType = t.type;
+        next();
+      } else if (startsImplicitMul(t)) {
+        opType = '*';
+      } else {
+        break;
+      }
+      var right = parseUnary();
+
+      if (opType === '/') {
+        if (right.kind !== 'scalar' || right.value === 0) {
+          throw new CalcError(right.kind === 'scalar' ? 'Math ERROR' : 'Syntax ERROR');
+        }
+        if (left.kind === 'scalar') left = { kind: 'scalar', value: cleanNearZero(left.value / right.value) };
+        else if (left.kind === 'matrix') left = scaleMatrix(left.data, 1 / right.value);
+        else left = scaleVector(left.data, 1 / right.value);
+        continue;
+      }
+
+      if (opType === 'dot') {
+        if (left.kind !== 'vector' || right.kind !== 'vector') throw new CalcError('Syntax ERROR');
+        var dotR = vectorOp('dot', left.data, right.data);
+        if (!dotR.ok) throw new CalcError(dotR.error);
+        left = { kind: 'scalar', value: dotR.scalar };
+        continue;
+      }
+
+      // '*'
+      if (left.kind === 'scalar' && right.kind === 'scalar') {
+        left = { kind: 'scalar', value: cleanNearZero(left.value * right.value) };
+      } else if (left.kind === 'scalar' && right.kind === 'matrix') {
+        left = scaleMatrix(right.data, left.value);
+      } else if (left.kind === 'matrix' && right.kind === 'scalar') {
+        left = scaleMatrix(left.data, right.value);
+      } else if (left.kind === 'scalar' && right.kind === 'vector') {
+        left = scaleVector(right.data, left.value);
+      } else if (left.kind === 'vector' && right.kind === 'scalar') {
+        left = scaleVector(left.data, right.value);
+      } else if (left.kind === 'matrix' && right.kind === 'matrix') {
+        var mulR = matrixOp('mul', left.data, right.data);
+        if (!mulR.ok) throw new CalcError(mulR.error);
+        left = { kind: 'matrix', data: mulR.matrix };
+      } else if (left.kind === 'vector' && right.kind === 'vector') {
+        var crossR = vectorOp('cross', left.data, right.data);
+        if (!crossR.ok) throw new CalcError(crossR.error);
+        left = { kind: 'vector', data: crossR.vector };
+      } else {
+        throw new CalcError('Syntax ERROR');
+      }
+    }
+    return left;
+  }
+
+  function parseAddSub() {
+    var left = parseMul();
+    while (peek() && (peek().type === '+' || peek().type === '-')) {
+      var op = next().type;
+      var right = parseMul();
+      if (left.kind === 'scalar' && right.kind === 'scalar') {
+        var sv = op === '+' ? left.value + right.value : left.value - right.value;
+        left = { kind: 'scalar', value: cleanNearZero(sv) };
+      } else if (left.kind === 'matrix' && right.kind === 'matrix') {
+        var mr = matrixOp(op === '+' ? 'add' : 'sub', left.data, right.data);
+        if (!mr.ok) throw new CalcError(mr.error);
+        left = { kind: 'matrix', data: mr.matrix };
+      } else if (left.kind === 'vector' && right.kind === 'vector') {
+        var vr = vectorOp(op === '+' ? 'add' : 'sub', left.data, right.data);
+        if (!vr.ok) throw new CalcError(vr.error);
+        left = { kind: 'vector', data: vr.vector };
+      } else {
+        throw new CalcError('Syntax ERROR');
+      }
+    }
+    return left;
+  }
+
+  try {
+    var finalVal = parseAddSub();
+    if (pos < tokens.length) throw new CalcError('Syntax ERROR');
+    if (finalVal.kind === 'scalar') {
+      var sc = cleanNearZero(finalVal.value);
+      return { ok: true, scalar: sc, scalarExact: formatScalarExactOrDec(sc), error: null };
+    }
+    if (finalVal.kind === 'matrix') {
+      return { ok: true, matrix: finalVal.data, error: null };
+    }
+    return { ok: true, vector: finalVal.data, error: null };
+  } catch (err2) {
+    return { ok: false, error: (err2 && err2.errorType) || 'Syntax ERROR' };
+  }
+}
+
+export function evaluateMatrixExpression(rawExpr, resolverFn) {
+  return evalAlgebraicObjectExpr(rawExpr, 'matrix', resolverFn);
+}
+
+export function evaluateVectorExpression(rawExpr, resolverFn) {
+  return evalAlgebraicObjectExpr(rawExpr, 'vector', resolverFn);
+}

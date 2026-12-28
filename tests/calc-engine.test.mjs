@@ -16,6 +16,8 @@ import {
   solveCubic,
   matrixOp,
   vectorOp,
+  evaluateMatrixExpression,
+  evaluateVectorExpression,
   buildFunctionTable,
 } from '../assets/core/calc-engine.js';
 
@@ -731,4 +733,40 @@ test('TABLE buildFunctionTable: rows, domain Math ERROR per row, max 61 cap, Ran
   assert.equal(buildFunctionTable('x', 0, 5, 0).error, 'Range ERROR');
   assert.equal(buildFunctionTable('x', 5, 0, 1).error, 'Range ERROR');
   assert.equal(buildFunctionTable('x + * 2', 0, 2, 1).error, 'Syntax ERROR');
+});
+
+test('MATRIX & VECTOR chained expression evaluators (scalar mul, precedence, nested det/Trn/inv/Dot/abs)', () => {
+  const mats = {
+    MatA: [[1, 2], [3, 4]],
+    MatB: [[2, 0], [1, 2]],
+    MatC: [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+    MatAns: [[10, 0], [0, 10]]
+  };
+  const getM = (nm) => mats[nm] || null;
+
+  assert.equal(evaluateMatrixExpression('det(MatA)', getM).scalar, -2);
+  assert.deepEqual(evaluateMatrixExpression('Trn(MatA)', getM).matrix, [[1, 3], [2, 4]]);
+  assert.deepEqual(evaluateMatrixExpression('2 * MatA + MatB', getM).matrix, [[4, 4], [7, 10]]);
+  assert.deepEqual(evaluateMatrixExpression('2MatA - MatB', getM).matrix, [[0, 4], [5, 6]]);
+  assert.equal(evaluateMatrixExpression('det(MatA * MatB)', getM).scalar, -8);
+  assert.deepEqual(evaluateMatrixExpression('MatB^-1', getM).matrix, [[0.5, 0], [-0.25, 0.5]]);
+  assert.deepEqual(evaluateMatrixExpression('MatAns + MatB', getM).matrix, [[12, 0], [1, 12]]);
+  assert.equal(evaluateMatrixExpression('MatA + MatC', getM).error, 'Dimension ERROR');
+  assert.equal(evaluateMatrixExpression('det(MatA +)', getM).error, 'Syntax ERROR');
+
+  const vcts = {
+    VctA: [1, 0, 0],
+    VctB: [0, 1, 0],
+    VctC: [3, 4],
+    VctAns: [0, 0, 5]
+  };
+  const getV = (nm) => vcts[nm] || null;
+
+  assert.deepEqual(evaluateVectorExpression('2 * VctA + 3 * VctB', getV).vector, [2, 3, 0]);
+  assert.equal(evaluateVectorExpression('VctA Dot VctB', getV).scalar, 0);
+  assert.deepEqual(evaluateVectorExpression('VctA * VctB', getV).vector, [0, 0, 1]);
+  assert.equal(evaluateVectorExpression('abs(VctC)', getV).scalar, 5);
+  assert.equal(evaluateVectorExpression('VctAns Dot (VctA * VctB)', getV).scalar, 5);
+  assert.equal(evaluateVectorExpression('VctA + VctC', getV).error, 'Dimension ERROR');
+  assert.equal(evaluateVectorExpression('VctA Dot', getV).error, 'Syntax ERROR');
 });

@@ -1,4 +1,4 @@
-// Pure ES2019 Casio fx-991ES PLUS UI widget (COMP, CMPLX, EQN, MATRIX, VECTOR, TABLE).
+// Pure ES2019 Casio fx-991ES PLUS UI widget (2D V.P.A.M. Box Tree + LCD-only Modes).
 // Zero external dependencies; never uses dynamic code execution.
 
 import {
@@ -14,206 +14,82 @@ import {
   solveLinear3x3,
   solveQuadraticExact,
   solveCubic,
-  matrixOp,
-  vectorOp,
+  evaluateMatrixExpression,
+  evaluateVectorExpression,
   buildFunctionTable
-} from './calc-engine.js?v=20261227a';
-
-function ltrIso(text) {
-  return '<span dir="ltr" style="unicode-bidi:isolate;">' + escapeHtml(text) + '</span>';
-}
+} from './calc-engine.js?v=20261228a';
 
 var VAR_NAMES = ['A', 'B', 'C', 'D', 'E', 'F', 'X', 'Y', 'M'];
 
-var MODE_LIST = [
-  { id: 'COMP', num: '1', label: '1: COMP', descAr: 'الحساب والتفاضل والمعادلات' },
-  { id: 'CMPLX', num: '2', label: '2: CMPLX', descAr: 'الأعداد المركبة' },
-  { id: 'EQN', num: '3', label: '3: EQN', descAr: 'حل المعادلات' },
-  { id: 'MATRIX', num: '4', label: '4: MATRIX', descAr: 'المصفوفات حتى ٣×٣' },
-  { id: 'VECTOR', num: '5', label: '5: VECTOR', descAr: 'المتجهات ' + ltrIso('2D') + ' و ' + ltrIso('3D') },
-  { id: 'TABLE', num: '6', label: '6: TABLE', descAr: 'جدول دالة ' + ltrIso('f(x)') }
+var SCAN_SKIP_KEYWORDS = [
+  'nthRoot', 'PreAns', 'arcsin', 'arccos', 'arctan',
+  'asinh', 'acosh', 'atanh', 'log10', 'Conjg', 'conjg',
+  'sinh', 'cosh', 'tanh', 'asin', 'acos', 'atan',
+  'sqrt', 'cbrt', 'Ans', 'Pol', 'Rec', 'abs', 'dms',
+  'exp', 'log', 'sin', 'cos', 'tan', 'nPr', 'nCr',
+  'arg', 'ln', 'pi', 'PI', 'MatA', 'MatB', 'MatC', 'MatAns',
+  'VctA', 'VctB', 'VctC', 'VctAns', 'det', 'Trn', 'Dot'
 ];
 
 var SCI_KEYS = [
-  // Row 1
+  { id: 'calc', label: 'CALC', shiftLbl: 'SOLVE', alphaLbl: '=', primary: { action: 'calc-prompt' }, shift: { action: 'solve-prompt' }, alpha: { token: '=' } },
+  { id: 'integral', label: '∫dx', shiftLbl: 'd/dx', alphaLbl: ',', primary: { tpl: 'int' }, shift: { tpl: 'deriv' }, alpha: { token: ',' } },
+  { id: 'xinv', label: 'x⁻¹', shiftLbl: 'x!', alphaLbl: 'Pre', primary: { token: '^-1' }, shift: { token: '!' }, alpha: { token: 'PreAns' } },
   {
-    id: 'calc', label: 'CALC', shiftLbl: 'SOLVE', alphaLbl: '=',
-    primary: { action: 'open-calc' },
-    shift: { action: 'open-solve' },
-    alpha: { token: '=' }
-  },
-  {
-    id: 'integral', label: '∫dx', shiftLbl: 'd/dx', alphaLbl: ',',
-    primary: { action: 'open-integral' },
-    shift: { action: 'open-deriv' },
-    alpha: { token: ',' }
-  },
-  {
-    id: 'xinv', label: 'x⁻¹', shiftLbl: 'x!', alphaLbl: 'Pre',
-    primary: { token: '^-1' },
-    shift: { token: '!' },
-    alpha: { token: 'PreAns' }
-  },
-  {
-    id: 'frac', label: 'a/b', shiftLbl: 'ˣ√', alphaLbl: '',
-    primary: { token: '/' },
-    shift: { token: 'ⁿ√' },
+    id: 'frac',
+    label: 'a/b',
+    labelHtml: '<span class="calc-key-frac-ico" aria-hidden="true"><span class="calc-key-frac-top"></span><span class="calc-key-frac-bar"></span><span class="calc-key-frac-bot"></span></span>',
+    ariaLabel: 'كسر',
+    shiftLbl: 'ˣ√',
+    alphaLbl: '',
+    primary: { tpl: 'frac' },
+    shift: { tpl: 'nthroot' },
     alpha: null
   },
-  {
-    id: 'sqrt', label: '√', shiftLbl: '∛', alphaLbl: '',
-    primary: { token: '√(' },
-    shift: { token: '∛(' },
-    alpha: null
-  },
-  {
-    id: 'sq', label: 'x²', shiftLbl: 'x³', alphaLbl: '',
-    primary: { token: '^2' },
-    shift: { token: '^3' },
-    alpha: null
-  },
-  // Row 2
-  {
-    id: 'pow', label: 'xⁿ', shiftLbl: 'Pol', alphaLbl: '∠',
-    primary: { token: '^' },
-    shift: { token: 'Pol(' },
-    alpha: { token: '∠' }
-  },
-  {
-    id: 'log', label: 'log', shiftLbl: '10ˣ', alphaLbl: 'logₐ',
-    primary: { token: 'log(' },
-    shift: { tokens: ['1', '0', '^'] },
-    alpha: { action: 'insert-logab' }
-  },
-  {
-    id: 'ln', label: 'ln', shiftLbl: 'eˣ', alphaLbl: 'e',
-    primary: { token: 'ln(' },
-    shift: { token: 'exp(' },
-    alpha: { token: 'e' }
-  },
-  {
-    id: 'npr', label: 'nPr', shiftLbl: 'nCr', alphaLbl: 'Cnjg',
-    primary: { token: 'nPr' },
-    shift: { token: 'nCr' },
-    alpha: { token: 'Conjg(' }
-  },
-  {
-    id: 'abs', label: 'Abs', shiftLbl: 'Rec', alphaLbl: 'arg',
-    primary: { token: 'abs(' },
-    shift: { token: 'Rec(' },
-    alpha: { token: 'arg(' }
-  },
-  {
-    id: 'eng', label: 'ENG', shiftLbl: '←ENG', alphaLbl: 'i',
-    primary: { action: 'eng-or-i' },
-    shift: { action: 'eng-back' },
-    alpha: { token: 'i' }
-  },
-  // Row 3
-  {
-    id: 'neg', label: '(-)', shiftLbl: '∠', alphaLbl: 'A',
-    primary: { token: '-' },
-    shift: { token: '∠' },
-    alpha: { token: 'A' },
-    varName: 'A'
-  },
-  {
-    id: 'dms', label: '°′″', shiftLbl: '←DMS', alphaLbl: 'B',
-    primary: { action: 'dms' },
-    shift: { action: 'dms-force' },
-    alpha: { token: 'B' },
-    varName: 'B'
-  },
-  {
-    id: 'hyp', label: 'hyp', shiftLbl: 'hyp⁻¹', alphaLbl: 'C',
-    primary: { action: 'toggle-hyp' },
-    shift: { action: 'toggle-hyp-inv' },
-    alpha: { token: 'C' },
-    varName: 'C'
-  },
-  {
-    id: 'sin', label: 'sin', shiftLbl: 'sin⁻¹', alphaLbl: 'D',
-    primary: { trig: 'sin' },
-    shift: { trig: 'asin' },
-    alpha: { token: 'D' },
-    varName: 'D'
-  },
-  {
-    id: 'cos', label: 'cos', shiftLbl: 'cos⁻¹', alphaLbl: 'E',
-    primary: { trig: 'cos' },
-    shift: { trig: 'acos' },
-    alpha: { token: 'E' },
-    varName: 'E'
-  },
-  {
-    id: 'tan', label: 'tan', shiftLbl: 'tan⁻¹', alphaLbl: 'F',
-    primary: { trig: 'tan' },
-    shift: { trig: 'atan' },
-    alpha: { token: 'F' },
-    varName: 'F'
-  },
-  // Row 4
-  {
-    id: 'sto_rcl', label: 'RCL', shiftLbl: 'STO', alphaLbl: '',
-    primary: { action: 'toggle-rcl' },
-    shift: { action: 'toggle-sto' },
-    alpha: null
-  },
-  {
-    id: 'logab', label: 'logₐb', shiftLbl: 'x!', alphaLbl: '',
-    primary: { action: 'insert-logab' },
-    shift: { token: '!' },
-    alpha: null
-  },
-  {
-    id: 'lparen', label: '(', shiftLbl: '', alphaLbl: '',
-    primary: { token: '(' },
-    shift: { token: '(' },
-    alpha: null
-  },
-  {
-    id: 'rparen', label: ')', shiftLbl: ',', alphaLbl: 'X',
-    primary: { token: ')' },
-    shift: { token: ',' },
-    alpha: { token: 'X' },
-    varName: 'X'
-  },
-  {
-    id: 'sd', label: 'S⇔D', shiftLbl: '', alphaLbl: 'Y',
-    primary: { action: 'toggle-sd' },
-    shift: { action: 'toggle-sd' },
-    alpha: { token: 'Y' },
-    varName: 'Y'
-  },
-  {
-    id: 'mplus', label: 'M+', shiftLbl: 'M−', alphaLbl: 'M',
-    primary: { action: 'm-plus' },
-    shift: { action: 'm-minus' },
-    alpha: { token: 'M' },
-    varName: 'M'
-  }
+  { id: 'sqrt', label: '√', shiftLbl: '∛', alphaLbl: '', primary: { tpl: 'sqrt' }, shift: { tpl: 'cbrt' }, alpha: null },
+  { id: 'sq', label: 'x²', shiftLbl: 'x³', alphaLbl: '', primary: { token: '^2' }, shift: { token: '^3' }, alpha: null },
+
+  { id: 'pow', label: 'xⁿ', shiftLbl: 'Pol', alphaLbl: '∠', primary: { tpl: 'pow' }, shift: { token: 'Pol(' }, alpha: { token: '∠' } },
+  { id: 'log', label: 'log', shiftLbl: '10ˣ', alphaLbl: '', primary: { token: 'log(' }, shift: { tpl: 'pow10' }, alpha: null },
+  { id: 'ln', label: 'ln', shiftLbl: 'eˣ', alphaLbl: 'e', primary: { token: 'ln(' }, shift: { tpl: 'powe' }, alpha: { token: 'e' } },
+  { id: 'npr', label: 'nPr', shiftLbl: 'nCr', alphaLbl: 'Cnjg', primary: { token: 'nPr' }, shift: { token: 'nCr' }, alpha: { token: 'Conjg(' } },
+  { id: 'abs', label: 'Abs', shiftLbl: 'Rec', alphaLbl: 'arg', primary: { token: 'abs(' }, shift: { token: 'Rec(' }, alpha: { token: 'arg(' } },
+  { id: 'eng', label: 'ENG', shiftLbl: '←ENG', alphaLbl: 'i', primary: { action: 'eng-or-i' }, shift: { action: 'eng-back' }, alpha: { token: 'i' } },
+
+  { id: 'neg', label: '(-)', shiftLbl: '∠', alphaLbl: 'A', primary: { token: '-' }, shift: { token: '∠' }, alpha: { token: 'A' }, varName: 'A' },
+  { id: 'dms', label: '°′″', shiftLbl: '←DMS', alphaLbl: 'B', primary: { action: 'dms' }, shift: { action: 'dms-force' }, alpha: { token: 'B' }, varName: 'B' },
+  { id: 'hyp', label: 'hyp', shiftLbl: 'hyp⁻¹', alphaLbl: 'C', primary: { action: 'toggle-hyp' }, shift: { action: 'toggle-hyp-inv' }, alpha: { token: 'C' }, varName: 'C' },
+  { id: 'sin', label: 'sin', shiftLbl: 'sin⁻¹', alphaLbl: 'D', primary: { trig: 'sin' }, shift: { trig: 'asin' }, alpha: { token: 'D' }, varName: 'D' },
+  { id: 'cos', label: 'cos', shiftLbl: 'cos⁻¹', alphaLbl: 'E', primary: { trig: 'cos' }, shift: { trig: 'acos' }, alpha: { token: 'E' }, varName: 'E' },
+  { id: 'tan', label: 'tan', shiftLbl: 'tan⁻¹', alphaLbl: 'F', primary: { trig: 'tan' }, shift: { trig: 'atan' }, alpha: { token: 'F' }, varName: 'F' },
+
+  { id: 'sto_rcl', label: 'RCL', shiftLbl: 'STO', alphaLbl: '', primary: { action: 'toggle-rcl' }, shift: { action: 'toggle-sto' }, alpha: null },
+  { id: 'logab', label: 'logₐb', shiftLbl: 'x!', alphaLbl: '', primary: { tpl: 'logab' }, shift: { token: '!' }, alpha: null },
+  { id: 'lparen', label: '(', shiftLbl: '', alphaLbl: '', primary: { token: '(' }, shift: { token: '(' }, alpha: null },
+  { id: 'rparen', label: ')', shiftLbl: ',', alphaLbl: 'X', primary: { token: ')' }, shift: { token: ',' }, alpha: { token: 'X' }, varName: 'X' },
+  { id: 'sd', label: 'S⇔D', shiftLbl: '', alphaLbl: 'Y', primary: { action: 'toggle-sd' }, shift: { action: 'toggle-sd' }, alpha: { token: 'Y' }, varName: 'Y' },
+  { id: 'mplus', label: 'M+', shiftLbl: 'M−', alphaLbl: 'M', primary: { action: 'm-plus' }, shift: { action: 'm-minus' }, alpha: { token: 'M' }, varName: 'M' }
 ];
 
 var NUM_KEYS = [
-  // Row 1
   { id: '7', label: '7', cls: 'is-num', primary: { token: '7' } },
   { id: '8', label: '8', cls: 'is-num', primary: { token: '8' } },
   { id: '9', label: '9', cls: 'is-num', primary: { token: '9' } },
-  { id: 'del', label: 'DEL', cls: 'is-delac', shiftLbl: '', primary: { action: 'del' }, shift: { action: 'del' } },
+  { id: 'del', label: 'DEL', cls: 'is-delac', primary: { action: 'del' }, shift: { action: 'del' } },
   { id: 'ac', label: 'AC', cls: 'is-delac', shiftLbl: 'OFF', primary: { action: 'ac' }, shift: { action: 'off' } },
-  // Row 2
-  { id: '4', label: '4', cls: 'is-num', primary: { token: '4' } },
-  { id: '5', label: '5', cls: 'is-num', primary: { token: '5' } },
+
+  { id: '4', label: '4', cls: 'is-num', shiftLbl: 'MATRIX', primary: { token: '4' }, shift: { action: 'menu-matrix' } },
+  { id: '5', label: '5', cls: 'is-num', shiftLbl: 'VECTOR', primary: { token: '5' }, shift: { action: 'menu-vector' } },
   { id: '6', label: '6', cls: 'is-num', primary: { token: '6' } },
   { id: 'mul', label: '×', cls: 'is-op', primary: { token: '*' } },
   { id: 'div', label: '÷', cls: 'is-op', primary: { token: '÷' } },
-  // Row 3
+
   { id: '1', label: '1', cls: 'is-num', primary: { token: '1' } },
-  { id: '2', label: '2', cls: 'is-num', shiftLbl: 'CMPLX', primary: { token: '2' }, shift: { action: 'cmplx-cycle' } },
+  { id: '2', label: '2', cls: 'is-num', shiftLbl: 'CMPLX', primary: { token: '2' }, shift: { action: 'menu-cmplx' } },
   { id: '3', label: '3', cls: 'is-num', primary: { token: '3' } },
   { id: 'add', label: '+', cls: 'is-op', primary: { token: '+' } },
   { id: 'sub', label: '−', cls: 'is-op', primary: { token: '-' } },
-  // Row 4
+
   { id: '0', label: '0', cls: 'is-num', shiftLbl: 'PreAns', primary: { token: '0' }, shift: { token: 'PreAns' } },
   { id: 'dot', label: '.', cls: 'is-num', primary: { token: '.' } },
   { id: 'exp10', label: '×10ˣ', cls: 'is-num', shiftLbl: 'π', alphaLbl: 'e', primary: { tokens: ['*', '1', '0', '^'] }, shift: { token: 'π' }, alpha: { token: 'e' } },
@@ -221,450 +97,45 @@ var NUM_KEYS = [
   { id: 'eq', label: '=', cls: 'is-equals', primary: { action: 'equals' }, shift: { action: 'equals' } }
 ];
 
+var MAT_DIM_PRESETS = [
+  { id: '1', label: '1:3×3', rows: 3, cols: 3 },
+  { id: '2', label: '2:3×2', rows: 3, cols: 2 },
+  { id: '3', label: '3:3×1', rows: 3, cols: 1 },
+  { id: '4', label: '4:2×3', rows: 2, cols: 3 },
+  { id: '5', label: '5:2×2', rows: 2, cols: 2 },
+  { id: '6', label: '6:2×1', rows: 2, cols: 1 },
+  { id: '7', label: '7:1×3', rows: 1, cols: 3 },
+  { id: '8', label: '8:1×2', rows: 1, cols: 2 },
+  { id: '9', label: '9:1×1', rows: 1, cols: 1 }
+];
+
 function escapeHtml(str) {
-  return String(str == null ? '' : str)
+  return String(str != null ? str : '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
+    .replace(/"/g, '&quot;');
 }
 
 function formatNumCompact(n) {
   if (typeof n !== 'number' || !Number.isFinite(n)) return 'Error';
   if (Math.abs(n) < 1e-12) return '0';
   var r = Number(n.toPrecision(10));
-  var s = String(r);
-  if (s.indexOf('e') === -1 && s.indexOf('E') === -1) return s;
-  if (Math.abs(r) >= 1e-9 && Math.abs(r) < 1e12) {
-    return r.toFixed(10).replace(/\.?0+$/, '');
+  var str = String(r);
+  if (str.indexOf('e') === -1 && str.indexOf('E') === -1) return str;
+  if (Math.abs(r) >= 1e-12 && Math.abs(r) < 1e14) {
+    return r.toFixed(12).replace(/\.?0+$/, '');
   }
-  return s;
+  return str;
 }
 
 function formatEngNotation(val, stepOffset) {
   if (typeof val !== 'number' || !Number.isFinite(val)) return null;
-  if (Math.abs(val) < 1e-12) return '0×10^0';
-  var sign = val < 0 ? '-' : '';
-  var absVal = Math.abs(val);
-  var exp3 = Math.floor(Math.log10(absVal) / 3) * 3;
-  var mant = absVal / Math.pow(10, exp3);
-  if (mant >= 1000) {
-    mant /= 1000;
-    exp3 += 3;
-  }
-  var offset = typeof stepOffset === 'number' ? stepOffset : 0;
-  if (offset !== 0) {
-    exp3 += offset;
-    mant = absVal / Math.pow(10, exp3);
-  }
-  var mantStr = Number(mant.toPrecision(9)).toString();
-  return sign + mantStr + '×10^' + String(exp3);
-}
-
-function buildDefaultState() {
-  return {
-    mode: 'COMP',
-    deg: true,
-    shift: false,
-    alpha: false,
-    hypMode: null, // null | 'hyp' | 'inv'
-    stoPending: false,
-    rclOpen: false,
-    modeMenuOpen: false,
-    activeDrawer: null, // null | 'calc' | 'deriv' | 'integral' | 'solve'
-    renderedDrawerKey: '',
-    drawerDrafts: {
-      derivExpr: 'sin(x)',
-      derivX: '90',
-      intExpr: 'x^2',
-      intA: '0',
-      intB: '3',
-      solveEq: '2*X-6=0',
-      solveX0: '0',
-      calcVars: {}
-    },
-    lastEvalKind: null,
-    lastRawDeriv: { expr: 'sin(x)', x: '90' },
-    lastRawIntegral: { expr: 'x^2', a: '0', b: '3' },
-    lastRawSolve: { eq: '2*X-6=0', x0: '0' },
-    tokens: [],
-    cursor: 0,
-    justEvaluated: false,
-    displayMode: 'exact', // 'exact' | 'dec' | 'dms' | 'eng' | 'polar'
-    engExpOffset: 0,
-    lastResult: null,
-    ans: 0,
-    preAns: 0,
-    complexAns: { re: 0, im: 0 },
-    complexPreAns: { re: 0, im: 0 },
-    vars: { A: 0, B: 0, C: 0, D: 0, E: 0, F: 0, X: 0, Y: 0, M: 0 },
-    history: [],
-    historyIdx: -1,
-    statusNote: '',
-    // EQN state
-    eqnType: 'quad', // 'linear2' | 'linear3' | 'quad' | 'cubic'
-    eqnExact: true,
-    eqnResult: null,
-    eqnInputs: {
-      linear2: ['2', '1', '5', '1', '-1', '1'],
-      linear3: ['1', '1', '1', '6', '2', '-1', '1', '3', '1', '2', '-1', '2'],
-      quad: ['1', '-2', '-1'],
-      cubic: ['1', '-6', '11', '-6']
-    },
-    // MATRIX state
-    matActive: 'A',
-    matLeft: 'A',
-    matRight: 'B',
-    matExact: true,
-    matResult: null,
-    matDims: {
-      A: { rows: 2, cols: 2 },
-      B: { rows: 2, cols: 2 },
-      C: { rows: 2, cols: 2 }
-    },
-    matrices: {
-      A: [['1', '2', '0'], ['3', '4', '0'], ['0', '0', '1']],
-      B: [['5', '6', '0'], ['7', '8', '0'], ['0', '0', '1']],
-      C: [['0', '0', '0'], ['0', '0', '0'], ['0', '0', '0']]
-    },
-    // VECTOR state
-    vctActive: 'A',
-    vctLeft: 'A',
-    vctRight: 'B',
-    vctExact: true,
-    vctResult: null,
-    vctDims: { A: 3, B: 3, C: 3 },
-    vectors: {
-      A: ['1', '0', '0'],
-      B: ['0', '1', '0'],
-      C: ['0', '0', '0']
-    },
-    // TABLE state
-    tableInputs: { expr: 'x^2+1', start: '0', end: '2', step: '1' },
-    tableResult: null
-  };
-}
-
-function isSimpleOperandToken(tok) {
-  if (!tok) return false;
-  if (/^[0-9.]+$/.test(tok)) return true;
-  if (tok === 'π' || tok === 'e' || tok === 'Ans' || tok === 'PreAns' || tok === 'i') return true;
-  if (/^[A-FXYMx]$/.test(tok)) return true;
-  return false;
-}
-
-function isPostfixToken(tok) {
-  return tok === '^2' || tok === '^3' || tok === '^-1' || tok === '!' || tok === '%';
-}
-
-function findLeftOperandRange(tokens, slashIdx) {
-  var end = slashIdx - 1;
-  if (end < 0) return null;
-  var coreEnd = end;
-  while (coreEnd >= 0 && isPostfixToken(tokens[coreEnd])) {
-    coreEnd -= 1;
-  }
-  if (coreEnd < 0) return null;
-
-  if (tokens[coreEnd] === ')') {
-    var depth = 0;
-    for (var i = coreEnd; i >= 0; i -= 1) {
-      if (tokens[i] === ')') depth += 1;
-      else if (tokens[i] === '(' || tokens[i].slice(-1) === '(') {
-        depth -= 1;
-        if (depth === 0) {
-          var stripOuter = coreEnd === end && tokens[i] === '(';
-          var groupStart = i;
-          // Also include base^exponent chain if this group was an exponent, e.g. 2^(1+1)
-          if (groupStart >= 2 && tokens[groupStart - 1] === '^') {
-            var baseLeft = findLeftOperandRange(tokens, groupStart - 1);
-            if (baseLeft) {
-              return { start: baseLeft.start, end: end, innerStart: baseLeft.start, innerEnd: end };
-            }
-          }
-          return {
-            start: groupStart,
-            end: end,
-            innerStart: stripOuter ? groupStart + 1 : groupStart,
-            innerEnd: stripOuter ? coreEnd - 1 : end
-          };
-        }
-      }
-    }
-    return null;
-  }
-
-  if (!isSimpleOperandToken(tokens[coreEnd])) return null;
-  var s = coreEnd;
-  while (s > 0 && isSimpleOperandToken(tokens[s - 1])) {
-    s -= 1;
-  }
-  if (s > 0 && tokens[s - 1] === '-' && (s - 1 === 0 || tokens[s - 2] === '(' || tokens[s - 2] === '+' || tokens[s - 2] === '-' || tokens[s - 2] === '*' || tokens[s - 2] === '÷' || tokens[s - 2] === '^')) {
-    s -= 1;
-  }
-  if (s >= 2 && tokens[s - 1] === '^') {
-    var leftBase = findLeftOperandRange(tokens, s - 1);
-    if (leftBase) {
-      return { start: leftBase.start, end: end, innerStart: leftBase.start, innerEnd: end };
-    }
-  }
-  return { start: s, end: end, innerStart: s, innerEnd: end };
-}
-
-function findRightGroupOrAtom(tokens, start) {
-  if (start >= tokens.length) return null;
-  var coreEnd = start;
-  var stripOuter = false;
-  if (tokens[start] === '(' || tokens[start].slice(-1) === '(') {
-    var depth = 0;
-    coreEnd = tokens.length - 1;
-    for (var i = start; i < tokens.length; i += 1) {
-      if (tokens[i] === '(' || tokens[i].slice(-1) === '(') depth += 1;
-      else if (tokens[i] === ')') {
-        depth -= 1;
-        if (depth === 0) {
-          coreEnd = i;
-          stripOuter = tokens[start] === '(';
-          break;
-        }
-      }
-    }
-  } else {
-    if (tokens[coreEnd] === '-' && coreEnd + 1 < tokens.length) coreEnd += 1;
-    while (coreEnd + 1 < tokens.length && isSimpleOperandToken(tokens[coreEnd + 1])) {
-      coreEnd += 1;
-    }
-  }
-  var end = coreEnd;
-  while (end + 1 < tokens.length && isPostfixToken(tokens[end + 1])) {
-    end += 1;
-  }
-  if (end + 1 < tokens.length && tokens[end + 1] === '^' && end + 2 < tokens.length) {
-    var expTail = findRightGroupOrAtom(tokens, end + 2);
-    if (expTail) {
-      return { start: start, end: expTail.end, innerStart: start, innerEnd: expTail.end };
-    }
-  }
-  var canStrip = stripOuter && end === coreEnd;
-  return {
-    start: start,
-    end: end,
-    innerStart: canStrip ? start + 1 : start,
-    innerEnd: canStrip ? coreEnd - 1 : end
-  };
-}
-
-function findRightOperandRange(tokens, slashIdx) {
-  var start = slashIdx + 1;
-  if (start >= tokens.length) {
-    return { start: start, end: slashIdx, innerStart: start, innerEnd: slashIdx, empty: true };
-  }
-  var res = findRightGroupOrAtom(tokens, start);
-  return {
-    start: res.start,
-    end: res.end,
-    innerStart: res.innerStart,
-    innerEnd: res.innerEnd,
-    empty: false
-  };
-}
-
-function renderSingleTokenHtml(tok) {
-  if (tok === '*') return '×';
-  if (tok === '^2') return '<sup>2</sup>';
-  if (tok === '^3') return '<sup>3</sup>';
-  if (tok === '^-1') return '<sup>-1</sup>';
-  if (tok === 'nPr') return '<span class="calc-op-comb">P</span>';
-  if (tok === 'nCr') return '<span class="calc-op-comb">C</span>';
-  if (tok === 'ⁿ√') return '<sup>x</sup>√';
-  if (tok === 'asin(') return 'sin<sup>-1</sup>(';
-  if (tok === 'acos(') return 'cos<sup>-1</sup>(';
-  if (tok === 'atan(') return 'tan<sup>-1</sup>(';
-  if (tok === 'asinh(') return 'sinh<sup>-1</sup>(';
-  if (tok === 'acosh(') return 'cosh<sup>-1</sup>(';
-  if (tok === 'atanh(') return 'tanh<sup>-1</sup>(';
-  if (tok === 'exp(') return 'e^(';
-  return escapeHtml(tok);
-}
-
-function renderRangeWithCursor(tokens, fromIdx, toIdx, cursor) {
-  var html = '';
-  for (var i = fromIdx; i <= toIdx; i += 1) {
-    if (cursor === i) {
-      html += '<span class="calc-991-cursor" aria-hidden="true"></span>';
-    }
-    if (tokens[i] === '√(') {
-      // Find matching ')' inside [i+1..toIdx]
-      var depth = 1;
-      var closeIdx = -1;
-      for (var k = i + 1; k <= toIdx; k += 1) {
-        if (tokens[k] === '(' || tokens[k].slice(-1) === '(') depth += 1;
-        else if (tokens[k] === ')') {
-          depth -= 1;
-          if (depth === 0) {
-            closeIdx = k;
-            break;
-          }
-        }
-      }
-      if (closeIdx !== -1) {
-        var radHtml = renderRangeWithCursor(tokens, i + 1, closeIdx - 1, cursor);
-        if (cursor === closeIdx) radHtml += '<span class="calc-991-cursor" aria-hidden="true"></span>';
-        html += '<span class="calc-sqrt"><span class="calc-sqrt-sym">√</span><span class="calc-radicand">' + (radHtml || '&nbsp;') + '</span></span>';
-        i = closeIdx;
-        continue;
-      }
-    }
-    if (tokens[i] === '^' && i + 1 <= toIdx) {
-      var nextTok = tokens[i + 1];
-      if (nextTok === '(') {
-        var d2 = 1;
-        var closePow = -1;
-        for (var p = i + 2; p <= toIdx; p += 1) {
-          if (tokens[p] === '(' || tokens[p].slice(-1) === '(') d2 += 1;
-          else if (tokens[p] === ')') {
-            d2 -= 1;
-            if (d2 === 0) {
-              closePow = p;
-              break;
-            }
-          }
-        }
-        if (closePow !== -1) {
-          var supHtml = renderRangeWithCursor(tokens, i + 2, closePow - 1, cursor);
-          if (cursor === closePow) supHtml += '<span class="calc-991-cursor" aria-hidden="true"></span>';
-          html += '<sup>' + (supHtml || '&nbsp;') + '</sup>';
-          i = closePow;
-          continue;
-        }
-      } else if (isSimpleOperandToken(nextTok)) {
-        var sExp = i + 1;
-        while (sExp + 1 <= toIdx && isSimpleOperandToken(tokens[sExp + 1])) {
-          sExp += 1;
-        }
-        var expHtml = renderRangeWithCursor(tokens, i + 1, sExp, cursor);
-        if (cursor === sExp + 1) {
-          // Cursor placed right after exponent will be emitted on next token or end
-        }
-        html += '<sup>' + expHtml + '</sup>';
-        i = sExp;
-        continue;
-      }
-    }
-    html += renderSingleTokenHtml(tokens[i]);
-  }
-  return html;
-}
-
-function renderTokensNaturalHtml(tokens, cursor) {
-  if (!tokens || tokens.length === 0) {
-    return '<span class="calc-991-cursor" aria-hidden="true"></span>';
-  }
-  var html = '';
-  var i = 0;
-  while (i < tokens.length) {
-    // Check if upcoming token cluster forms a stacked fraction around '/'
-    var foundSlash = -1;
-    for (var s = i; s < tokens.length; s += 1) {
-      if (tokens[s] === '/') {
-        var leftR = findLeftOperandRange(tokens, s);
-        if (leftR && leftR.start >= i) {
-          if (leftR.start === i) {
-            foundSlash = s;
-          }
-          break;
-        }
-      }
-    }
-
-    if (foundSlash !== -1) {
-      var lRange = findLeftOperandRange(tokens, foundSlash);
-      var rRange = findRightOperandRange(tokens, foundSlash);
-      if (lRange && rRange) {
-        var numHtml = renderRangeWithCursor(tokens, lRange.innerStart, lRange.innerEnd, cursor);
-        if (cursor === foundSlash) numHtml += '<span class="calc-991-cursor" aria-hidden="true"></span>';
-        var denHtml = '';
-        if (!rRange.empty) {
-          denHtml = renderRangeWithCursor(tokens, rRange.innerStart, rRange.innerEnd, cursor);
-          if (cursor === rRange.end + 1) {
-            // Cursor after fraction sits outside the fraction bar
-          }
-        } else if (cursor === foundSlash + 1) {
-          denHtml = '<span class="calc-991-cursor" aria-hidden="true"></span>';
-        }
-        html += '<span class="calc-frac"><span class="calc-num">' + (numHtml || '&nbsp;') + '</span><span class="calc-den">' + (denHtml || '&nbsp;') + '</span></span>';
-        i = rRange.empty ? foundSlash + 1 : rRange.end + 1;
-        continue;
-      }
-    }
-
-    if (cursor === i) {
-      html += '<span class="calc-991-cursor" aria-hidden="true"></span>';
-    }
-
-    if (tokens[i] === '√(') {
-      var depth = 1;
-      var closeIdx = -1;
-      for (var k = i + 1; k < tokens.length; k += 1) {
-        if (tokens[k] === '(' || tokens[k].slice(-1) === '(') depth += 1;
-        else if (tokens[k] === ')') {
-          depth -= 1;
-          if (depth === 0) {
-            closeIdx = k;
-            break;
-          }
-        }
-      }
-      if (closeIdx !== -1) {
-        var radHtml = renderRangeWithCursor(tokens, i + 1, closeIdx - 1, cursor);
-        if (cursor === closeIdx) radHtml += '<span class="calc-991-cursor" aria-hidden="true"></span>';
-        html += '<span class="calc-sqrt"><span class="calc-sqrt-sym">√</span><span class="calc-radicand">' + (radHtml || '&nbsp;') + '</span></span>';
-        i = closeIdx + 1;
-        continue;
-      }
-    }
-
-    if (tokens[i] === '^' && i + 1 < tokens.length) {
-      var nxt = tokens[i + 1];
-      if (nxt === '(') {
-        var d2 = 1;
-        var closePow = -1;
-        for (var p = i + 2; p < tokens.length; p += 1) {
-          if (tokens[p] === '(' || tokens[p].slice(-1) === '(') d2 += 1;
-          else if (tokens[p] === ')') {
-            d2 -= 1;
-            if (d2 === 0) {
-              closePow = p;
-              break;
-            }
-          }
-        }
-        if (closePow !== -1) {
-          var supHtml = renderRangeWithCursor(tokens, i + 2, closePow - 1, cursor);
-          if (cursor === closePow) supHtml += '<span class="calc-991-cursor" aria-hidden="true"></span>';
-          html += '<sup>' + (supHtml || '&nbsp;') + '</sup>';
-          i = closePow + 1;
-          continue;
-        }
-      } else if (isSimpleOperandToken(nxt)) {
-        var sExp = i + 1;
-        while (sExp + 1 < tokens.length && isSimpleOperandToken(tokens[sExp + 1])) {
-          sExp += 1;
-        }
-        html += '<sup>' + renderRangeWithCursor(tokens, i + 1, sExp, cursor) + '</sup>';
-        i = sExp + 1;
-        continue;
-      }
-    }
-
-    html += renderSingleTokenHtml(tokens[i]);
-    i += 1;
-  }
-  if (cursor >= tokens.length) {
-    html += '<span class="calc-991-cursor" aria-hidden="true"></span>';
-  }
-  return html;
+  if (val === 0) return '0×10^0';
+  var absV = Math.abs(val);
+  var exp3 = Math.floor(Math.log10(absV) / 3) * 3 + (stepOffset || 0);
+  var mant = val / Math.pow(10, exp3);
+  return formatNumCompact(mant) + '×10^' + exp3;
 }
 
 function formatScalarHtml(val, useExact) {
@@ -685,18 +156,6 @@ function formatScalarPlain(val, useExact) {
   return formatNumCompact(val);
 }
 
-function copyTextSafe(text) {
-  if (!text) return Promise.resolve(false);
-  if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-    return navigator.clipboard.writeText(text).then(function () {
-      return true;
-    }).catch(function () {
-      return fallbackCopyText(text);
-    });
-  }
-  return Promise.resolve(fallbackCopyText(text));
-}
-
 function fallbackCopyText(text) {
   try {
     var ta = document.createElement('textarea');
@@ -715,53 +174,302 @@ function fallbackCopyText(text) {
   }
 }
 
-var SCAN_SKIP_KEYWORDS = [
-  'nthRoot', 'PreAns', 'arcsin', 'arccos', 'arctan',
-  'asinh', 'acosh', 'atanh', 'log10', 'Conjg', 'conjg',
-  'sinh', 'cosh', 'tanh', 'asin', 'acos', 'atan',
-  'sqrt', 'cbrt', 'Ans', 'Pol', 'Rec', 'abs', 'dms',
-  'exp', 'log', 'sin', 'cos', 'tan', 'nPr', 'nCr',
-  'arg', 'ln', 'pi', 'PI'
-];
+function copyTextSafe(text) {
+  if (!text) return Promise.resolve(false);
+  if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    return navigator.clipboard.writeText(text).then(function () {
+      return true;
+    }).catch(function () {
+      return fallbackCopyText(text);
+    });
+  }
+  return Promise.resolve(fallbackCopyText(text));
+}
 
-function extractExprVars(exprStr) {
-  var s = String(exprStr != null ? exprStr : '');
+// ---------- 2D Box Tree (AST) Helpers ----------
+function makeAtom(tok) {
+  return { type: 'atom', tok: tok };
+}
+
+function getSlotOrder(node) {
+  if (!node || node.type === 'atom') return [];
+  if (node.type === 'frac') return ['num', 'den'];
+  if (node.type === 'sqrt' || node.type === 'cbrt') return ['rad'];
+  if (node.type === 'nthroot') return ['deg', 'rad'];
+  if (node.type === 'pow') return ['base', 'exp'];
+  if (node.type === 'logab') return ['base', 'arg'];
+  if (node.type === 'int') return ['lower', 'upper', 'expr'];
+  if (node.type === 'deriv') return ['expr', 'xVal'];
+  return [];
+}
+
+function cloneList(list) {
+  return list.map(function (n) {
+    if (n.type === 'atom') return { type: 'atom', tok: n.tok };
+    var copy = { type: n.type };
+    var keys = getSlotOrder(n);
+    for (var i = 0; i < keys.length; i += 1) {
+      copy[keys[i]] = cloneList(n[keys[i]]);
+    }
+    return copy;
+  });
+}
+
+function isAtomSimple(tok) {
+  if (!tok) return false;
+  if (/^[0-9.]$/.test(tok)) return true;
+  if (tok === 'π' || tok === 'e' || tok === 'Ans' || tok === 'PreAns' || tok === 'i') return true;
+  if (/^[A-FXYMx]$/.test(tok)) return true;
+  return false;
+}
+
+function listToExpr(list, ctx) {
+  var out = '';
+  for (var i = 0; i < list.length; i += 1) {
+    var n = list[i];
+    if (n.type === 'atom') {
+      out += n.tok;
+      continue;
+    }
+    if (n.type === 'frac') {
+      var numS = listToExpr(n.num, ctx);
+      var denS = listToExpr(n.den, ctx);
+      if (!numS.trim() || !denS.trim()) throw new Error('Syntax ERROR');
+      out += '((' + numS + ')/(' + denS + '))';
+    } else if (n.type === 'sqrt') {
+      var r1 = listToExpr(n.rad, ctx);
+      if (!r1.trim()) throw new Error('Syntax ERROR');
+      out += 'sqrt(' + r1 + ')';
+    } else if (n.type === 'cbrt') {
+      var r2 = listToExpr(n.rad, ctx);
+      if (!r2.trim()) throw new Error('Syntax ERROR');
+      out += 'cbrt(' + r2 + ')';
+    } else if (n.type === 'nthroot') {
+      var degS = listToExpr(n.deg, ctx);
+      var radS = listToExpr(n.rad, ctx);
+      if (!degS.trim() || !radS.trim()) throw new Error('Syntax ERROR');
+      out += 'nthRoot(' + degS + ',' + radS + ')';
+    } else if (n.type === 'pow') {
+      var bS = listToExpr(n.base, ctx);
+      var eS = listToExpr(n.exp, ctx);
+      if (!bS.trim() || !eS.trim()) throw new Error('Syntax ERROR');
+      out += '((' + bS + ')^(' + eS + '))';
+    } else if (n.type === 'logab') {
+      var lb = listToExpr(n.base, ctx);
+      var la = listToExpr(n.arg, ctx);
+      if (!lb.trim() || !la.trim()) throw new Error('Syntax ERROR');
+      out += 'log(' + lb + ',' + la + ')';
+    } else if (n.type === 'int') {
+      var iExpr = listToExpr(n.expr, ctx);
+      var iLow = listToExpr(n.lower, ctx);
+      var iHigh = listToExpr(n.upper, ctx);
+      if (!iExpr.trim() || !iLow.trim() || !iHigh.trim()) throw new Error('Syntax ERROR');
+      var rLow = evaluateExpression(iLow, ctx);
+      var rHigh = evaluateExpression(iHigh, ctx);
+      if (!rLow.ok || !rHigh.ok) throw new Error(rLow.error || rHigh.error || 'Math ERROR');
+      var iRes = numericIntegral(iExpr, rLow.value, rHigh.value, ctx);
+      if (!iRes.ok) throw new Error(iRes.error || 'Math ERROR');
+      out += '(' + String(iRes.value) + ')';
+    } else if (n.type === 'deriv') {
+      var dExpr = listToExpr(n.expr, ctx);
+      var dAt = listToExpr(n.xVal, ctx);
+      if (!dExpr.trim() || !dAt.trim()) throw new Error('Syntax ERROR');
+      var rAt = evaluateExpression(dAt, ctx);
+      if (!rAt.ok) throw new Error(rAt.error || 'Math ERROR');
+      var dRes = numericDerivative(dExpr, rAt.value, ctx);
+      if (!dRes.ok) throw new Error(dRes.error || 'Math ERROR');
+      out += '(' + String(dRes.value) + ')';
+    }
+  }
+  return out;
+}
+
+function listToDisplayExpr(list) {
+  var out = '';
+  for (var i = 0; i < list.length; i += 1) {
+    var n = list[i];
+    if (n.type === 'atom') {
+      out += n.tok;
+    } else if (n.type === 'frac') {
+      out += '(' + listToDisplayExpr(n.num) + ')/(' + listToDisplayExpr(n.den) + ')';
+    } else if (n.type === 'sqrt') {
+      out += '√(' + listToDisplayExpr(n.rad) + ')';
+    } else if (n.type === 'cbrt') {
+      out += '∛(' + listToDisplayExpr(n.rad) + ')';
+    } else if (n.type === 'nthroot') {
+      out += '(' + listToDisplayExpr(n.deg) + ')ⁿ√(' + listToDisplayExpr(n.rad) + ')';
+    } else if (n.type === 'pow') {
+      out += '(' + listToDisplayExpr(n.base) + ')^(' + listToDisplayExpr(n.exp) + ')';
+    } else if (n.type === 'logab') {
+      out += 'log(' + listToDisplayExpr(n.base) + ',' + listToDisplayExpr(n.arg) + ')';
+    } else if (n.type === 'int') {
+      out += '∫(' + listToDisplayExpr(n.expr) + ',' + listToDisplayExpr(n.lower) + ',' + listToDisplayExpr(n.upper) + ')';
+    } else if (n.type === 'deriv') {
+      out += 'd/dx(' + listToDisplayExpr(n.expr) + ',' + listToDisplayExpr(n.xVal) + ')';
+    }
+  }
+  return out;
+}
+
+function getListAtPath(rootList, path) {
+  var curr = rootList;
+  for (var i = 0; i < path.length; i += 1) {
+    var seg = path[i];
+    curr = curr[seg.idx][seg.slot];
+  }
+  return curr;
+}
+
+function pathsEqual(a, b) {
+  if (a.length !== b.length) return false;
+  for (var i = 0; i < a.length; i += 1) {
+    if (a[i].idx !== b[i].idx || a[i].slot !== b[i].slot) return false;
+  }
+  return true;
+}
+
+function encodePath(path) {
+  return path.map(function (s) { return s.idx + ':' + s.slot; }).join('|');
+}
+
+function decodePath(str) {
+  if (!str) return [];
+  return str.split('|').map(function (part) {
+    var bits = part.split(':');
+    return { idx: Number(bits[0]), slot: bits[1] };
+  });
+}
+
+function extractVarsFromList(list) {
+  var s = listToDisplayExpr(list);
   var found = [];
   var seen = {};
   var i = 0;
   while (i < s.length) {
     var ch = s[i];
     if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')) {
-      var matchedKw = null;
+      var matched = null;
       for (var k = 0; k < SCAN_SKIP_KEYWORDS.length; k += 1) {
         var kw = SCAN_SKIP_KEYWORDS[k];
         if (s.slice(i, i + kw.length) === kw) {
-          matchedKw = kw;
+          matched = kw;
           break;
         }
       }
-      if (matchedKw) {
-        i += matchedKw.length;
+      if (matched) {
+        i += matched.length;
         continue;
       }
       if (ch === 'e' || ch === 'i') {
         i += 1;
         continue;
       }
-      var varKey = ch === 'x' ? 'X' : ch;
-      if (VAR_NAMES.indexOf(varKey) !== -1) {
-        if (!seen[varKey]) {
-          seen[varKey] = true;
-          found.push(varKey);
-        }
+      var vk = ch === 'x' ? 'X' : ch;
+      if (VAR_NAMES.indexOf(vk) !== -1 && !seen[vk]) {
+        seen[vk] = true;
+        found.push(vk);
       }
-      i += 1;
-      continue;
     }
     i += 1;
   }
   if (found.length === 0) found.push('X');
   return found;
+}
+
+function buildDefaultState() {
+  return {
+    mode: 'COMP', // 'COMP' | 'CMPLX' | 'EQN' | 'MATRIX' | 'VECTOR' | 'TABLE'
+    deg: true,
+    shift: false,
+    alpha: false,
+    hypMode: null, // null | 'hyp' | 'inv'
+    stoPending: false,
+    rclOpen: false,
+    lcdMenu: null, // null | 'mode' | 'cmplx' | 'matrix' | 'vector' | 'mat-pick' | 'mat-dim' | 'vct-pick' | 'vct-dim'
+    matPickPurpose: 'dim',
+    vctPickPurpose: 'dim',
+    ast: [],
+    cursorPath: [],
+    cursorIdx: 0,
+    justEvaluated: false,
+    displayMode: 'exact', // 'exact' | 'dec' | 'dms' | 'eng' | 'polar'
+    engExpOffset: 0,
+    lastResult: null,
+    ans: 0,
+    preAns: 0,
+    complexAns: { re: 0, im: 0 },
+    complexPreAns: { re: 0, im: 0 },
+    vars: { A: 0, B: 0, C: 0, D: 0, E: 0, F: 0, X: 0, Y: 0, M: 0 },
+    history: [],
+    historyIdx: -1,
+    statusNote: '',
+    promptFlow: null,
+    // EQN LCD state
+    eqnSubScreen: 'type', // 'type' | 'grid' | 'result'
+    eqnType: 'quad',
+    eqnCellIdx: 0,
+    eqnEditAst: [],
+    eqnEditPath: [],
+    eqnEditCursor: 0,
+    eqnInputs: {
+      linear2: ['2', '1', '5', '1', '-1', '1'],
+      linear3: ['1', '1', '1', '6', '2', '-1', '1', '3', '1', '2', '-1', '2'],
+      quad: ['1', '-2', '-1'],
+      cubic: ['1', '-6', '11', '-6']
+    },
+    eqnResult: null,
+    eqnExact: true,
+    // MATRIX LCD state
+    matSubScreen: 'calc', // 'edit' | 'calc'
+    matActive: 'A',
+    matRow: 0,
+    matCol: 0,
+    matEditAst: [],
+    matEditPath: [],
+    matEditCursor: 0,
+    matDims: {
+      A: { rows: 2, cols: 2 },
+      B: { rows: 2, cols: 2 },
+      C: { rows: 2, cols: 2 }
+    },
+    matrices: {
+      A: [['1', '2', '0'], ['3', '4', '0'], ['0', '0', '1']],
+      B: [['5', '6', '0'], ['7', '8', '0'], ['0', '0', '1']],
+      C: [['0', '0', '0'], ['0', '0', '0'], ['0', '0', '0']]
+    },
+    matAns: null,
+    matCalcAst: [],
+    matCalcCursor: 0,
+    matResult: null,
+    matExact: true,
+    // VECTOR LCD state
+    vctSubScreen: 'calc', // 'edit' | 'calc'
+    vctActive: 'A',
+    vctIdx: 0,
+    vctEditAst: [],
+    vctEditPath: [],
+    vctEditCursor: 0,
+    vctDims: { A: 3, B: 3, C: 3 },
+    vectors: {
+      A: ['1', '0', '0'],
+      B: ['0', '1', '0'],
+      C: ['0', '0', '0']
+    },
+    vctAns: null,
+    vctCalcAst: [],
+    vctCalcCursor: 0,
+    vctResult: null,
+    vctExact: true,
+    // TABLE LCD state
+    tableSubScreen: 'fx', // 'fx' | 'start' | 'end' | 'step' | 'view'
+    tableFxAst: [makeAtom('X'), makeAtom('^2'), makeAtom('+'), makeAtom('1')],
+    tableFxPath: [],
+    tableFxCursor: 4,
+    tableEditAst: [],
+    tableEditCursor: 0,
+    tableParams: { start: '0', end: '3', step: '1' },
+    tableResult: null
+  };
 }
 
 export function mountCalculator991(containerEl, opts) {
@@ -781,6 +489,7 @@ export function mountCalculator991(containerEl, opts) {
   var insertFeedbackTimer = null;
   var copyFeedbackTimer = null;
   var COMP_TOOLS_ONLY_MSG = '\u2066CALC / d/dx / ∫ / SOLVE\u2069 متاح في وضع \u2066COMP\u2069 فقط';
+  var COMP_MEM_ONLY_MSG = '\u2066M+ / STO\u2069 متاح في وضع \u2066COMP\u2069 فقط';
 
   var rootEl = document.createElement('section');
   rootEl.className = 'calc-991-shell' + (options.isSheet ? ' is-sheet' : '');
@@ -813,8 +522,7 @@ export function mountCalculator991(containerEl, opts) {
             '<div class="calc-991-badges" data-role="badges"></div>' +
             '<button type="button" class="calc-991-angle-pill" data-role="angle" data-action="toggle-angle" title="تبديل \u2066Deg / Rad\u2069">DEG</button>' +
           '</div>' +
-          '<div class="calc-991-expr-row" data-role="expr"></div>' +
-          '<div class="calc-991-result-row" data-role="result"></div>' +
+          '<div data-role="lcd-main" style="display:flex;flex-direction:column;flex:1;justify-content:space-between;gap:4px;"></div>' +
         '</div>' +
       '</div>' +
       '<div class="calc-991-actions">' +
@@ -823,7 +531,6 @@ export function mountCalculator991(containerEl, opts) {
           ? '<button type="button" class="calc-991-action-btn is-primary" data-action="insert" disabled>📥 إدخال في خانة الحل</button>'
           : '') +
       '</div>' +
-      '<div class="calc-991-drawer hidden" data-role="drawer"></div>' +
       '<div class="calc-991-ctrl-row">' +
         '<div class="calc-991-keywrap"><div class="calc-991-sublabels"></div><button type="button" class="calc-991-key is-ctrl is-shift-key" data-key="shift">SHIFT</button></div>' +
         '<div class="calc-991-keywrap"><div class="calc-991-sublabels"></div><button type="button" class="calc-991-key is-ctrl is-alpha-key" data-key="alpha">ALPHA</button></div>' +
@@ -844,364 +551,811 @@ export function mountCalculator991(containerEl, opts) {
 
   var badgesEl = rootEl.querySelector('[data-role="badges"]');
   var angleBtn = rootEl.querySelector('[data-role="angle"]');
-  var exprEl = rootEl.querySelector('[data-role="expr"]');
-  var resultEl = rootEl.querySelector('[data-role="result"]');
-  var drawerEl = rootEl.querySelector('[data-role="drawer"]');
+  var lcdMainEl = rootEl.querySelector('[data-role="lcd-main"]');
   var workspaceEl = rootEl.querySelector('[data-role="workspace"]');
   var copyBtn = rootEl.querySelector('[data-action="copy"]');
   var insertBtn = rootEl.querySelector('[data-action="insert"]');
   var shiftBtn = rootEl.querySelector('[data-key="shift"]');
   var alphaBtn = rootEl.querySelector('[data-key="alpha"]');
 
-  function buildSciKeypadHtml() {
-    var out = '';
-    if (state.mode === 'CMPLX') {
-      out +=
-        '<div class="calc-991-strip" style="margin-bottom:6px;">' +
-          '<button type="button" class="calc-991-chip" data-cmplx-tok="i">i</button>' +
-          '<button type="button" class="calc-991-chip" data-cmplx-tok="∠">∠</button>' +
-          '<button type="button" class="calc-991-chip" data-cmplx-tok="Conjg(">Conjg(</button>' +
-          '<button type="button" class="calc-991-chip" data-cmplx-tok="arg(">arg(</button>' +
-          '<button type="button" class="calc-991-chip" data-cmplx-tok="abs(">abs(</button>' +
-          '<button type="button" class="calc-991-chip" data-action="cmplx-cycle">a+bi ⇔ r∠θ</button>' +
-        '</div>';
-    }
-    out += '<div class="calc-991-sci-grid">';
+  function renderKeypad() {
+    var out = '<div class="calc-991-sci-grid">';
     for (var i = 0; i < SCI_KEYS.length; i += 1) {
       var k = SCI_KEYS[i];
-      out +=
-        '<div class="calc-991-keywrap">' +
-          '<div class="calc-991-sublabels">' +
-            (k.shiftLbl ? '<span class="calc-991-lbl-shift">' + escapeHtml(k.shiftLbl) + '</span>' : '') +
-            (k.alphaLbl ? '<span class="calc-991-lbl-alpha">' + escapeHtml(k.alphaLbl) + '</span>' : '') +
-          '</div>' +
-          '<button type="button" class="calc-991-key" data-key="' + escapeHtml(k.id) + '">' + escapeHtml(k.label) + '</button>' +
-        '</div>';
+      out += '<div class="calc-991-keywrap"><div class="calc-991-sublabels">' +
+        (k.shiftLbl ? '<span class="calc-991-lbl-shift">' + escapeHtml(k.shiftLbl) + '</span>' : '') +
+        (k.alphaLbl ? '<span class="calc-991-lbl-alpha">' + escapeHtml(k.alphaLbl) + '</span>' : '') +
+        '</div><button type="button" class="calc-991-key" data-key="' + escapeHtml(k.id) + '"' +
+        (k.ariaLabel ? ' aria-label="' + escapeHtml(k.ariaLabel) + '"' : '') + '>' +
+        (k.labelHtml ? k.labelHtml : escapeHtml(k.label)) + '</button></div>';
     }
-    out += '</div>';
-    out += '<div class="calc-991-num-grid" style="margin-top:6px;">';
+    out += '</div><div class="calc-991-num-grid" style="margin-top:6px;">';
     for (var j = 0; j < NUM_KEYS.length; j += 1) {
       var nk = NUM_KEYS[j];
-      out +=
-        '<div class="calc-991-keywrap">' +
-          '<div class="calc-991-sublabels">' +
-            (nk.shiftLbl ? '<span class="calc-991-lbl-shift">' + escapeHtml(nk.shiftLbl) + '</span>' : '') +
-            (nk.alphaLbl ? '<span class="calc-991-lbl-alpha">' + escapeHtml(nk.alphaLbl) + '</span>' : '') +
-          '</div>' +
-          '<button type="button" class="calc-991-key ' + nk.cls + '" data-key="' + escapeHtml(nk.id) + '">' + escapeHtml(nk.label) + '</button>' +
-        '</div>';
+      out += '<div class="calc-991-keywrap"><div class="calc-991-sublabels">' +
+        (nk.shiftLbl ? '<span class="calc-991-lbl-shift">' + escapeHtml(nk.shiftLbl) + '</span>' : '') +
+        (nk.alphaLbl ? '<span class="calc-991-lbl-alpha">' + escapeHtml(nk.alphaLbl) + '</span>' : '') +
+        '</div><button type="button" class="calc-991-key ' + nk.cls + '" data-key="' + escapeHtml(nk.id) + '">' + escapeHtml(nk.label) + '</button></div>';
     }
     out += '</div>';
+    workspaceEl.innerHTML = out;
+  }
+
+  function renderAtomHtml(tok) {
+    if (tok === '*') return '×';
+    if (tok === '^2') return '<sup>2</sup>';
+    if (tok === '^3') return '<sup>3</sup>';
+    if (tok === '^-1') return '<sup>-1</sup>';
+    if (tok === 'nPr') return '<span class="calc-op-comb">P</span>';
+    if (tok === 'nCr') return '<span class="calc-op-comb">C</span>';
+    if (tok === 'asin(') return 'sin<sup>-1</sup>(';
+    if (tok === 'acos(') return 'cos<sup>-1</sup>(';
+    if (tok === 'atan(') return 'tan<sup>-1</sup>(';
+    if (tok === 'asinh(') return 'sinh<sup>-1</sup>(';
+    if (tok === 'acosh(') return 'cosh<sup>-1</sup>(';
+    if (tok === 'atanh(') return 'tanh<sup>-1</sup>(';
+    return escapeHtml(tok);
+  }
+
+  function renderAstListHtml(list, path, activePath, activeIdx, showCursor) {
+    var isHere = showCursor && pathsEqual(path, activePath);
+    var enc = encodePath(path);
+    if (list.length === 0) {
+      if (path.length > 0) {
+        return '<span class="casio-slot is-empty' + (isHere ? ' is-active-slot' : '') + '" data-slot-path="' + escapeHtml(enc) + '" data-slot-idx="0">' +
+          (isHere ? '<span class="calc-991-cursor" aria-hidden="true"></span>' : '<span class="casio-slot-ph">&nbsp;</span>') +
+        '</span>';
+      }
+      return isHere ? '<span class="calc-991-cursor" aria-hidden="true"></span>' : '';
+    }
+
+    var inner = '';
+    for (var i = 0; i <= list.length; i += 1) {
+      if (isHere && activeIdx === i) {
+        inner += '<span class="calc-991-cursor" aria-hidden="true"></span>';
+      }
+      if (i === list.length) break;
+      var n = list[i];
+      if (n.type === 'atom') {
+        inner += renderAtomHtml(n.tok);
+      } else if (n.type === 'frac') {
+        var pNum = path.concat([{ idx: i, slot: 'num' }]);
+        var pDen = path.concat([{ idx: i, slot: 'den' }]);
+        inner += '<span class="casio-frac">' +
+          '<span class="casio-frac-num" data-slot-path="' + escapeHtml(encodePath(pNum)) + '" data-slot-idx="' + n.num.length + '">' + renderAstListHtml(n.num, pNum, activePath, activeIdx, showCursor) + '</span>' +
+          '<span class="casio-frac-den" data-slot-path="' + escapeHtml(encodePath(pDen)) + '" data-slot-idx="' + n.den.length + '">' + renderAstListHtml(n.den, pDen, activePath, activeIdx, showCursor) + '</span>' +
+        '</span>';
+      } else if (n.type === 'sqrt' || n.type === 'cbrt') {
+        var pRad = path.concat([{ idx: i, slot: 'rad' }]);
+        var degSup = n.type === 'cbrt' ? '<sup style="font-size:0.65em;margin-right:-2px;">3</sup>' : '';
+        inner += '<span class="casio-sqrt">' + degSup + '<span class="casio-sqrt-sym">√</span><span class="casio-sqrt-body" data-slot-path="' + escapeHtml(encodePath(pRad)) + '" data-slot-idx="' + n.rad.length + '">' + renderAstListHtml(n.rad, pRad, activePath, activeIdx, showCursor) + '</span></span>';
+      } else if (n.type === 'nthroot') {
+        var pDeg = path.concat([{ idx: i, slot: 'deg' }]);
+        var pNRad = path.concat([{ idx: i, slot: 'rad' }]);
+        inner += '<span class="casio-sqrt"><span class="casio-sqrt-deg" data-slot-path="' + escapeHtml(encodePath(pDeg)) + '" data-slot-idx="' + n.deg.length + '">' + renderAstListHtml(n.deg, pDeg, activePath, activeIdx, showCursor) + '</span><span class="casio-sqrt-sym">√</span><span class="casio-sqrt-body" data-slot-path="' + escapeHtml(encodePath(pNRad)) + '" data-slot-idx="' + n.rad.length + '">' + renderAstListHtml(n.rad, pNRad, activePath, activeIdx, showCursor) + '</span></span>';
+      } else if (n.type === 'pow') {
+        var pBase = path.concat([{ idx: i, slot: 'base' }]);
+        var pExp = path.concat([{ idx: i, slot: 'exp' }]);
+        inner += '<span class="casio-pow"><span class="casio-pow-base" data-slot-path="' + escapeHtml(encodePath(pBase)) + '" data-slot-idx="' + n.base.length + '">' + renderAstListHtml(n.base, pBase, activePath, activeIdx, showCursor) + '</span><span class="casio-pow-exp" data-slot-path="' + escapeHtml(encodePath(pExp)) + '" data-slot-idx="' + n.exp.length + '">' + renderAstListHtml(n.exp, pExp, activePath, activeIdx, showCursor) + '</span></span>';
+      } else if (n.type === 'logab') {
+        var pLB = path.concat([{ idx: i, slot: 'base' }]);
+        var pLA = path.concat([{ idx: i, slot: 'arg' }]);
+        inner += '<span class="casio-logab"><span>log</span><span class="casio-logab-base" data-slot-path="' + escapeHtml(encodePath(pLB)) + '" data-slot-idx="' + n.base.length + '">' + renderAstListHtml(n.base, pLB, activePath, activeIdx, showCursor) + '</span><span>(</span><span class="casio-slot" data-slot-path="' + escapeHtml(encodePath(pLA)) + '" data-slot-idx="' + n.arg.length + '">' + renderAstListHtml(n.arg, pLA, activePath, activeIdx, showCursor) + '</span><span>)</span></span>';
+      } else if (n.type === 'int') {
+        var pLow = path.concat([{ idx: i, slot: 'lower' }]);
+        var pUp = path.concat([{ idx: i, slot: 'upper' }]);
+        var pIExpr = path.concat([{ idx: i, slot: 'expr' }]);
+        inner += '<span class="casio-int">' +
+          '<span class="casio-int-left"><span class="casio-int-sym">∫</span><span class="casio-int-limits">' +
+            '<span class="casio-slot" data-slot-path="' + escapeHtml(encodePath(pUp)) + '" data-slot-idx="' + n.upper.length + '">' + renderAstListHtml(n.upper, pUp, activePath, activeIdx, showCursor) + '</span>' +
+            '<span class="casio-slot" data-slot-path="' + escapeHtml(encodePath(pLow)) + '" data-slot-idx="' + n.lower.length + '">' + renderAstListHtml(n.lower, pLow, activePath, activeIdx, showCursor) + '</span>' +
+          '</span></span>' +
+          '<span>(</span><span class="casio-slot" data-slot-path="' + escapeHtml(encodePath(pIExpr)) + '" data-slot-idx="' + n.expr.length + '">' + renderAstListHtml(n.expr, pIExpr, activePath, activeIdx, showCursor) + '</span><span>)dx</span>' +
+        '</span>';
+      } else if (n.type === 'deriv') {
+        var pDExpr = path.concat([{ idx: i, slot: 'expr' }]);
+        var pDX = path.concat([{ idx: i, slot: 'xVal' }]);
+        inner += '<span class="casio-deriv">' +
+          '<span class="casio-frac" style="font-size:0.78em;"><span class="casio-frac-num" style="min-width:12px;">d</span><span class="casio-frac-den" style="min-width:12px;">dx</span></span>' +
+          '<span>(</span><span class="casio-slot" data-slot-path="' + escapeHtml(encodePath(pDExpr)) + '" data-slot-idx="' + n.expr.length + '">' + renderAstListHtml(n.expr, pDExpr, activePath, activeIdx, showCursor) + '</span><span>)</span>' +
+          '<span class="casio-deriv-at"><span>x=</span><span class="casio-slot" data-slot-path="' + escapeHtml(encodePath(pDX)) + '" data-slot-idx="' + n.xVal.length + '">' + renderAstListHtml(n.xVal, pDX, activePath, activeIdx, showCursor) + '</span></span>' +
+        '</span>';
+      }
+    }
+    if (path.length > 0) {
+      return '<span class="casio-slot' + (isHere ? ' is-active-slot' : '') + '" data-slot-path="' + escapeHtml(enc) + '" data-slot-idx="' + list.length + '">' + inner + '</span>';
+    }
+    return inner;
+  }
+
+  function getActiveEditorTarget() {
+    if (state.promptFlow) {
+      return {
+        getRoot: function () { return state.promptFlow.editAst; },
+        setRoot: function (v) { state.promptFlow.editAst = v; },
+        getPath: function () { return state.promptFlow.editPath || []; },
+        setPath: function (v) { state.promptFlow.editPath = v; },
+        getIdx: function () { return state.promptFlow.editCursor; },
+        setIdx: function (v) { state.promptFlow.editCursor = v; },
+        allowTemplates: true
+      };
+    }
+    if (state.mode === 'EQN' && state.eqnSubScreen === 'grid') {
+      return {
+        getRoot: function () { return state.eqnEditAst; },
+        setRoot: function (v) { state.eqnEditAst = v; },
+        getPath: function () { return state.eqnEditPath || []; },
+        setPath: function (v) { state.eqnEditPath = v; },
+        getIdx: function () { return state.eqnEditCursor; },
+        setIdx: function (v) { state.eqnEditCursor = v; },
+        allowTemplates: true
+      };
+    }
+    if (state.mode === 'MATRIX' && state.matSubScreen === 'edit') {
+      return {
+        getRoot: function () { return state.matEditAst; },
+        setRoot: function (v) { state.matEditAst = v; },
+        getPath: function () { return state.matEditPath || []; },
+        setPath: function (v) { state.matEditPath = v; },
+        getIdx: function () { return state.matEditCursor; },
+        setIdx: function (v) { state.matEditCursor = v; },
+        allowTemplates: true
+      };
+    }
+    if (state.mode === 'MATRIX' && state.matSubScreen === 'calc') {
+      return {
+        getRoot: function () { return state.matCalcAst; },
+        setRoot: function (v) { state.matCalcAst = v; },
+        getPath: function () { return []; },
+        setPath: function () {},
+        getIdx: function () { return state.matCalcCursor; },
+        setIdx: function (v) { state.matCalcCursor = v; },
+        allowTemplates: false
+      };
+    }
+    if (state.mode === 'VECTOR' && state.vctSubScreen === 'edit') {
+      return {
+        getRoot: function () { return state.vctEditAst; },
+        setRoot: function (v) { state.vctEditAst = v; },
+        getPath: function () { return state.vctEditPath || []; },
+        setPath: function (v) { state.vctEditPath = v; },
+        getIdx: function () { return state.vctEditCursor; },
+        setIdx: function (v) { state.vctEditCursor = v; },
+        allowTemplates: true
+      };
+    }
+    if (state.mode === 'VECTOR' && state.vctSubScreen === 'calc') {
+      return {
+        getRoot: function () { return state.vctCalcAst; },
+        setRoot: function (v) { state.vctCalcAst = v; },
+        getPath: function () { return []; },
+        setPath: function () {},
+        getIdx: function () { return state.vctCalcCursor; },
+        setIdx: function (v) { state.vctCalcCursor = v; },
+        allowTemplates: false
+      };
+    }
+    if (state.mode === 'TABLE' && state.tableSubScreen === 'fx') {
+      return {
+        getRoot: function () { return state.tableFxAst; },
+        setRoot: function (v) { state.tableFxAst = v; },
+        getPath: function () { return state.tableFxPath; },
+        setPath: function (v) { state.tableFxPath = v; },
+        getIdx: function () { return state.tableFxCursor; },
+        setIdx: function (v) { state.tableFxCursor = v; },
+        allowTemplates: true
+      };
+    }
+    if (state.mode === 'TABLE' && (state.tableSubScreen === 'start' || state.tableSubScreen === 'end' || state.tableSubScreen === 'step')) {
+      return {
+        getRoot: function () { return state.tableEditAst; },
+        setRoot: function (v) { state.tableEditAst = v; },
+        getPath: function () { return state.tableEditPath || []; },
+        setPath: function (v) { state.tableEditPath = v; },
+        getIdx: function () { return state.tableEditCursor; },
+        setIdx: function (v) { state.tableEditCursor = v; },
+        allowTemplates: true
+      };
+    }
+    return {
+      getRoot: function () { return state.ast; },
+      setRoot: function (v) { state.ast = v; },
+      getPath: function () { return state.cursorPath; },
+      setPath: function (v) { state.cursorPath = v; },
+      getIdx: function () { return state.cursorIdx; },
+      setIdx: function (v) { state.cursorIdx = v; },
+      allowTemplates: true
+    };
+  }
+
+  function pullLeftSimpleItems(list, idx) {
+    if (idx <= 0) return [];
+    var end = idx - 1;
+    var prev = list[end];
+    if (prev.type !== 'atom') {
+      return list.splice(end, 1);
+    }
+    if (isAtomSimple(prev.tok)) {
+      var start = end;
+      while (start > 0 && list[start - 1].type === 'atom' && isAtomSimple(list[start - 1].tok)) {
+        start -= 1;
+      }
+      return list.splice(start, idx - start);
+    }
+    if (prev.tok === ')') {
+      var d = 0;
+      for (var i = end; i >= 0; i -= 1) {
+        if (list[i].type === 'atom') {
+          if (list[i].tok === ')') d += 1;
+          else if (list[i].tok === '(' || list[i].tok.slice(-1) === '(') {
+            d -= 1;
+            if (d === 0) return list.splice(i, idx - i);
+          }
+        }
+      }
+    }
+    return [];
+  }
+
+  function insertAtomsIntoTarget(toks, isCont) {
+    var isMain = (state.mode === 'COMP' || state.mode === 'CMPLX') && !state.promptFlow;
+    if (isMain && state.justEvaluated) {
+      if (isCont && state.lastResult && state.lastResult.ok) {
+        state.ast = [makeAtom('Ans')];
+        state.cursorPath = [];
+        state.cursorIdx = 1;
+      } else {
+        state.ast = [];
+        state.cursorPath = [];
+        state.cursorIdx = 0;
+      }
+      state.justEvaluated = false;
+      state.lastResult = null;
+      state.displayMode = 'exact';
+      state.engExpOffset = 0;
+    } else if (state.mode === 'MATRIX' && state.matSubScreen === 'calc' && state.matResult) {
+      state.matResult = null;
+      if (!isCont) {
+        state.matCalcAst = [];
+        state.matCalcCursor = 0;
+      } else {
+        state.matCalcAst = state.matResult && state.matResult.matrix ? [makeAtom('MatAns')] : [];
+        state.matCalcCursor = state.matCalcAst.length;
+      }
+    } else if (state.mode === 'VECTOR' && state.vctSubScreen === 'calc' && state.vctResult) {
+      state.vctResult = null;
+      if (!isCont) {
+        state.vctCalcAst = [];
+        state.vctCalcCursor = 0;
+      } else {
+        state.vctCalcAst = state.vctResult && state.vctResult.vector ? [makeAtom('VctAns')] : [];
+        state.vctCalcCursor = state.vctCalcAst.length;
+      }
+    }
+    state.statusNote = '';
+    var tgt = getActiveEditorTarget();
+    var list = getListAtPath(tgt.getRoot(), tgt.getPath());
+    var idx = tgt.getIdx();
+    for (var i = 0; i < toks.length; i += 1) {
+      list.splice(idx, 0, makeAtom(toks[i]));
+      idx += 1;
+    }
+    tgt.setIdx(idx);
+    state.historyIdx = -1;
+    renderAll();
+  }
+
+  function insertTemplateIntoTarget(tplKind) {
+    if ((tplKind === 'int' || tplKind === 'deriv') && state.mode !== 'COMP') {
+      state.statusNote = COMP_TOOLS_ONLY_MSG;
+      renderAll();
+      return;
+    }
+    var isMain = (state.mode === 'COMP' || state.mode === 'CMPLX') && !state.promptFlow;
+    if (isMain && state.justEvaluated) {
+      if ((tplKind === 'frac' || tplKind === 'pow') && state.lastResult && state.lastResult.ok) {
+        state.ast = [makeAtom('Ans')];
+        state.cursorPath = [];
+        state.cursorIdx = 1;
+      } else {
+        state.ast = [];
+        state.cursorPath = [];
+        state.cursorIdx = 0;
+      }
+      state.justEvaluated = false;
+      state.lastResult = null;
+      state.displayMode = 'exact';
+      state.engExpOffset = 0;
+    }
+    state.statusNote = '';
+    var tgt = getActiveEditorTarget();
+    if (!tgt.allowTemplates) return;
+    var list = getListAtPath(tgt.getRoot(), tgt.getPath());
+    var idx = tgt.getIdx();
+    var path = tgt.getPath();
+
+    if (tplKind === 'frac') {
+      var pulled = pullLeftSimpleItems(list, idx);
+      idx -= pulled.length;
+      list.splice(idx, 0, { type: 'frac', num: pulled, den: [] });
+      tgt.setPath(path.concat([{ idx: idx, slot: pulled.length > 0 ? 'den' : 'num' }]));
+      tgt.setIdx(0);
+    } else if (tplKind === 'sqrt' || tplKind === 'cbrt') {
+      list.splice(idx, 0, { type: tplKind, rad: [] });
+      tgt.setPath(path.concat([{ idx: idx, slot: 'rad' }]));
+      tgt.setIdx(0);
+    } else if (tplKind === 'nthroot') {
+      list.splice(idx, 0, { type: 'nthroot', deg: [], rad: [] });
+      tgt.setPath(path.concat([{ idx: idx, slot: 'deg' }]));
+      tgt.setIdx(0);
+    } else if (tplKind === 'pow') {
+      var basePulled = pullLeftSimpleItems(list, idx);
+      idx -= basePulled.length;
+      list.splice(idx, 0, { type: 'pow', base: basePulled, exp: [] });
+      tgt.setPath(path.concat([{ idx: idx, slot: basePulled.length > 0 ? 'exp' : 'base' }]));
+      tgt.setIdx(0);
+    } else if (tplKind === 'pow10' || tplKind === 'powe') {
+      var bToks = tplKind === 'pow10' ? [makeAtom('1'), makeAtom('0')] : [makeAtom('e')];
+      list.splice(idx, 0, { type: 'pow', base: bToks, exp: [] });
+      tgt.setPath(path.concat([{ idx: idx, slot: 'exp' }]));
+      tgt.setIdx(0);
+    } else if (tplKind === 'logab') {
+      list.splice(idx, 0, { type: 'logab', base: [], arg: [] });
+      tgt.setPath(path.concat([{ idx: idx, slot: 'base' }]));
+      tgt.setIdx(0);
+    } else if (tplKind === 'int') {
+      list.splice(idx, 0, { type: 'int', lower: [], upper: [], expr: [] });
+      tgt.setPath(path.concat([{ idx: idx, slot: 'expr' }]));
+      tgt.setIdx(0);
+    } else if (tplKind === 'deriv') {
+      list.splice(idx, 0, { type: 'deriv', expr: [], xVal: [] });
+      tgt.setPath(path.concat([{ idx: idx, slot: 'expr' }]));
+      tgt.setIdx(0);
+    }
+    state.historyIdx = -1;
+    renderAll();
+  }
+
+  function moveCursorLeftRight(tgt, dir) {
+    var root = tgt.getRoot();
+    var path = tgt.getPath().slice();
+    var idx = tgt.getIdx();
+    var list = getListAtPath(root, path);
+
+    if (dir === 'left') {
+      if (idx > 0) {
+        var leftNode = list[idx - 1];
+        if (leftNode.type !== 'atom') {
+          var slots = getSlotOrder(leftNode);
+          var lastSlot = slots[slots.length - 1];
+          tgt.setPath(path.concat([{ idx: idx - 1, slot: lastSlot }]));
+          tgt.setIdx(leftNode[lastSlot].length);
+          return;
+        }
+        tgt.setIdx(idx - 1);
+        return;
+      }
+      if (path.length > 0) {
+        var lastSeg = path[path.length - 1];
+        var parentList = getListAtPath(root, path.slice(0, -1));
+        var parentNode = parentList[lastSeg.idx];
+        var pSlots = getSlotOrder(parentNode);
+        var sPos = pSlots.indexOf(lastSeg.slot);
+        if (sPos > 0) {
+          var prevSlot = pSlots[sPos - 1];
+          path[path.length - 1] = { idx: lastSeg.idx, slot: prevSlot };
+          tgt.setPath(path);
+          tgt.setIdx(parentNode[prevSlot].length);
+        } else {
+          tgt.setPath(path.slice(0, -1));
+          tgt.setIdx(lastSeg.idx);
+        }
+      }
+    } else {
+      if (idx < list.length) {
+        var rightNode = list[idx];
+        if (rightNode.type !== 'atom') {
+          var rSlots = getSlotOrder(rightNode);
+          tgt.setPath(path.concat([{ idx: idx, slot: rSlots[0] }]));
+          tgt.setIdx(0);
+          return;
+        }
+        tgt.setIdx(idx + 1);
+        return;
+      }
+      if (path.length > 0) {
+        var lSeg = path[path.length - 1];
+        var pList = getListAtPath(root, path.slice(0, -1));
+        var pNode = pList[lSeg.idx];
+        var slots2 = getSlotOrder(pNode);
+        var pos2 = slots2.indexOf(lSeg.slot);
+        if (pos2 < slots2.length - 1) {
+          var nextSlot = slots2[pos2 + 1];
+          path[path.length - 1] = { idx: lSeg.idx, slot: nextSlot };
+          tgt.setPath(path);
+          tgt.setIdx(0);
+        } else {
+          tgt.setPath(path.slice(0, -1));
+          tgt.setIdx(lSeg.idx + 1);
+        }
+      }
+    }
+  }
+
+  function moveCursorUpDownInTemplate(tgt, dir) {
+    var path = tgt.getPath();
+    if (path.length === 0) return false;
+    var root = tgt.getRoot();
+    for (var d = path.length - 1; d >= 0; d -= 1) {
+      var seg = path[d];
+      var parentList = getListAtPath(root, path.slice(0, d));
+      var node = parentList[seg.idx];
+      var targetSlot = null;
+      if (node.type === 'frac') {
+        if (dir === 'down' && seg.slot === 'num') targetSlot = 'den';
+        else if (dir === 'up' && seg.slot === 'den') targetSlot = 'num';
+      } else if (node.type === 'int') {
+        if (dir === 'up' && (seg.slot === 'lower' || seg.slot === 'expr')) targetSlot = 'upper';
+        else if (dir === 'down' && (seg.slot === 'upper' || seg.slot === 'expr')) targetSlot = 'lower';
+      } else if (node.type === 'pow') {
+        if (dir === 'up' && seg.slot === 'base') targetSlot = 'exp';
+        else if (dir === 'down' && seg.slot === 'exp') targetSlot = 'base';
+      } else if (node.type === 'logab') {
+        if (dir === 'up' && seg.slot === 'base') targetSlot = 'arg';
+        else if (dir === 'down' && seg.slot === 'arg') targetSlot = 'base';
+      } else if (node.type === 'nthroot') {
+        if (dir === 'down' && seg.slot === 'deg') targetSlot = 'rad';
+        else if (dir === 'up' && seg.slot === 'rad') targetSlot = 'deg';
+      } else if (node.type === 'deriv') {
+        if (dir === 'down' && seg.slot === 'expr') targetSlot = 'xVal';
+        else if (dir === 'up' && seg.slot === 'xVal') targetSlot = 'expr';
+      }
+      if (targetSlot) {
+        var newPath = path.slice(0, d).concat([{ idx: seg.idx, slot: targetSlot }]);
+        tgt.setPath(newPath);
+        tgt.setIdx(node[targetSlot].length);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function deleteInTarget(tgt) {
+    var root = tgt.getRoot();
+    var path = tgt.getPath().slice();
+    var idx = tgt.getIdx();
+    var list = getListAtPath(root, path);
+    if (idx > 0) {
+      list.splice(idx - 1, 1);
+      tgt.setIdx(idx - 1);
+      return;
+    }
+    if (path.length > 0) {
+      var seg = path[path.length - 1];
+      var pPath = path.slice(0, -1);
+      var pList = getListAtPath(root, pPath);
+      var node = pList[seg.idx];
+      var slots = getSlotOrder(node);
+      var allEmpty = true;
+      for (var i = 0; i < slots.length; i += 1) {
+        if (node[slots[i]].length > 0) {
+          allEmpty = false;
+          break;
+        }
+      }
+      if (allEmpty) {
+        pList.splice(seg.idx, 1);
+        tgt.setPath(pPath);
+        tgt.setIdx(seg.idx);
+      } else if (node.type === 'frac' && seg.slot === 'den' && node.den.length === 0) {
+        var keep = node.num.slice();
+        Array.prototype.splice.apply(pList, [seg.idx, 1].concat(keep));
+        tgt.setPath(pPath);
+        tgt.setIdx(seg.idx + keep.length);
+      } else {
+        moveCursorLeftRight(tgt, 'left');
+      }
+    }
+  }
+
+  function parseAstField(astList) {
+    var expr;
+    try {
+      expr = listToExpr(astList, { deg: state.deg, vars: state.vars });
+    } catch (e) {
+      return { ok: false, error: (e && e.message) || 'Syntax ERROR' };
+    }
+    if (!expr.trim()) return { ok: true, value: 0, text: '0' };
+    var res = evaluateExpression(expr, { deg: state.deg, vars: state.vars, ans: state.ans, preAns: state.preAns });
+    if (!res.ok) return { ok: false, error: res.error || 'Syntax ERROR' };
+    return { ok: true, value: res.value, text: listToDisplayExpr(astList) };
+  }
+
+  // ---------- Evaluation & Mode Runners ----------
+  function runMainEvaluation() {
+    if (state.ast.length === 0) return;
+    var evalVars = Object.assign({}, state.vars, { x: state.vars.X });
+    var ctx = { deg: state.deg, vars: evalVars, ans: state.ans, preAns: state.preAns };
+    var exprStr;
+    try {
+      exprStr = listToExpr(state.ast, ctx);
+    } catch (err) {
+      state.lastResult = { ok: false, error: (err && err.message) || 'Syntax ERROR' };
+      state.justEvaluated = true;
+      renderAll();
+      return;
+    }
+
+    if (state.mode === 'CMPLX') {
+      var cres = evaluateComplexExpression(exprStr, {
+        deg: state.deg,
+        vars: state.vars,
+        ans: state.complexAns,
+        preAns: state.complexPreAns
+      });
+      state.lastResult = cres;
+      state.justEvaluated = true;
+      if (state.displayMode !== 'polar' && state.displayMode !== 'dec') {
+        state.displayMode = 'exact';
+      }
+      if (cres.ok) {
+        state.complexPreAns = state.complexAns;
+        state.complexAns = { re: cres.re, im: cres.im };
+        state.history.push({ ast: cloneList(state.ast), result: cres });
+        if (state.history.length > 30) state.history.shift();
+      }
+      renderAll();
+      return;
+    }
+
+    var res = evaluateExpression(exprStr, ctx);
+    state.lastResult = res;
+    state.justEvaluated = true;
+    state.displayMode = 'exact';
+    state.engExpOffset = 0;
+    if (res.ok) {
+      if (res.assignedVars) {
+        if (typeof res.assignedVars.X === 'number') state.vars.X = res.assignedVars.X;
+        if (typeof res.assignedVars.Y === 'number') state.vars.Y = res.assignedVars.Y;
+      }
+      if (typeof res.value === 'number' && Number.isFinite(res.value)) {
+        state.preAns = state.ans;
+        state.ans = res.value;
+      }
+      state.history.push({ ast: cloneList(state.ast), result: res });
+      if (state.history.length > 30) state.history.shift();
+    }
+    renderAll();
+  }
+
+  function solveEqnCurrent() {
+    var vals = state.eqnInputs[state.eqnType];
+    var nums = [];
+    for (var i = 0; i < vals.length; i += 1) {
+      var r = evaluateExpression(vals[i] || '0', { deg: state.deg, vars: state.vars });
+      if (!r.ok) {
+        state.eqnResult = { ok: false, error: r.error || 'Syntax ERROR' };
+        state.eqnSubScreen = 'result';
+        renderAll();
+        return;
+      }
+      nums.push(r.value);
+    }
+    var out;
+    if (state.eqnType === 'linear2') {
+      out = solveLinear2x2(nums[0], nums[1], nums[2], nums[3], nums[4], nums[5]);
+      out.kind = 'linear2';
+    } else if (state.eqnType === 'linear3') {
+      out = solveLinear3x3([nums.slice(0, 4), nums.slice(4, 8), nums.slice(8, 12)]);
+      out.kind = 'linear3';
+    } else if (state.eqnType === 'quad') {
+      out = solveQuadraticExact(nums[0], nums[1], nums[2]);
+      out.kind = 'quad';
+    } else {
+      out = solveCubic(nums[0], nums[1], nums[2], nums[3]);
+      out.kind = 'cubic';
+    }
+    state.eqnResult = out;
+    state.eqnSubScreen = 'result';
+    renderAll();
+  }
+
+  function buildNumericMatrix(key) {
+    var dim = state.matDims[key];
+    var out = [];
+    for (var r = 0; r < dim.rows; r += 1) {
+      var row = [];
+      for (var c = 0; c < dim.cols; c += 1) {
+        var res = evaluateExpression(state.matrices[key][r][c] || '0', { deg: state.deg, vars: state.vars });
+        if (!res.ok) return null;
+        row.push(res.value);
+      }
+      out.push(row);
+    }
     return out;
   }
 
-  function buildEqnWorkspaceHtml() {
-    var subs = [
-      { id: 'linear2', label: '1: anX+bnY=cn' },
-      { id: 'linear3', label: '2: anX+bnY+cnZ=dn' },
-      { id: 'quad', label: '3: aX²+bX+c=0' },
-      { id: 'cubic', label: '4: aX³+bX²+cX+d=0' }
-    ];
-    var html = '<div class="calc-991-drawer">';
-    html += '<div class="calc-991-strip">';
-    for (var i = 0; i < subs.length; i += 1) {
-      html += '<button type="button" class="calc-991-chip' + (state.eqnType === subs[i].id ? ' is-active' : '') + '" data-eqn-type="' + subs[i].id + '">' + escapeHtml(subs[i].label) + '</button>';
-    }
-    html += '</div>';
+  function runMatrixCalcExpr() {
+    var txt = listToDisplayExpr(state.matCalcAst).trim();
+    if (!txt) return;
+    var res = evaluateMatrixExpression(txt, function (nm) {
+      if (nm === 'MatAns') return state.matAns;
+      return buildNumericMatrix(nm.slice(3));
+    });
+    if (res.ok && res.matrix) state.matAns = res.matrix;
+    state.matResult = res;
+    renderAll();
+  }
 
-    var vals = state.eqnInputs[state.eqnType];
-    if (state.eqnType === 'linear2') {
-      var l2 = ['a₁', 'b₁', 'c₁', 'a₂', 'b₂', 'c₂'];
-      html += '<div class="calc-991-panel-grid" style="grid-template-columns:repeat(3, minmax(0, 1fr));">';
-      for (var i2 = 0; i2 < 6; i2 += 1) {
-        html += '<div class="calc-991-field"><label>' + ltrIso(l2[i2]) + '</label><input type="text" class="calc-991-input" data-eqn-idx="' + i2 + '" value="' + escapeHtml(vals[i2]) + '"></div>';
+  function buildNumericVector(key) {
+    var dim = state.vctDims[key];
+    var out = [];
+    for (var i = 0; i < dim; i += 1) {
+      var res = evaluateExpression(state.vectors[key][i] || '0', { deg: state.deg, vars: state.vars });
+      if (!res.ok) return null;
+      out.push(res.value);
+    }
+    return out;
+  }
+
+  function runVectorCalcExpr() {
+    var txt = listToDisplayExpr(state.vctCalcAst).trim();
+    if (!txt) return;
+    var res = evaluateVectorExpression(txt, function (nm) {
+      if (nm === 'VctAns') return state.vctAns;
+      return buildNumericVector(nm.slice(3));
+    });
+    if (res.ok && res.vector) state.vctAns = res.vector;
+    state.vctResult = res;
+    renderAll();
+  }
+
+  function storeValueToVar(varName) {
+    state.stoPending = false;
+    if (state.mode !== 'COMP') {
+      state.statusNote = COMP_MEM_ONLY_MSG;
+      renderAll();
+      return;
+    }
+    var val = null;
+    if (state.justEvaluated && state.lastResult && state.lastResult.ok && typeof state.lastResult.value === 'number') {
+      val = state.lastResult.value;
+    } else if (state.ast.length > 0) {
+      var exprStr;
+      try {
+        exprStr = listToExpr(state.ast, { deg: state.deg, vars: state.vars, ans: state.ans, preAns: state.preAns });
+      } catch (err) {
+        state.lastResult = { ok: false, error: (err && err.message) || 'Syntax ERROR' };
+        state.justEvaluated = true;
+        renderAll();
+        return;
       }
-      html += '</div>';
-    } else if (state.eqnType === 'linear3') {
-      var l3 = ['a₁', 'b₁', 'c₁', 'd₁', 'a₂', 'b₂', 'c₂', 'd₂', 'a₃', 'b₃', 'c₃', 'd₃'];
-      html += '<div class="calc-991-panel-grid" style="grid-template-columns:repeat(4, minmax(0, 1fr));">';
-      for (var i3 = 0; i3 < 12; i3 += 1) {
-        html += '<div class="calc-991-field"><label>' + ltrIso(l3[i3]) + '</label><input type="text" class="calc-991-input" data-eqn-idx="' + i3 + '" value="' + escapeHtml(vals[i3]) + '"></div>';
+      var evalRes = evaluateExpression(exprStr, {
+        deg: state.deg,
+        vars: state.vars,
+        ans: state.ans,
+        preAns: state.preAns
+      });
+      if (!evalRes.ok || typeof evalRes.value !== 'number') {
+        state.lastResult = evalRes;
+        state.justEvaluated = true;
+        renderAll();
+        return;
       }
-      html += '</div>';
-    } else if (state.eqnType === 'quad') {
-      var lq = ['a (X²)', 'b (X)', 'c'];
-      html += '<div class="calc-991-panel-grid" style="grid-template-columns:repeat(3, minmax(0, 1fr));">';
-      for (var iq = 0; iq < 3; iq += 1) {
-        html += '<div class="calc-991-field"><label>' + ltrIso(lq[iq]) + '</label><input type="text" class="calc-991-input" data-eqn-idx="' + iq + '" value="' + escapeHtml(vals[iq]) + '"></div>';
-      }
-      html += '</div>';
+      val = evalRes.value;
+      state.preAns = state.ans;
+      state.ans = val;
+      state.lastResult = evalRes;
+      state.justEvaluated = true;
     } else {
-      var lc = ['a (X³)', 'b (X²)', 'c (X)', 'd'];
-      html += '<div class="calc-991-panel-grid" style="grid-template-columns:repeat(4, minmax(0, 1fr));">';
-      for (var ic = 0; ic < 4; ic += 1) {
-        html += '<div class="calc-991-field"><label>' + ltrIso(lc[ic]) + '</label><input type="text" class="calc-991-input" data-eqn-idx="' + ic + '" value="' + escapeHtml(vals[ic]) + '"></div>';
+      val = state.ans;
+    }
+    state.vars[varName] = val;
+    state.statusNote = 'Ans → ' + varName + ' = ' + formatNumCompact(val);
+    renderAll();
+  }
+
+  function adjustMemory(sign) {
+    if (state.mode !== 'COMP') {
+      state.statusNote = COMP_MEM_ONLY_MSG;
+      renderAll();
+      return;
+    }
+    var val = null;
+    if (state.justEvaluated && state.lastResult && state.lastResult.ok && typeof state.lastResult.value === 'number') {
+      val = state.lastResult.value;
+    } else if (state.ast.length > 0) {
+      var exprStr;
+      try {
+        exprStr = listToExpr(state.ast, { deg: state.deg, vars: state.vars, ans: state.ans, preAns: state.preAns });
+      } catch (err) {
+        state.lastResult = { ok: false, error: (err && err.message) || 'Syntax ERROR' };
+        state.justEvaluated = true;
+        renderAll();
+        return;
       }
-      html += '</div>';
-    }
-
-    html +=
-      '<div class="calc-991-strip" style="justify-content:space-between;">' +
-        '<button type="button" class="calc-991-run-btn" data-action="eqn-solve" style="flex:1;">حل المعادلة (=)</button>' +
-        '<button type="button" class="calc-991-chip" data-key="sd">S⇔D</button>' +
-      '</div></div>';
-    return html;
-  }
-
-  function buildMatrixWorkspaceHtml() {
-    var names = ['A', 'B', 'C'];
-    var active = state.matActive;
-    var dim = state.matDims[active];
-    var mat = state.matrices[active];
-    var html = '<div class="calc-991-drawer">';
-    html += '<div class="calc-991-strip" style="justify-content:space-between;">';
-    html += '<div class="calc-991-strip">';
-    for (var i = 0; i < names.length; i += 1) {
-      var nm = names[i];
-      html += '<button type="button" class="calc-991-chip' + (active === nm ? ' is-active' : '') + '" data-mat-tab="' + nm + '">Mat' + nm + '</button>';
-    }
-    html += '</div>';
-    html +=
-      '<div class="calc-991-strip">' +
-        '<select class="calc-991-select" data-mat-dim="rows" style="width:52px;" aria-label="عدد الصفوف">' +
-          '<option value="1"' + (dim.rows === 1 ? ' selected' : '') + '>1</option>' +
-          '<option value="2"' + (dim.rows === 2 ? ' selected' : '') + '>2</option>' +
-          '<option value="3"' + (dim.rows === 3 ? ' selected' : '') + '>3</option>' +
-        '</select>' +
-        '<span style="font-weight:800;">×</span>' +
-        '<select class="calc-991-select" data-mat-dim="cols" style="width:52px;" aria-label="عدد الأعمدة">' +
-          '<option value="1"' + (dim.cols === 1 ? ' selected' : '') + '>1</option>' +
-          '<option value="2"' + (dim.cols === 2 ? ' selected' : '') + '>2</option>' +
-          '<option value="3"' + (dim.cols === 3 ? ' selected' : '') + '>3</option>' +
-        '</select>' +
-      '</div></div>';
-
-    html += '<div class="calc-991-panel-grid" style="grid-template-columns:repeat(' + dim.cols + ', minmax(0, 1fr));">';
-    for (var r = 0; r < dim.rows; r += 1) {
-      for (var c = 0; c < dim.cols; c += 1) {
-        html += '<input type="text" class="calc-991-input" data-mat-cell="' + r + ',' + c + '" value="' + escapeHtml(mat[r][c]) + '" aria-label="Mat' + active + ' ' + (r + 1) + ',' + (c + 1) + '">';
+      var evalRes = evaluateExpression(exprStr, {
+        deg: state.deg,
+        vars: state.vars,
+        ans: state.ans,
+        preAns: state.preAns
+      });
+      if (!evalRes.ok || typeof evalRes.value !== 'number') {
+        state.lastResult = evalRes;
+        state.justEvaluated = true;
+        renderAll();
+        return;
       }
+      val = evalRes.value;
+      state.lastResult = evalRes;
+      state.justEvaluated = true;
+      state.preAns = state.ans;
+      state.ans = val;
     }
-    html += '</div>';
-
-    html += '<div class="calc-991-strip" style="justify-content:space-between;">' +
-      '<div class="calc-991-strip">' +
-        '<select class="calc-991-select" data-mat-pair="left" style="width:74px;" aria-label="المصفوفة الأولى">' +
-          '<option value="A"' + (state.matLeft === 'A' ? ' selected' : '') + '>MatA</option>' +
-          '<option value="B"' + (state.matLeft === 'B' ? ' selected' : '') + '>MatB</option>' +
-          '<option value="C"' + (state.matLeft === 'C' ? ' selected' : '') + '>MatC</option>' +
-        '</select>' +
-        '<select class="calc-991-select" data-mat-pair="right" style="width:74px;" aria-label="المصفوفة الثانية">' +
-          '<option value="A"' + (state.matRight === 'A' ? ' selected' : '') + '>MatA</option>' +
-          '<option value="B"' + (state.matRight === 'B' ? ' selected' : '') + '>MatB</option>' +
-          '<option value="C"' + (state.matRight === 'C' ? ' selected' : '') + '>MatC</option>' +
-        '</select>' +
-      '</div>' +
-      '<button type="button" class="calc-991-chip" data-key="sd">S⇔D</button>' +
-    '</div>';
-
-    html += '<div class="calc-991-strip">' +
-      '<button type="button" class="calc-991-chip" data-mat-op="add">' + state.matLeft + ' + ' + state.matRight + '</button>' +
-      '<button type="button" class="calc-991-chip" data-mat-op="sub">' + state.matLeft + ' − ' + state.matRight + '</button>' +
-      '<button type="button" class="calc-991-chip" data-mat-op="mul">' + state.matLeft + ' × ' + state.matRight + '</button>' +
-      '<button type="button" class="calc-991-chip" data-mat-op="det">det(Mat' + active + ')</button>' +
-      '<button type="button" class="calc-991-chip" data-mat-op="inv">Mat' + active + '⁻¹</button>' +
-      '<button type="button" class="calc-991-chip" data-mat-op="trn">Trn(Mat' + active + ')</button>' +
-    '</div></div>';
-    return html;
-  }
-
-  function buildVectorWorkspaceHtml() {
-    var names = ['A', 'B', 'C'];
-    var active = state.vctActive;
-    var dim = state.vctDims[active];
-    var vct = state.vectors[active];
-    var html = '<div class="calc-991-drawer">';
-    html += '<div class="calc-991-strip" style="justify-content:space-between;">';
-    html += '<div class="calc-991-strip">';
-    for (var i = 0; i < names.length; i += 1) {
-      var nm = names[i];
-      html += '<button type="button" class="calc-991-chip' + (active === nm ? ' is-active' : '') + '" data-vct-tab="' + nm + '">Vct' + nm + '</button>';
-    }
-    html += '</div>';
-    html += '<div class="calc-991-strip">' +
-      '<button type="button" class="calc-991-chip' + (dim === 2 ? ' is-active' : '') + '" data-vct-dim="2">2D</button>' +
-      '<button type="button" class="calc-991-chip' + (dim === 3 ? ' is-active' : '') + '" data-vct-dim="3">3D</button>' +
-    '</div></div>';
-
-    var labels = ['x', 'y', 'z'];
-    html += '<div class="calc-991-panel-grid" style="grid-template-columns:repeat(' + dim + ', minmax(0, 1fr));">';
-    for (var c = 0; c < dim; c += 1) {
-      html += '<div class="calc-991-field"><label>' + ltrIso(labels[c]) + '</label><input type="text" class="calc-991-input" data-vct-cell="' + c + '" value="' + escapeHtml(vct[c]) + '"></div>';
-    }
-    html += '</div>';
-
-    html += '<div class="calc-991-strip" style="justify-content:space-between;">' +
-      '<div class="calc-991-strip">' +
-        '<select class="calc-991-select" data-vct-pair="left" style="width:74px;" aria-label="المتجه الأول">' +
-          '<option value="A"' + (state.vctLeft === 'A' ? ' selected' : '') + '>VctA</option>' +
-          '<option value="B"' + (state.vctLeft === 'B' ? ' selected' : '') + '>VctB</option>' +
-          '<option value="C"' + (state.vctLeft === 'C' ? ' selected' : '') + '>VctC</option>' +
-        '</select>' +
-        '<select class="calc-991-select" data-vct-pair="right" style="width:74px;" aria-label="المتجه الثاني">' +
-          '<option value="A"' + (state.vctRight === 'A' ? ' selected' : '') + '>VctA</option>' +
-          '<option value="B"' + (state.vctRight === 'B' ? ' selected' : '') + '>VctB</option>' +
-          '<option value="C"' + (state.vctRight === 'C' ? ' selected' : '') + '>VctC</option>' +
-        '</select>' +
-      '</div>' +
-      '<button type="button" class="calc-991-chip" data-key="sd">S⇔D</button>' +
-    '</div>';
-
-    html += '<div class="calc-991-strip">' +
-      '<button type="button" class="calc-991-chip" data-vct-op="add">' + state.vctLeft + ' + ' + state.vctRight + '</button>' +
-      '<button type="button" class="calc-991-chip" data-vct-op="sub">' + state.vctLeft + ' − ' + state.vctRight + '</button>' +
-      '<button type="button" class="calc-991-chip" data-vct-op="dot">' + state.vctLeft + ' · ' + state.vctRight + '</button>' +
-      '<button type="button" class="calc-991-chip" data-vct-op="cross">' + state.vctLeft + ' × ' + state.vctRight + '</button>' +
-      '<button type="button" class="calc-991-chip" data-vct-op="abs">Abs(Vct' + active + ')</button>' +
-    '</div></div>';
-    return html;
-  }
-
-  function buildTableWorkspaceHtml() {
-    var ti = state.tableInputs;
-    return (
-      '<div class="calc-991-drawer">' +
-        '<div class="calc-991-form-grid">' +
-          '<div class="calc-991-field is-full"><label>' + ltrIso('f(x)') + '</label><input type="text" class="calc-991-input" data-table-field="expr" value="' + escapeHtml(ti.expr) + '" placeholder="x^2+1"></div>' +
-          '<div class="calc-991-field"><label>البداية (' + ltrIso('Start') + ')</label><input type="text" class="calc-991-input" data-table-field="start" value="' + escapeHtml(ti.start) + '"></div>' +
-          '<div class="calc-991-field"><label>النهاية (' + ltrIso('End') + ')</label><input type="text" class="calc-991-input" data-table-field="end" value="' + escapeHtml(ti.end) + '"></div>' +
-          '<div class="calc-991-field"><label>الخطوة (' + ltrIso('Step') + ')</label><input type="text" class="calc-991-input" data-table-field="step" value="' + escapeHtml(ti.step) + '"></div>' +
-          '<div class="calc-991-field" style="justify-content:flex-end;"><button type="button" class="calc-991-run-btn" data-action="table-run">إنشاء الجدول (=)</button></div>' +
-        '</div>' +
-      '</div>'
-    );
-  }
-
-  function renderWorkspace() {
-    if (state.mode === 'COMP' || state.mode === 'CMPLX') {
-      workspaceEl.innerHTML = buildSciKeypadHtml();
-    } else if (state.mode === 'EQN') {
-      workspaceEl.innerHTML = buildEqnWorkspaceHtml();
-    } else if (state.mode === 'MATRIX') {
-      workspaceEl.innerHTML = buildMatrixWorkspaceHtml();
-    } else if (state.mode === 'VECTOR') {
-      workspaceEl.innerHTML = buildVectorWorkspaceHtml();
-    } else if (state.mode === 'TABLE') {
-      workspaceEl.innerHTML = buildTableWorkspaceHtml();
+    if (val !== null) {
+      state.vars.M = (state.vars.M || 0) + sign * val;
+      state.statusNote = 'M = ' + formatNumCompact(state.vars.M);
+      renderAll();
     }
   }
 
-  function computeDrawerKey() {
-    if (state.modeMenuOpen) return 'mode:' + state.mode;
-    if (state.stoPending) return 'sto';
-    if (state.rclOpen) return 'rcl';
-    if (state.activeDrawer === 'calc') {
-      var varsNeeded = extractExprVars(state.tokens.join('') || 'X');
-      return 'calc:' + varsNeeded.join(',');
-    }
-    return state.activeDrawer || '';
+  // ---------- Cell Selection Helpers ----------
+  function loadEqnCell(idx) {
+    state.eqnCellIdx = idx;
+    var raw = state.eqnInputs[state.eqnType][idx] || '0';
+    state.eqnEditAst = raw.split('').map(makeAtom);
+    state.eqnEditPath = [];
+    state.eqnEditCursor = state.eqnEditAst.length;
   }
 
-  function renderDrawer() {
-    var nextKey = computeDrawerKey();
-    if (!nextKey) {
-      state.renderedDrawerKey = '';
-      drawerEl.innerHTML = '';
-      drawerEl.classList.add('hidden');
-      return;
-    }
+  function saveEqnCell() {
+    var parsed = parseAstField(state.eqnEditAst);
+    if (!parsed.ok) return parsed;
+    state.eqnInputs[state.eqnType][state.eqnCellIdx] = formatNumCompact(parsed.value);
+    return { ok: true };
+  }
 
-    // Preserve active drawer inputs and focus when toggling DEG/RAD or SHIFT/ALPHA
-    if (state.renderedDrawerKey === nextKey) {
-      var angleBadge = drawerEl.querySelector('[data-role="drawer-angle"]');
-      if (angleBadge) {
-        angleBadge.textContent = state.deg ? 'DEG' : 'RAD';
-      }
-      return;
-    }
+  function loadMatCell(r, c) {
+    state.matRow = r;
+    state.matCol = c;
+    var raw = state.matrices[state.matActive][r][c] || '0';
+    state.matEditAst = raw.split('').map(makeAtom);
+    state.matEditPath = [];
+    state.matEditCursor = state.matEditAst.length;
+  }
 
-    state.renderedDrawerKey = nextKey;
+  function saveMatCell() {
+    var parsed = parseAstField(state.matEditAst);
+    if (!parsed.ok) return parsed;
+    state.matrices[state.matActive][state.matRow][state.matCol] = formatNumCompact(parsed.value);
+    return { ok: true };
+  }
 
-    if (state.modeMenuOpen) {
-      var mHtml = '<div class="calc-991-drawer-head"><span>اختر وضع الآلة (' + ltrIso('MODE') + ')</span><button type="button" class="calc-991-drawer-close" data-action="close-drawer" aria-label="إغلاق">✕</button></div><div class="calc-991-mode-grid">';
-      for (var i = 0; i < MODE_LIST.length; i += 1) {
-        var m = MODE_LIST[i];
-        mHtml += '<button type="button" class="calc-991-mode-btn' + (state.mode === m.id ? ' is-active' : '') + '" data-mode="' + m.id + '"><strong>' + escapeHtml(m.label) + '</strong><span>' + m.descAr + '</span></button>';
-      }
-      mHtml += '</div>';
-      drawerEl.innerHTML = mHtml;
-      drawerEl.classList.remove('hidden');
-      return;
-    }
+  function loadVctCell(idx) {
+    state.vctIdx = idx;
+    var raw = state.vectors[state.vctActive][idx] || '0';
+    state.vctEditAst = raw.split('').map(makeAtom);
+    state.vctEditPath = [];
+    state.vctEditCursor = state.vctEditAst.length;
+  }
 
-    if (state.rclOpen || state.stoPending) {
-      var headLbl = state.stoPending
-        ? 'اختر المتغير للتخزين (' + ltrIso('STO') + ')'
-        : 'استدعاء المتغيرات (' + ltrIso('RCL') + ')';
-      var vHtml = '<div class="calc-991-drawer-head"><span>' + headLbl + '</span><button type="button" class="calc-991-drawer-close" data-action="close-drawer" aria-label="إغلاق">✕</button></div><div class="calc-991-strip">';
-      for (var vi = 0; vi < VAR_NAMES.length; vi += 1) {
-        var vn = VAR_NAMES[vi];
-        vHtml += '<button type="button" class="calc-991-chip" data-var-pick="' + vn + '">' + vn + '=' + escapeHtml(formatNumCompact(state.vars[vn])) + '</button>';
-      }
-      vHtml += '</div>';
-      drawerEl.innerHTML = vHtml;
-      drawerEl.classList.remove('hidden');
-      return;
-    }
+  function saveVctCell() {
+    var parsed = parseAstField(state.vctEditAst);
+    if (!parsed.ok) return parsed;
+    state.vectors[state.vctActive][state.vctIdx] = formatNumCompact(parsed.value);
+    return { ok: true };
+  }
 
-    if (state.activeDrawer === 'deriv') {
-      drawerEl.innerHTML =
-        '<div class="calc-991-drawer-head"><span>التفاضل العددي ' + ltrIso('d/dx') + ' (<span dir="ltr" data-role="drawer-angle" style="unicode-bidi:isolate;">' + (state.deg ? 'DEG' : 'RAD') + '</span>)</span><button type="button" class="calc-991-drawer-close" data-action="close-drawer" aria-label="إغلاق">✕</button></div>' +
-        '<div class="calc-991-form-grid">' +
-          '<div class="calc-991-field is-full"><label>' + ltrIso('f(x)') + '</label><input type="text" class="calc-991-input" data-helper-field="deriv-expr" value="' + escapeHtml(state.drawerDrafts.derivExpr) + '"></div>' +
-          '<div class="calc-991-field"><label>عند ' + ltrIso('x') + ' =</label><input type="text" class="calc-991-input" data-helper-field="deriv-x" value="' + escapeHtml(state.drawerDrafts.derivX) + '"></div>' +
-          '<div class="calc-991-field" style="justify-content:flex-end;"><button type="button" class="calc-991-run-btn" data-action="run-deriv">احسب ' + ltrIso('d/dx') + '</button></div>' +
-        '</div>';
-      drawerEl.classList.remove('hidden');
-      return;
+  // ---------- LCD & Copy Output ----------
+  function renderMenuOnLcd(title, items) {
+    var h = '<div class="casio-lcd-screen">' +
+      '<div class="casio-lcd-title"><span>' + escapeHtml(title) + '</span><span class="casio-lcd-hint-ar">اضغط الرقم أو المس الخيار</span></div>' +
+      '<div class="casio-lcd-menu">';
+    for (var i = 0; i < items.length; i += 1) {
+      h += '<button type="button" class="casio-lcd-menu-item' + (items[i].active ? ' is-selected' : '') + '" data-menu-pick="' + escapeHtml(items[i].id) + '">' + escapeHtml(items[i].label) + '</button>';
     }
-
-    if (state.activeDrawer === 'integral') {
-      drawerEl.innerHTML =
-        '<div class="calc-991-drawer-head"><span>التكامل المحدود ' + ltrIso('∫') + ' (<span dir="ltr" data-role="drawer-angle" style="unicode-bidi:isolate;">' + (state.deg ? 'DEG' : 'RAD') + '</span>)</span><button type="button" class="calc-991-drawer-close" data-action="close-drawer" aria-label="إغلاق">✕</button></div>' +
-        '<div class="calc-991-form-grid">' +
-          '<div class="calc-991-field is-full"><label>' + ltrIso('f(x)') + '</label><input type="text" class="calc-991-input" data-helper-field="int-expr" value="' + escapeHtml(state.drawerDrafts.intExpr) + '"></div>' +
-          '<div class="calc-991-field"><label>من ' + ltrIso('a') + ' =</label><input type="text" class="calc-991-input" data-helper-field="int-a" value="' + escapeHtml(state.drawerDrafts.intA) + '"></div>' +
-          '<div class="calc-991-field"><label>إلى ' + ltrIso('b') + ' =</label><input type="text" class="calc-991-input" data-helper-field="int-b" value="' + escapeHtml(state.drawerDrafts.intB) + '"></div>' +
-          '<div class="calc-991-field is-full"><button type="button" class="calc-991-run-btn" data-action="run-integral" style="width:100%;">احسب التكامل ' + ltrIso('∫') + '</button></div>' +
-        '</div>';
-      drawerEl.classList.remove('hidden');
-      return;
-    }
-
-    if (state.activeDrawer === 'calc') {
-      var exprForCalc = state.tokens.join('') || 'X';
-      var varsNeeded = extractExprVars(exprForCalc);
-      var cHtml = '<div class="calc-991-drawer-head"><span>تعويض القيم (' + ltrIso('CALC') + ')</span><button type="button" class="calc-991-drawer-close" data-action="close-drawer" aria-label="إغلاق">✕</button></div><div class="calc-991-form-grid">';
-      for (var ci = 0; ci < varsNeeded.length; ci += 1) {
-        var vName = varsNeeded[ci];
-        var draftVal = Object.prototype.hasOwnProperty.call(state.drawerDrafts.calcVars, vName)
-          ? state.drawerDrafts.calcVars[vName]
-          : formatNumCompact(state.vars[vName]);
-        cHtml += '<div class="calc-991-field"><label>' + ltrIso(vName) + ' =</label><input type="text" class="calc-991-input" data-calc-var="' + vName + '" value="' + escapeHtml(draftVal) + '"></div>';
-      }
-      cHtml += '<div class="calc-991-field is-full"><button type="button" class="calc-991-run-btn" data-action="run-calc" style="width:100%;">احسب القيمة (=)</button></div></div>';
-      drawerEl.innerHTML = cHtml;
-      drawerEl.classList.remove('hidden');
-      return;
-    }
-
-    if (state.activeDrawer === 'solve') {
-      drawerEl.innerHTML =
-        '<div class="calc-991-drawer-head"><span>حل المعادلة عددياً (' + ltrIso('SOLVE') + ')</span><button type="button" class="calc-991-drawer-close" data-action="close-drawer" aria-label="إغلاق">✕</button></div>' +
-        '<div class="calc-991-form-grid">' +
-          '<div class="calc-991-field is-full"><label>المعادلة (في ' + ltrIso('x') + ' أو ' + ltrIso('X') + ')</label><input type="text" class="calc-991-input" data-helper-field="solve-eq" value="' + escapeHtml(state.drawerDrafts.solveEq) + '"></div>' +
-          '<div class="calc-991-field"><label>التخمين ' + ltrIso('X₀') + '</label><input type="text" class="calc-991-input" data-helper-field="solve-x0" value="' + escapeHtml(state.drawerDrafts.solveX0) + '"></div>' +
-          '<div class="calc-991-field" style="justify-content:flex-end;"><button type="button" class="calc-991-run-btn" data-action="run-solve">حل (' + ltrIso('SOLVE') + ')</button></div>' +
-        '</div>';
-      drawerEl.classList.remove('hidden');
-      return;
-    }
+    h += '</div></div>';
+    return h;
   }
 
   function renderMatrixGridHtml(mat, useExact) {
@@ -1217,11 +1371,293 @@ export function mountCalculator991(containerEl, opts) {
     return out;
   }
 
+  function renderLcd() {
+    var bHtml = '';
+    if (state.shift) bHtml += '<span class="calc-991-badge is-shift">S</span>';
+    if (state.alpha) bHtml += '<span class="calc-991-badge is-alpha">A</span>';
+    if (state.stoPending) bHtml += '<span class="calc-991-badge is-sto">STO</span>';
+    if (state.hypMode === 'hyp') bHtml += '<span class="calc-991-badge is-hyp">HYP</span>';
+    if (state.hypMode === 'inv') bHtml += '<span class="calc-991-badge is-hyp">HYP⁻¹</span>';
+    if (Math.abs(state.vars.M) > 1e-12) bHtml += '<span class="calc-991-badge">M</span>';
+    bHtml += '<span class="calc-991-badge is-mode" data-role="mode-badge">' + escapeHtml(state.mode) + '</span>';
+    badgesEl.innerHTML = bHtml;
+    angleBtn.textContent = state.deg ? 'DEG' : 'RAD';
+    shiftBtn.classList.toggle('is-active-mod', state.shift);
+    alphaBtn.classList.toggle('is-active-mod', state.alpha);
+
+    if (state.lcdMenu === 'mode') {
+      lcdMainEl.innerHTML = renderMenuOnLcd('MODE', [
+        { id: '1', label: '1:COMP', active: state.mode === 'COMP' },
+        { id: '2', label: '2:CMPLX', active: state.mode === 'CMPLX' },
+        { id: '3', label: '3:EQN', active: state.mode === 'EQN' },
+        { id: '4', label: '4:MATRIX', active: state.mode === 'MATRIX' },
+        { id: '5', label: '5:VECTOR', active: state.mode === 'VECTOR' },
+        { id: '6', label: '6:TABLE', active: state.mode === 'TABLE' }
+      ]);
+      return;
+    }
+    if (state.lcdMenu === 'cmplx') {
+      lcdMainEl.innerHTML = renderMenuOnLcd('CMPLX (SHIFT+2)', [
+        { id: '1', label: '1:arg(' },
+        { id: '2', label: '2:Conjg(' },
+        { id: '3', label: '3:▸r∠θ' },
+        { id: '4', label: '4:▸a+bi' }
+      ]);
+      return;
+    }
+    if (state.lcdMenu === 'matrix') {
+      lcdMainEl.innerHTML = renderMenuOnLcd('MATRIX (SHIFT+4)', [
+        { id: '1', label: '1:Dim' },
+        { id: '2', label: '2:Data' },
+        { id: '3', label: '3:MatA' },
+        { id: '4', label: '4:MatB' },
+        { id: '5', label: '5:MatC' },
+        { id: '6', label: '6:MatAns' },
+        { id: '7', label: '7:det(' },
+        { id: '8', label: '8:Trn(' }
+      ]);
+      return;
+    }
+    if (state.lcdMenu === 'mat-pick') {
+      lcdMainEl.innerHTML = renderMenuOnLcd(state.matPickPurpose === 'dim' ? 'Dim → Select Matrix' : 'Data → Edit Matrix', [
+        { id: '1', label: '1:MatA (' + state.matDims.A.rows + '×' + state.matDims.A.cols + ')' },
+        { id: '2', label: '2:MatB (' + state.matDims.B.rows + '×' + state.matDims.B.cols + ')' },
+        { id: '3', label: '3:MatC (' + state.matDims.C.rows + '×' + state.matDims.C.cols + ')' }
+      ]);
+      return;
+    }
+    if (state.lcdMenu === 'mat-dim') {
+      lcdMainEl.innerHTML = renderMenuOnLcd('Mat' + state.matActive + ' m×n', MAT_DIM_PRESETS);
+      return;
+    }
+    if (state.lcdMenu === 'vector') {
+      lcdMainEl.innerHTML = renderMenuOnLcd('VECTOR (SHIFT+5)', [
+        { id: '1', label: '1:Dim' },
+        { id: '2', label: '2:Data' },
+        { id: '3', label: '3:VctA' },
+        { id: '4', label: '4:VctB' },
+        { id: '5', label: '5:VctC' },
+        { id: '6', label: '6:VctAns' },
+        { id: '7', label: '7:Dot' }
+      ]);
+      return;
+    }
+    if (state.lcdMenu === 'vct-pick') {
+      lcdMainEl.innerHTML = renderMenuOnLcd(state.vctPickPurpose === 'dim' ? 'Dim → Select Vector' : 'Data → Edit Vector', [
+        { id: '1', label: '1:VctA (' + state.vctDims.A + 'D)' },
+        { id: '2', label: '2:VctB (' + state.vctDims.B + 'D)' },
+        { id: '3', label: '3:VctC (' + state.vctDims.C + 'D)' }
+      ]);
+      return;
+    }
+    if (state.lcdMenu === 'vct-dim') {
+      lcdMainEl.innerHTML = renderMenuOnLcd('Vct' + state.vctActive + ' Dimension', [
+        { id: '1', label: '1:3D (x,y,z)' },
+        { id: '2', label: '2:2D (x,y)' }
+      ]);
+      return;
+    }
+    if (state.rclOpen) {
+      var rHtml = '<div class="casio-lcd-screen"><div class="casio-lcd-title"><span>RCL Variables</span><span class="casio-lcd-hint-ar">اضغط حرف المتغير للاستدعائه</span></div><div class="casio-lcd-menu" style="grid-template-columns:repeat(3,minmax(0,1fr));">';
+      for (var vi = 0; vi < VAR_NAMES.length; vi += 1) {
+        var vn = VAR_NAMES[vi];
+        rHtml += '<button type="button" class="casio-lcd-menu-item" data-rcl-pick="' + vn + '">' + vn + '=' + escapeHtml(formatNumCompact(state.vars[vn])) + '</button>';
+      }
+      rHtml += '</div></div>';
+      lcdMainEl.innerHTML = rHtml;
+      return;
+    }
+
+    if (state.promptFlow) {
+      var pf = state.promptFlow;
+      var varLbl = pf.kind === 'solve' ? 'Solve for X (X₀?)' : (pf.vars[pf.step] + '?');
+      var curVal = pf.kind === 'solve' ? formatNumCompact(state.vars.X) : formatNumCompact(state.vars[pf.vars[pf.step]]);
+      lcdMainEl.innerHTML =
+        '<div class="casio-lcd-screen">' +
+          '<div class="casio-lcd-title"><span>' + (pf.kind === 'solve' ? 'SOLVE' : 'CALC') + '</span><span class="casio-lcd-hint-ar">اكتب القيمة بالأزرار ثم اضغط =</span></div>' +
+          '<div class="casio-expr-area" style="min-height:28px;opacity:0.75;font-size:0.84rem;">' + renderAstListHtml(pf.ast, [], [], 0, false) + '</div>' +
+          '<div class="casio-lcd-prompt-row"><span>' + escapeHtml(varLbl) + '</span><span style="opacity:0.65;font-size:0.78rem;">[' + escapeHtml(curVal) + ']</span></div>' +
+          '<div class="casio-lcd-editbar"><span>=</span><span class="casio-expr-flow">' + renderAstListHtml(pf.editAst, [], pf.editPath || [], pf.editCursor, true) + '</span></div>' +
+        '</div>';
+      return;
+    }
+
+    if (state.mode === 'COMP' || state.mode === 'CMPLX') {
+      var exprHtml = '<div class="casio-expr-area" data-role="expr"><div class="casio-expr-flow">' + renderAstListHtml(state.ast, [], state.cursorPath, state.cursorIdx, !state.justEvaluated) + '</div></div>';
+      var resHtml = '<div class="casio-lcd-result-right" data-role="result"></div>';
+      if (state.statusNote) {
+        resHtml = '<div class="casio-lcd-result-right" data-role="result"><span dir="rtl" class="casio-lcd-hint-ar" style="font-size:0.84rem;opacity:1;">' + escapeHtml(state.statusNote) + '</span></div>';
+      } else if (state.lastResult) {
+        var lr = state.lastResult;
+        if (!lr.ok) {
+          resHtml = '<div class="casio-lcd-result-right is-error" data-role="result">' + escapeHtml(lr.error || 'Error') + '</div>';
+        } else if (state.mode === 'CMPLX') {
+          var cText = state.displayMode === 'polar' ? lr.polarText : (state.displayMode === 'exact' ? (lr.displayExact || lr.displayDec) : lr.displayDec);
+          resHtml = '<div class="casio-lcd-result-right" data-role="result">' + escapeHtml(cText || '') + '</div>';
+        } else if (lr.solveMeta) {
+          resHtml = '<div class="calc-991-result-stack" data-role="result" style="border-top:1px dashed rgba(17,29,20,0.16);padding-top:3px;">' +
+            '<div class="calc-991-result-line"><span>X =</span><span>' + formatScalarHtml(lr.value, state.displayMode === 'exact') + '</span></div>' +
+            '<div class="calc-991-result-line"><span>L−R =</span><span>0</span></div>' +
+          '</div>';
+        } else if (lr.multi && lr.formatted) {
+          resHtml = '<div class="casio-lcd-result-right" data-role="result">' + escapeHtml(lr.formatted) + '</div>';
+        } else if (state.displayMode === 'dms') {
+          resHtml = '<div class="casio-lcd-result-right" data-role="result">' + escapeHtml(formatDms(lr.value)) + '</div>';
+        } else if (state.displayMode === 'eng') {
+          resHtml = '<div class="casio-lcd-result-right" data-role="result">' + escapeHtml(formatEngNotation(lr.value, state.engExpOffset) || formatNumCompact(lr.value)) + '</div>';
+        } else if (state.displayMode === 'exact' && lr.exact && lr.exact.html) {
+          resHtml = '<div class="casio-lcd-result-right" data-role="result">' + lr.exact.html + '</div>';
+        } else {
+          resHtml = '<div class="casio-lcd-result-right" data-role="result">' + escapeHtml(formatNumCompact(lr.value)) + '</div>';
+        }
+      }
+      lcdMainEl.innerHTML = exprHtml + resHtml;
+      return;
+    }
+
+    if (state.mode === 'EQN') {
+      if (state.eqnSubScreen === 'type') {
+        lcdMainEl.innerHTML = renderMenuOnLcd('EQN', [
+          { id: '1', label: '1:anX+bnY=cn', active: state.eqnType === 'linear2' },
+          { id: '2', label: '2:anX+bnY+cnZ=dn', active: state.eqnType === 'linear3' },
+          { id: '3', label: '3:aX²+bX+c=0', active: state.eqnType === 'quad' },
+          { id: '4', label: '4:aX³+bX²+cX+d=0', active: state.eqnType === 'cubic' }
+        ]);
+        return;
+      }
+      if (state.eqnSubScreen === 'grid') {
+        var cols = state.eqnType === 'linear2' ? 3 : (state.eqnType === 'linear3' ? 4 : (state.eqnType === 'quad' ? 3 : 4));
+        var hdrs = state.eqnType === 'linear2' ? ['a', 'b', 'c'] : (state.eqnType === 'linear3' ? ['a', 'b', 'c', 'd'] : (state.eqnType === 'quad' ? ['a', 'b', 'c'] : ['a', 'b', 'c', 'd']));
+        var vals = state.eqnInputs[state.eqnType];
+        var gHtml = '<div class="casio-lcd-screen"><div class="casio-lcd-title"><button type="button" class="casio-lcd-dim-btn" data-action="eqn-type-pick">EQN: ' + escapeHtml(state.eqnType) + ' ▾</button><span class="casio-lcd-hint-ar">اضغط = للانتقال والحل</span></div><div class="casio-lcd-grid-wrap"><div class="casio-lcd-grid" style="grid-template-columns:repeat(' + cols + ', minmax(0, 1fr));">';
+        for (var hi = 0; hi < hdrs.length; hi += 1) {
+          gHtml += '<div class="casio-lcd-cell-hdr">' + hdrs[hi] + '</div>';
+        }
+        for (var gi = 0; gi < vals.length; gi += 1) {
+          gHtml += '<button type="button" class="casio-lcd-cell' + (state.eqnCellIdx === gi ? ' is-active' : '') + '" data-eqn-cell="' + gi + '">' + escapeHtml(vals[gi]) + '</button>';
+        }
+        gHtml += '</div></div><div class="casio-lcd-editbar"><span>Cell ' + (state.eqnCellIdx + 1) + ':</span><span class="casio-expr-flow">' + renderAstListHtml(state.eqnEditAst, state.eqnEditPath || [], state.eqnEditPath || [], state.eqnEditCursor, true) + '</span></div></div>';
+        lcdMainEl.innerHTML = gHtml;
+        return;
+      }
+      var er = state.eqnResult;
+      var rBody = '';
+      if (!er || !er.ok) {
+        rBody = '<div class="casio-lcd-result-right is-error" data-role="result">' + escapeHtml((er && er.error) || 'Math ERROR') + '</div>';
+      } else if (er.status === 'none' || er.status === 'infinite') {
+        rBody = '<div class="casio-lcd-result-right" data-role="result">' + (er.status === 'none' ? 'No Solution' : 'Infinite Solutions') + '</div>';
+      } else if (er.kind === 'linear2' || er.kind === 'linear3') {
+        rBody = '<div class="calc-991-result-stack" data-role="result">' +
+          '<div class="calc-991-result-line"><span>X =</span><span>' + formatScalarHtml(er.x, state.eqnExact) + '</span></div>' +
+          '<div class="calc-991-result-line"><span>Y =</span><span>' + formatScalarHtml(er.y, state.eqnExact) + '</span></div>' +
+          (er.kind === 'linear3' ? '<div class="calc-991-result-line"><span>Z =</span><span>' + formatScalarHtml(er.z, state.eqnExact) + '</span></div>' : '') +
+        '</div>';
+      } else if (er.roots) {
+        rBody = '<div class="calc-991-result-stack" data-role="result">';
+        for (var ri = 0; ri < er.roots.length; ri += 1) {
+          var rt = er.roots[ri];
+          var vH = state.eqnExact && rt.exactHtml ? rt.exactHtml : escapeHtml(state.eqnExact ? rt.exactText : rt.decText);
+          var lbl = er.roots.length === 1 ? 'X =' : 'X' + (ri + 1) + ' =';
+          rBody += '<div class="calc-991-result-line"><span>' + lbl + '</span><span>' + vH + '</span></div>';
+        }
+        if (er.vertex) {
+          rBody += '<div class="calc-991-result-line"><span>Vertex =</span><span>(' + formatScalarHtml(er.vertex.x, state.eqnExact) + ', ' + formatScalarHtml(er.vertex.y, state.eqnExact) + ')</span></div>';
+        }
+        rBody += '</div>';
+      }
+      lcdMainEl.innerHTML = '<div class="casio-lcd-screen"><div class="casio-lcd-title"><span>EQN Result</span><span class="casio-lcd-hint-ar">AC للتعديل • S⇔D للتبديل</span></div>' + rBody + '</div>';
+      return;
+    }
+
+    if (state.mode === 'MATRIX') {
+      if (state.matSubScreen === 'edit') {
+        var dim = state.matDims[state.matActive];
+        var mat = state.matrices[state.matActive];
+        var mHtml = '<div class="casio-lcd-screen"><div class="casio-lcd-title"><button type="button" class="casio-lcd-dim-btn" data-action="mat-dim-pick" title="تغيير حجم المصفوفة">Mat' + state.matActive + ' (' + dim.rows + '×' + dim.cols + ') ▾</button><span class="casio-lcd-hint-ar">AC للحساب • SHIFT+4 للقائمة</span></div><div class="casio-lcd-grid-wrap"><div class="casio-lcd-grid" style="grid-template-columns:repeat(' + dim.cols + ', minmax(0, 1fr));">';
+        for (var mr = 0; mr < dim.rows; mr += 1) {
+          for (var mc = 0; mc < dim.cols; mc += 1) {
+            var act = mr === state.matRow && mc === state.matCol;
+            mHtml += '<button type="button" class="casio-lcd-cell' + (act ? ' is-active' : '') + '" data-mat-cell="' + mr + ',' + mc + '">' + escapeHtml(mat[mr][mc]) + '</button>';
+          }
+        }
+        mHtml += '</div></div><div class="casio-lcd-editbar"><span>[' + (state.matRow + 1) + ',' + (state.matCol + 1) + ']=</span><span class="casio-expr-flow">' + renderAstListHtml(state.matEditAst, state.matEditPath || [], state.matEditPath || [], state.matEditCursor, true) + '</span></div></div>';
+        lcdMainEl.innerHTML = mHtml;
+        return;
+      }
+      var mcExpr = '<div class="casio-expr-area" data-role="expr"><div class="casio-expr-flow">' + renderAstListHtml(state.matCalcAst, [], [], state.matCalcCursor, !state.matResult) + '</div></div>';
+      var mcRes = '<div class="casio-lcd-result-right" data-role="result"><span class="casio-lcd-hint-ar">اضغط SHIFT+4 لاختيار MatA / det( / Trn(</span></div>';
+      if (state.matResult) {
+        if (!state.matResult.ok) mcRes = '<div class="casio-lcd-result-right is-error" data-role="result">' + escapeHtml(state.matResult.error) + '</div>';
+        else if (typeof state.matResult.scalar === 'number') mcRes = '<div class="casio-lcd-result-right" data-role="result">' + formatScalarHtml(state.matResult.scalar, state.matExact) + '</div>';
+        else if (state.matResult.matrix) mcRes = '<div class="casio-lcd-result-right" data-role="result">' + renderMatrixGridHtml(state.matResult.matrix, state.matExact) + '</div>';
+      }
+      lcdMainEl.innerHTML = '<div class="casio-lcd-screen"><div class="casio-lcd-title"><span>MATRIX Calc</span><span class="casio-lcd-hint-ar">SHIFT+4 للقائمة والتعديل</span></div>' + mcExpr + mcRes + '</div>';
+      return;
+    }
+
+    if (state.mode === 'VECTOR') {
+      if (state.vctSubScreen === 'edit') {
+        var vDim = state.vctDims[state.vctActive];
+        var vArr = state.vectors[state.vctActive];
+        var vLbls = ['x', 'y', 'z'];
+        var vHtml = '<div class="casio-lcd-screen"><div class="casio-lcd-title"><button type="button" class="casio-lcd-dim-btn" data-action="vct-dim-pick" title="تغيير بُعد المتجه">Vct' + state.vctActive + ' (' + vDim + 'D) ▾</button><span class="casio-lcd-hint-ar">AC للحساب • SHIFT+5 للقائمة</span></div><div class="casio-lcd-grid" style="grid-template-columns:repeat(' + vDim + ', minmax(0, 1fr));">';
+        for (var vi2 = 0; vi2 < vDim; vi2 += 1) vHtml += '<div class="casio-lcd-cell-hdr">' + vLbls[vi2] + '</div>';
+        for (var vi3 = 0; vi3 < vDim; vi3 += 1) {
+          vHtml += '<button type="button" class="casio-lcd-cell' + (state.vctIdx === vi3 ? ' is-active' : '') + '" data-vct-cell="' + vi3 + '">' + escapeHtml(vArr[vi3]) + '</button>';
+        }
+        vHtml += '</div><div class="casio-lcd-editbar"><span>' + vLbls[state.vctIdx] + '=</span><span class="casio-expr-flow">' + renderAstListHtml(state.vctEditAst, state.vctEditPath || [], state.vctEditPath || [], state.vctEditCursor, true) + '</span></div></div>';
+        lcdMainEl.innerHTML = vHtml;
+        return;
+      }
+      var vcExpr = '<div class="casio-expr-area" data-role="expr"><div class="casio-expr-flow">' + renderAstListHtml(state.vctCalcAst, [], [], state.vctCalcCursor, !state.vctResult) + '</div></div>';
+      var vcRes = '<div class="casio-lcd-result-right" data-role="result"><span class="casio-lcd-hint-ar">اضغط SHIFT+5 لاختيار VctA / Dot</span></div>';
+      if (state.vctResult) {
+        if (!state.vctResult.ok) vcRes = '<div class="casio-lcd-result-right is-error" data-role="result">' + escapeHtml(state.vctResult.error) + '</div>';
+        else if (typeof state.vctResult.scalar === 'number') vcRes = '<div class="casio-lcd-result-right" data-role="result">' + formatScalarHtml(state.vctResult.scalar, state.vctExact) + '</div>';
+        else if (state.vctResult.vector) {
+          vcRes = '<div class="casio-lcd-result-right" data-role="result">[' + state.vctResult.vector.map(function (v) { return formatScalarHtml(v, state.vctExact); }).join(' , ') + ']</div>';
+        }
+      }
+      lcdMainEl.innerHTML = '<div class="casio-lcd-screen"><div class="casio-lcd-title"><span>VECTOR Calc</span><span class="casio-lcd-hint-ar">SHIFT+5 للقائمة والتعديل</span></div>' + vcExpr + vcRes + '</div>';
+      return;
+    }
+
+    if (state.mode === 'TABLE') {
+      if (state.tableSubScreen === 'fx') {
+        lcdMainEl.innerHTML = '<div class="casio-lcd-screen"><div class="casio-lcd-title"><span>TABLE f(x)</span><span class="casio-lcd-hint-ar">اكتب الدالة ثم اضغط =</span></div><div class="casio-expr-area" data-role="expr"><span>f(x)=&nbsp;</span><div class="casio-expr-flow">' + renderAstListHtml(state.tableFxAst, [], state.tableFxPath, state.tableFxCursor, true) + '</div></div></div>';
+        return;
+      }
+      if (state.tableSubScreen === 'start' || state.tableSubScreen === 'end' || state.tableSubScreen === 'step') {
+        var pTitle = state.tableSubScreen === 'start' ? 'Start?' : (state.tableSubScreen === 'end' ? 'End?' : 'Step?');
+        lcdMainEl.innerHTML = '<div class="casio-lcd-screen"><div class="casio-lcd-title"><span>TABLE Setup</span><span class="casio-lcd-hint-ar">اكتب القيمة واضغط =</span></div><div class="casio-lcd-prompt-row"><span>' + pTitle + '</span><span style="opacity:0.65;">[' + escapeHtml(state.tableParams[state.tableSubScreen]) + ']</span></div><div class="casio-lcd-editbar"><span>=</span><span class="casio-expr-flow">' + renderAstListHtml(state.tableEditAst, [], state.tableEditPath || [], state.tableEditCursor, true) + '</span></div></div>';
+        return;
+      }
+      var tr = state.tableResult;
+      var tBody = '';
+      if (!tr || !tr.ok) {
+        tBody = '<div class="casio-lcd-result-right is-error" data-role="result">' + escapeHtml((tr && tr.error) || 'Range ERROR') + '</div>';
+      } else {
+        tBody = '<div class="calc-991-table-wrap" data-role="result"><table class="calc-991-table"><thead><tr><th>x</th><th>f(x)</th></tr></thead><tbody>';
+        for (var ti = 0; ti < tr.rows.length; ti += 1) {
+          var row = tr.rows[ti];
+          tBody += '<tr><td>' + escapeHtml(formatNumCompact(row.x)) + '</td>';
+          if (row.y === null) {
+            tBody += '<td class="is-err">' + escapeHtml(row.error || 'Math ERROR') + '</td></tr>';
+          } else {
+            tBody += '<td>' + escapeHtml(formatNumCompact(row.y)) + '</td></tr>';
+          }
+        }
+        tBody += '</tbody></table></div>';
+      }
+      lcdMainEl.innerHTML = '<div class="casio-lcd-screen"><div class="casio-lcd-title"><span>TABLE Result</span><span class="casio-lcd-hint-ar">AC لتعديل f(x)</span></div>' + tBody + '</div>';
+    }
+  }
+
   function getPlainCopyText() {
     if (state.statusNote && !state.lastResult) return state.statusNote;
     if (state.mode === 'COMP') {
       var r = state.lastResult;
-      if (!r) return state.tokens.join('');
+      if (!r) return listToDisplayExpr(state.ast);
       if (!r.ok) return r.error || 'Error';
       if (r.multi && r.formatted) return r.formatted;
       if (state.displayMode === 'dms') return formatDms(r.value);
@@ -1231,15 +1667,14 @@ export function mountCalculator991(containerEl, opts) {
     }
     if (state.mode === 'CMPLX') {
       var cr = state.lastResult;
-      if (!cr) return state.tokens.join('');
+      if (!cr) return listToDisplayExpr(state.ast);
       if (!cr.ok) return cr.error || 'Error';
       if (state.displayMode === 'polar') return cr.polarText || '';
       if (state.displayMode === 'exact') return cr.displayExact || cr.displayDec || '';
       return cr.displayDec || '';
     }
-    if (state.mode === 'EQN') {
+    if (state.mode === 'EQN' && state.eqnResult) {
       var er = state.eqnResult;
-      if (!er) return '';
       if (!er.ok) return er.error || 'Error';
       if (er.status === 'none') return 'No Solution';
       if (er.status === 'infinite') return 'Infinite Solutions';
@@ -1283,213 +1718,9 @@ export function mountCalculator991(containerEl, opts) {
     return '';
   }
 
-  function renderLcd() {
-    // Badges
-    var bHtml = '';
-    if (state.shift) bHtml += '<span class="calc-991-badge is-shift">S</span>';
-    if (state.alpha) bHtml += '<span class="calc-991-badge is-alpha">A</span>';
-    if (state.stoPending) bHtml += '<span class="calc-991-badge is-sto">STO</span>';
-    if (state.hypMode === 'hyp') bHtml += '<span class="calc-991-badge is-hyp">HYP</span>';
-    if (state.hypMode === 'inv') bHtml += '<span class="calc-991-badge is-hyp">HYP⁻¹</span>';
-    if (Math.abs(state.vars.M) > 1e-12) bHtml += '<span class="calc-991-badge">M</span>';
-    bHtml += '<span class="calc-991-badge is-mode" data-role="mode-badge">' + escapeHtml(state.mode) + '</span>';
-    badgesEl.innerHTML = bHtml;
-
-    angleBtn.textContent = state.deg ? 'DEG' : 'RAD';
-    shiftBtn.classList.toggle('is-active-mod', state.shift);
-    alphaBtn.classList.toggle('is-active-mod', state.alpha);
-
-    resultEl.classList.remove('is-error');
-
-    if (state.mode === 'COMP' || state.mode === 'CMPLX') {
-      exprEl.style.display = 'flex';
-      exprEl.innerHTML = '<div class="calc-991-expr-rich">' + renderTokensNaturalHtml(state.tokens, state.cursor) + '</div>';
-
-      if (state.statusNote) {
-        if (/[\u0600-\u06FF]/.test(state.statusNote)) {
-          resultEl.innerHTML = '<span dir="rtl" style="unicode-bidi:isolate;font-family:\'Cairo\',\'Segoe UI\',Tahoma,sans-serif;font-size:0.86rem;">' + escapeHtml(state.statusNote) + '</span>';
-        } else {
-          resultEl.innerHTML = '<span>' + escapeHtml(state.statusNote) + '</span>';
-        }
-        return;
-      }
-
-      var r = state.lastResult;
-      if (!r) {
-        resultEl.innerHTML = '';
-        return;
-      }
-      if (!r.ok) {
-        resultEl.classList.add('is-error');
-        resultEl.innerHTML = '<span>' + escapeHtml(r.error || 'Error') + '</span>';
-        return;
-      }
-      if (state.mode === 'CMPLX') {
-        if (state.displayMode === 'polar') {
-          resultEl.innerHTML = '<span>' + escapeHtml(r.polarText || '') + '</span>';
-        } else if (state.displayMode === 'exact') {
-          resultEl.innerHTML = '<span>' + escapeHtml(r.displayExact || r.displayDec || '') + '</span>';
-        } else {
-          resultEl.innerHTML = '<span>' + escapeHtml(r.displayDec || '') + '</span>';
-        }
-        return;
-      }
-
-      if (r.multi && r.formatted) {
-        resultEl.innerHTML = '<span>' + escapeHtml(r.formatted) + '</span>';
-      } else if (state.displayMode === 'dms') {
-        resultEl.innerHTML = '<span>' + escapeHtml(formatDms(r.value)) + '</span>';
-      } else if (state.displayMode === 'eng') {
-        resultEl.innerHTML = '<span>' + escapeHtml(formatEngNotation(r.value, state.engExpOffset) || formatNumCompact(r.value)) + '</span>';
-      } else if (state.displayMode === 'exact' && r.exact && r.exact.html) {
-        resultEl.innerHTML = '<span>' + r.exact.html + '</span>';
-      } else {
-        resultEl.innerHTML = '<span>' + escapeHtml(formatNumCompact(r.value)) + '</span>';
-      }
-      return;
-    }
-
-    if (state.mode === 'EQN') {
-      exprEl.style.display = 'flex';
-      var eqnTitles = {
-        linear2: 'EQN: aₙX + bₙY = cₙ',
-        linear3: 'EQN: aₙX + bₙY + cₙZ = dₙ',
-        quad: 'EQN: aX² + bX + c = 0',
-        cubic: 'EQN: aX³ + bX² + cX + d = 0'
-      };
-      exprEl.innerHTML = '<span>' + escapeHtml(eqnTitles[state.eqnType]) + '</span>';
-      var er = state.eqnResult;
-      if (!er) {
-        resultEl.innerHTML = '<span dir="rtl" style="unicode-bidi:isolate;font-family:\'Cairo\',\'Segoe UI\',Tahoma,sans-serif;font-size:0.78rem;opacity:0.75;">أدخل المعاملات واضغط حل المعادلة</span>';
-        return;
-      }
-      if (!er.ok) {
-        resultEl.classList.add('is-error');
-        resultEl.innerHTML = '<span>' + escapeHtml(er.error || 'Math ERROR') + '</span>';
-        return;
-      }
-      if (er.status === 'none') {
-        resultEl.innerHTML = '<span dir="rtl" style="unicode-bidi:isolate;font-family:\'Cairo\',\'Segoe UI\',Tahoma,sans-serif;font-size:0.88rem;">' + ltrIso('No Solution') + ' (لا يوجد حل)</span>';
-        return;
-      }
-      if (er.status === 'infinite') {
-        resultEl.innerHTML = '<span dir="rtl" style="unicode-bidi:isolate;font-family:\'Cairo\',\'Segoe UI\',Tahoma,sans-serif;font-size:0.88rem;">' + ltrIso('Infinite Solutions') + ' (عدد لا نهائي)</span>';
-        return;
-      }
-      if (er.kind === 'linear2') {
-        var xH2 = state.eqnExact ? formatScalarHtml(er.x, true) : escapeHtml(formatNumCompact(er.x));
-        var yH2 = state.eqnExact ? formatScalarHtml(er.y, true) : escapeHtml(formatNumCompact(er.y));
-        resultEl.innerHTML = '<div class="calc-991-result-stack"><div class="calc-991-result-line"><span>X =</span><span>' + xH2 + '</span></div><div class="calc-991-result-line"><span>Y =</span><span>' + yH2 + '</span></div></div>';
-        return;
-      }
-      if (er.kind === 'linear3') {
-        var xH3 = state.eqnExact ? formatScalarHtml(er.x, true) : escapeHtml(formatNumCompact(er.x));
-        var yH3 = state.eqnExact ? formatScalarHtml(er.y, true) : escapeHtml(formatNumCompact(er.y));
-        var zH3 = state.eqnExact ? formatScalarHtml(er.z, true) : escapeHtml(formatNumCompact(er.z));
-        resultEl.innerHTML = '<div class="calc-991-result-stack">' +
-          '<div class="calc-991-result-line"><span>X =</span><span>' + xH3 + '</span></div>' +
-          '<div class="calc-991-result-line"><span>Y =</span><span>' + yH3 + '</span></div>' +
-          '<div class="calc-991-result-line"><span>Z =</span><span>' + zH3 + '</span></div></div>';
-        return;
-      }
-      if (er.roots) {
-        var stackHtml = '<div class="calc-991-result-stack">';
-        for (var ri = 0; ri < er.roots.length; ri += 1) {
-          var rt = er.roots[ri];
-          var valHtml = state.eqnExact && rt.exactHtml ? rt.exactHtml : escapeHtml(state.eqnExact ? rt.exactText : rt.decText);
-          var lbl = er.roots.length === 1 ? 'X =' : 'X' + (ri + 1) + ' =';
-          stackHtml += '<div class="calc-991-result-line"><span>' + lbl + '</span><span>' + valHtml + '</span></div>';
-        }
-        if (er.vertex) {
-          var vxH = state.eqnExact ? formatScalarHtml(er.vertex.x, true) : escapeHtml(formatNumCompact(er.vertex.x));
-          var vyH = state.eqnExact ? formatScalarHtml(er.vertex.y, true) : escapeHtml(formatNumCompact(er.vertex.y));
-          stackHtml += '<div class="calc-991-result-line"><span>Vertex =</span><span>(' + vxH + ' , ' + vyH + ')</span></div>';
-        }
-        stackHtml += '</div>';
-        resultEl.innerHTML = stackHtml;
-        return;
-      }
-    }
-
-    if (state.mode === 'MATRIX') {
-      exprEl.style.display = 'flex';
-      var md = state.matDims[state.matActive];
-      exprEl.innerHTML = '<span>Mat' + state.matActive + ' (' + md.rows + '×' + md.cols + ')' + (state.matResult && state.matResult.label ? ' • ' + escapeHtml(state.matResult.label) : '') + '</span>';
-      var mr = state.matResult;
-      if (!mr) {
-        resultEl.innerHTML = '<span dir="rtl" style="unicode-bidi:isolate;font-family:\'Cairo\',\'Segoe UI\',Tahoma,sans-serif;font-size:0.78rem;opacity:0.75;">عدّل المصفوفات ثم اختر العملية</span>';
-        return;
-      }
-      if (!mr.ok) {
-        resultEl.classList.add('is-error');
-        resultEl.innerHTML = '<span>' + escapeHtml(mr.error || 'Math ERROR') + '</span>';
-        return;
-      }
-      if (typeof mr.scalar === 'number') {
-        resultEl.innerHTML = '<span>' + formatScalarHtml(mr.scalar, state.matExact) + '</span>';
-        return;
-      }
-      if (mr.matrix) {
-        resultEl.innerHTML = renderMatrixGridHtml(mr.matrix, state.matExact);
-        return;
-      }
-    }
-
-    if (state.mode === 'VECTOR') {
-      exprEl.style.display = 'flex';
-      exprEl.innerHTML = '<span>Vct' + state.vctActive + ' (' + state.vctDims[state.vctActive] + 'D)' + (state.vctResult && state.vctResult.label ? ' • ' + escapeHtml(state.vctResult.label) : '') + '</span>';
-      var vr = state.vctResult;
-      if (!vr) {
-        resultEl.innerHTML = '<span dir="rtl" style="unicode-bidi:isolate;font-family:\'Cairo\',\'Segoe UI\',Tahoma,sans-serif;font-size:0.78rem;opacity:0.75;">عدّل المتجهات ثم اختر العملية</span>';
-        return;
-      }
-      if (!vr.ok) {
-        resultEl.classList.add('is-error');
-        resultEl.innerHTML = '<span>' + escapeHtml(vr.error || 'Dimension ERROR') + '</span>';
-        return;
-      }
-      if (typeof vr.scalar === 'number') {
-        resultEl.innerHTML = '<span>' + formatScalarHtml(vr.scalar, state.vctExact) + '</span>';
-        return;
-      }
-      if (vr.vector) {
-        var vCells = vr.vector.map(function (v) { return formatScalarHtml(v, state.vctExact); }).join(' , ');
-        resultEl.innerHTML = '<span>[' + vCells + ']</span>';
-        return;
-      }
-    }
-
-    if (state.mode === 'TABLE') {
-      exprEl.style.display = 'flex';
-      exprEl.innerHTML = '<span>f(x) = ' + escapeHtml(state.tableInputs.expr || '') + '</span>';
-      var tr = state.tableResult;
-      if (!tr) {
-        resultEl.innerHTML = '<span dir="rtl" style="unicode-bidi:isolate;font-family:\'Cairo\',\'Segoe UI\',Tahoma,sans-serif;font-size:0.78rem;opacity:0.75;">اضغط إنشاء الجدول لعرض القيم</span>';
-        return;
-      }
-      if (!tr.ok) {
-        resultEl.classList.add('is-error');
-        resultEl.innerHTML = '<span>' + escapeHtml(tr.error || 'Range ERROR') + '</span>';
-        return;
-      }
-      var tHtml = '<div class="calc-991-table-wrap"><table class="calc-991-table"><thead><tr><th>x</th><th>f(x)</th></tr></thead><tbody>';
-      for (var ti = 0; ti < tr.rows.length; ti += 1) {
-        var row = tr.rows[ti];
-        tHtml += '<tr><td>' + escapeHtml(formatNumCompact(row.x)) + '</td>';
-        if (row.y === null) {
-          tHtml += '<td class="is-err">' + escapeHtml(row.error || 'Math ERROR') + '</td></tr>';
-        } else {
-          tHtml += '<td>' + escapeHtml(formatNumCompact(row.y)) + '</td></tr>';
-        }
-      }
-      tHtml += '</tbody></table></div>';
-      resultEl.innerHTML = tHtml;
-    }
-  }
-
   function getInsertable() {
     if (state.mode !== 'COMP') return null;
-    if (state.activeDrawer || state.modeMenuOpen || state.statusNote || state.stoPending || state.rclOpen) return null;
+    if (state.lcdMenu || state.promptFlow || state.statusNote || state.stoPending || state.rclOpen) return null;
     if (!state.justEvaluated || !state.lastResult || state.lastResult.ok !== true) return null;
     return getInsertableScalar(state.lastResult);
   }
@@ -1504,1220 +1735,792 @@ export function mountCalculator991(containerEl, opts) {
   function renderAll() {
     if (destroyed) return;
     renderLcd();
-    renderDrawer();
     refreshInsertState();
   }
 
-  function clearModifiers() {
-    state.shift = false;
-    state.alpha = false;
-  }
-
-  function insertTokens(tokList, isContinuationOp) {
-    state.statusNote = '';
-    state.lastEvalKind = null;
-    if (state.justEvaluated) {
-      if (isContinuationOp && state.lastResult && state.lastResult.ok) {
-        state.tokens = ['Ans'];
-        state.cursor = 1;
-      } else {
-        state.tokens = [];
-        state.cursor = 0;
-      }
-      state.justEvaluated = false;
-      state.lastResult = null;
-      state.displayMode = 'exact';
-      state.engExpOffset = 0;
-    }
-    for (var i = 0; i < tokList.length; i += 1) {
-      state.tokens.splice(state.cursor, 0, tokList[i]);
-      state.cursor += 1;
-    }
-    state.historyIdx = -1;
-    renderAll();
-  }
-
-  function runEvaluation() {
-    state.statusNote = '';
-    state.activeDrawer = null;
-    state.rclOpen = false;
-    state.stoPending = false;
-    state.lastEvalKind = null;
-    var exprStr = state.tokens.join('');
-    if (!exprStr.trim()) {
-      return;
-    }
-    if (state.mode === 'CMPLX') {
-      var cres = evaluateComplexExpression(exprStr, {
-        deg: state.deg,
-        vars: state.vars,
-        ans: state.complexAns,
-        preAns: state.complexPreAns
-      });
-      state.lastResult = cres;
-      state.justEvaluated = true;
-      if (cres.ok) {
-        state.complexPreAns = state.complexAns;
-        state.complexAns = { re: cres.re, im: cres.im };
-        state.history.push({ tokens: state.tokens.slice(), result: cres });
-        if (state.history.length > 30) state.history.shift();
-      }
-      renderAll();
-      return;
-    }
-
-    var evalVars = Object.assign({}, state.vars, { x: state.vars.X });
-    var res = evaluateExpression(state.tokens, {
-      deg: state.deg,
-      vars: evalVars,
-      ans: state.ans,
-      preAns: state.preAns
-    });
-    state.lastResult = res;
-    state.justEvaluated = true;
-    state.displayMode = 'exact';
-    state.engExpOffset = 0;
-    if (res.ok) {
-      if (res.assignedVars) {
-        if (typeof res.assignedVars.X === 'number') state.vars.X = res.assignedVars.X;
-        if (typeof res.assignedVars.Y === 'number') state.vars.Y = res.assignedVars.Y;
-      }
-      if (typeof res.value === 'number' && Number.isFinite(res.value)) {
-        state.preAns = state.ans;
-        state.ans = res.value;
-      }
-      state.history.push({ tokens: state.tokens.slice(), result: res });
-      if (state.history.length > 30) state.history.shift();
-    }
-    renderAll();
-  }
-
-  function storeValueToVar(varName) {
-    state.stoPending = false;
-    if (state.mode !== 'COMP') {
-      state.statusNote = '\u2066M+ / STO\u2069 متاح في وضع \u2066COMP\u2069 فقط';
-      renderAll();
-      return;
-    }
-    var val = null;
-    if (state.justEvaluated && state.lastResult && state.lastResult.ok && typeof state.lastResult.value === 'number') {
-      val = state.lastResult.value;
-    } else if (state.tokens.length > 0) {
-      var evalRes = evaluateExpression(state.tokens, {
-        deg: state.deg,
-        vars: state.vars,
-        ans: state.ans,
-        preAns: state.preAns
-      });
-      if (!evalRes.ok || typeof evalRes.value !== 'number') {
-        state.lastResult = evalRes;
-        state.justEvaluated = true;
-        renderAll();
-        return;
-      }
-      val = evalRes.value;
-      state.preAns = state.ans;
-      state.ans = val;
-      state.lastResult = evalRes;
-      state.justEvaluated = true;
-    } else {
-      val = state.ans;
-    }
-    state.vars[varName] = val;
-    state.statusNote = 'Ans → ' + varName + ' = ' + formatNumCompact(val);
-    renderAll();
-  }
-
-  function adjustMemory(sign) {
-    if (state.mode !== 'COMP') {
-      state.statusNote = '\u2066M+ / STO\u2069 متاح في وضع \u2066COMP\u2069 فقط';
-      renderAll();
-      return;
-    }
-    var val = null;
-    if (state.justEvaluated && state.lastResult && state.lastResult.ok && typeof state.lastResult.value === 'number') {
-      val = state.lastResult.value;
-    } else if (state.tokens.length > 0) {
-      var evalRes = evaluateExpression(state.tokens, {
-        deg: state.deg,
-        vars: state.vars,
-        ans: state.ans,
-        preAns: state.preAns
-      });
-      if (!evalRes.ok || typeof evalRes.value !== 'number') {
-        state.lastResult = evalRes;
-        state.justEvaluated = true;
-        renderAll();
-        return;
-      }
-      val = evalRes.value;
-      state.lastResult = evalRes;
-      state.justEvaluated = true;
-      state.preAns = state.ans;
-      state.ans = val;
-    }
-    if (val !== null) {
-      state.vars.M = (state.vars.M || 0) + sign * val;
-      state.statusNote = 'M = ' + formatNumCompact(state.vars.M);
-      renderAll();
-    }
-  }
-
-  function handleDmsPress(forceOnly) {
-    if (!forceOnly && !state.justEvaluated) {
-      // Smart DMS delimiter insertion in expression
-      var textBefore = state.tokens.slice(0, state.cursor).join('');
-      var lastDeg = textBefore.lastIndexOf('°');
-      var lastMin = textBefore.lastIndexOf('′');
-      var nextMark = '°';
-      if (lastDeg !== -1 && lastDeg > lastMin) {
-        nextMark = '′';
-      } else if (lastMin !== -1 && lastMin > textBefore.lastIndexOf('″')) {
-        nextMark = '″';
-      }
-      insertTokens([nextMark], false);
-      return;
-    }
-    if (state.mode === 'COMP' && state.lastResult && state.lastResult.ok && typeof state.lastResult.value === 'number') {
-      if (forceOnly) {
-        state.displayMode = 'dms';
-      } else {
-        state.displayMode = state.displayMode === 'dms' ? 'exact' : 'dms';
-      }
-      renderAll();
-    }
-  }
-
-  function handleSdToggle() {
-    if (state.mode === 'COMP') {
-      if (state.lastResult && state.lastResult.ok) {
-        state.displayMode = state.displayMode === 'dec' ? 'exact' : 'dec';
-        renderAll();
-      }
-      return;
-    }
-    if (state.mode === 'CMPLX') {
-      if (state.lastResult && state.lastResult.ok) {
-        state.displayMode = state.displayMode === 'exact' ? 'dec' : 'exact';
-        renderAll();
-      }
-      return;
-    }
-    if (state.mode === 'EQN') {
-      state.eqnExact = !state.eqnExact;
-      renderAll();
-      return;
-    }
-    if (state.mode === 'MATRIX') {
-      state.matExact = !state.matExact;
-      renderAll();
-      return;
-    }
-    if (state.mode === 'VECTOR') {
-      state.vctExact = !state.vctExact;
-      renderAll();
-    }
-  }
-
-  function handleActionSpec(spec, keyMeta) {
-    if (state.stoPending && keyMeta && keyMeta.varName) {
-      clearModifiers();
-      storeValueToVar(keyMeta.varName);
-      return;
-    }
-    if (!spec) return;
-
-    if (spec.token) {
-      var contOps = ['+', '-', '*', '÷', '/', '^', '^2', '^3', '^-1', '!', '%', 'nPr', 'nCr', 'ⁿ√'];
-      insertTokens([spec.token], contOps.indexOf(spec.token) !== -1);
-      return;
-    }
-    if (spec.tokens) {
-      var firstIsCont = spec.tokens[0] === '*';
-      insertTokens(spec.tokens, firstIsCont);
-      return;
-    }
-    if (spec.trig) {
-      var fn = spec.trig;
-      if (state.hypMode === 'inv') {
-        if (fn === 'sin' || fn === 'cos' || fn === 'tan') {
-          fn = 'a' + fn + 'h';
-        } else {
-          fn = fn + 'h';
-        }
-        state.hypMode = null;
-      } else if (state.hypMode === 'hyp') {
-        fn = fn + 'h';
-        state.hypMode = null;
-      }
-      insertTokens([fn + '('], false);
-      return;
-    }
-
-    var act = spec.action;
-    if (act === 'equals') {
-      runEvaluation();
-    } else if (act === 'del') {
-      state.statusNote = '';
-      if (state.justEvaluated) {
-        state.justEvaluated = false;
-        state.lastResult = null;
-        state.cursor = state.tokens.length;
-      } else if (state.cursor > 0) {
-        state.tokens.splice(state.cursor - 1, 1);
-        state.cursor -= 1;
-      }
-      renderAll();
-    } else if (act === 'ac') {
-      state.tokens = [];
-      state.cursor = 0;
-      state.justEvaluated = false;
-      state.lastResult = null;
-      state.displayMode = 'exact';
-      state.engExpOffset = 0;
-      state.lastEvalKind = null;
-      state.statusNote = '';
-      state.activeDrawer = null;
-      state.rclOpen = false;
-      state.stoPending = false;
-      state.modeMenuOpen = false;
-      renderAll();
-    } else if (act === 'off') {
-      reset();
-      if (typeof options.onClose === 'function') {
-        options.onClose();
-      }
-    } else if (act === 'insert-logab') {
-      insertTokens(['log(', ',', ')'], false);
-      if (state.cursor >= 2) {
-        state.cursor -= 2;
-      }
-      renderAll();
-    } else if (act === 'toggle-hyp') {
-      state.hypMode = state.hypMode === 'hyp' ? null : 'hyp';
-      renderAll();
-    } else if (act === 'toggle-hyp-inv') {
-      state.hypMode = state.hypMode === 'inv' ? null : 'inv';
-      renderAll();
-    } else if (act === 'toggle-sd') {
-      handleSdToggle();
-    } else if (act === 'cmplx-cycle') {
-      if (state.mode !== 'CMPLX') {
-        switchMode('CMPLX');
-      } else {
-        if (state.displayMode === 'exact') state.displayMode = 'dec';
-        else if (state.displayMode === 'dec') state.displayMode = 'polar';
-        else state.displayMode = 'exact';
-        renderAll();
-      }
-    } else if (act === 'dms') {
-      handleDmsPress(false);
-    } else if (act === 'dms-force') {
-      handleDmsPress(true);
-    } else if (act === 'toggle-sto') {
-      if (state.mode !== 'COMP') {
-        state.statusNote = '\u2066M+ / STO\u2069 متاح في وضع \u2066COMP\u2069 فقط';
-        state.stoPending = false;
-        renderAll();
-        return;
-      }
-      state.stoPending = !state.stoPending;
-      state.rclOpen = false;
-      state.activeDrawer = null;
-      state.modeMenuOpen = false;
-      renderAll();
-    } else if (act === 'toggle-rcl') {
-      state.rclOpen = !state.rclOpen;
-      state.stoPending = false;
-      state.activeDrawer = null;
-      state.modeMenuOpen = false;
-      renderAll();
-    } else if (act === 'm-plus') {
-      adjustMemory(1);
-    } else if (act === 'm-minus') {
-      adjustMemory(-1);
-    } else if (act === 'open-calc') {
-      if (!guardCompToolsMode()) return;
-      if (state.activeDrawer === 'calc') {
-        state.activeDrawer = null;
-      } else {
-        state.drawerDrafts.calcVars = {};
-        state.activeDrawer = 'calc';
-      }
-      state.modeMenuOpen = false;
-      state.rclOpen = false;
-      state.stoPending = false;
-      renderAll();
-    } else if (act === 'open-solve') {
-      if (!guardCompToolsMode()) return;
-      if (state.activeDrawer === 'solve') {
-        state.activeDrawer = null;
-      } else {
-        var rawSolve = state.tokens.join('');
-        var useRawSolve = rawSolve && state.lastEvalKind !== 'deriv' && state.lastEvalKind !== 'integral' && rawSolve.indexOf('d/dx(') !== 0 && rawSolve.indexOf('∫(') !== 0;
-        state.drawerDrafts.solveEq = useRawSolve ? rawSolve : state.lastRawSolve.eq;
-        state.drawerDrafts.solveX0 = formatNumCompact(state.vars.X);
-        state.activeDrawer = 'solve';
-      }
-      state.modeMenuOpen = false;
-      state.rclOpen = false;
-      state.stoPending = false;
-      renderAll();
-    } else if (act === 'open-deriv') {
-      if (!guardCompToolsMode()) return;
-      if (state.activeDrawer === 'deriv') {
-        state.activeDrawer = null;
-      } else {
-        var rawD = state.tokens.join('');
-        var useRawD = rawD && state.lastEvalKind !== 'deriv' && state.lastEvalKind !== 'solve' && rawD.indexOf('=') === -1 && rawD.indexOf('d/dx(') !== 0 && rawD.indexOf('∫(') !== 0;
-        state.drawerDrafts.derivExpr = useRawD ? rawD : state.lastRawDeriv.expr;
-        state.drawerDrafts.derivX = state.lastRawDeriv.x;
-        state.activeDrawer = 'deriv';
-      }
-      state.modeMenuOpen = false;
-      state.rclOpen = false;
-      state.stoPending = false;
-      renderAll();
-    } else if (act === 'open-integral') {
-      if (!guardCompToolsMode()) return;
-      if (state.activeDrawer === 'integral') {
-        state.activeDrawer = null;
-      } else {
-        var rawI = state.tokens.join('');
-        var useRawI = rawI && state.lastEvalKind !== 'integral' && state.lastEvalKind !== 'solve' && rawI.indexOf('=') === -1 && rawI.indexOf('d/dx(') !== 0 && rawI.indexOf('∫(') !== 0;
-        state.drawerDrafts.intExpr = useRawI ? rawI : state.lastRawIntegral.expr;
-        state.drawerDrafts.intA = state.lastRawIntegral.a;
-        state.drawerDrafts.intB = state.lastRawIntegral.b;
-        state.activeDrawer = 'integral';
-      }
-      state.modeMenuOpen = false;
-      state.rclOpen = false;
-      state.stoPending = false;
-      renderAll();
-    } else if (act === 'eng-or-i') {
-      if (state.mode === 'CMPLX') {
-        insertTokens(['i'], false);
-      } else if (state.mode === 'COMP' && state.justEvaluated && state.lastResult && state.lastResult.ok && typeof state.lastResult.value === 'number') {
-        if (state.displayMode !== 'eng') {
-          state.displayMode = 'eng';
-          state.engExpOffset = 0;
-        } else if (state.engExpOffset > -15) {
-          state.engExpOffset -= 3;
-        }
-        renderAll();
-      } else {
-        insertTokens(['*', '1', '0', '^'], state.justEvaluated);
-      }
-    } else if (act === 'eng-back') {
-      if (state.mode === 'COMP' && state.justEvaluated && state.lastResult && state.lastResult.ok && typeof state.lastResult.value === 'number') {
-        if (state.displayMode !== 'eng') {
-          state.displayMode = 'eng';
-          state.engExpOffset = 3;
-        } else if (state.engExpOffset < 15) {
-          state.engExpOffset += 3;
-        }
-        renderAll();
-      }
-    }
-  }
-
-  function findKeyDef(keyId) {
-    for (var i = 0; i < SCI_KEYS.length; i += 1) {
-      if (SCI_KEYS[i].id === keyId) return SCI_KEYS[i];
-    }
-    for (var j = 0; j < NUM_KEYS.length; j += 1) {
-      if (NUM_KEYS[j].id === keyId) return NUM_KEYS[j];
-    }
-    return null;
-  }
-
+  // ---------- Mode & Menu Navigation ----------
   function switchMode(newMode) {
     state.mode = newMode;
-    state.modeMenuOpen = false;
-    state.activeDrawer = null;
+    state.lcdMenu = null;
+    state.promptFlow = null;
     state.rclOpen = false;
     state.stoPending = false;
     state.shift = false;
     state.alpha = false;
     state.statusNote = '';
     if (newMode === 'COMP' || newMode === 'CMPLX') {
-      state.tokens = [];
-      state.cursor = 0;
+      state.ast = [];
+      state.cursorPath = [];
+      state.cursorIdx = 0;
       state.justEvaluated = false;
       state.lastResult = null;
       state.displayMode = 'exact';
+    } else if (newMode === 'EQN') {
+      state.eqnSubScreen = 'type';
+      state.eqnResult = null;
+    } else if (newMode === 'MATRIX') {
+      state.matPickPurpose = 'dim';
+      state.lcdMenu = 'mat-pick';
+      state.matResult = null;
+    } else if (newMode === 'VECTOR') {
+      state.vctPickPurpose = 'dim';
+      state.lcdMenu = 'vct-pick';
+      state.vctResult = null;
+    } else if (newMode === 'TABLE') {
+      state.tableSubScreen = 'fx';
+      state.tableFxPath = [];
+      state.tableFxCursor = state.tableFxAst.length;
     }
-    renderWorkspace();
     renderAll();
   }
 
-  function handleReplay(dir) {
-    if (dir === 'left') {
-      if (state.mode !== 'COMP' && state.mode !== 'CMPLX') return;
-      if (state.justEvaluated) {
-        state.justEvaluated = false;
-        state.cursor = state.tokens.length;
-      } else if (state.cursor > 0) {
-        state.cursor -= 1;
+  function handleLcdMenuPick(pickId) {
+    var m = state.lcdMenu;
+    state.lcdMenu = null;
+    if (m === 'mode') {
+      var mMap = { '1': 'COMP', '2': 'CMPLX', '3': 'EQN', '4': 'MATRIX', '5': 'VECTOR', '6': 'TABLE' };
+      if (mMap[pickId]) switchMode(mMap[pickId]);
+      else renderAll();
+      return;
+    }
+    if (m === 'cmplx') {
+      if (pickId === '1') insertAtomsIntoTarget(['arg('], false);
+      else if (pickId === '2') insertAtomsIntoTarget(['Conjg('], false);
+      else if (pickId === '3') { state.displayMode = 'polar'; renderAll(); }
+      else if (pickId === '4') { state.displayMode = 'exact'; renderAll(); }
+      return;
+    }
+    if (m === 'matrix') {
+      if (pickId === '1') { state.matPickPurpose = 'dim'; state.lcdMenu = 'mat-pick'; renderAll(); }
+      else if (pickId === '2') { state.matPickPurpose = 'edit'; state.lcdMenu = 'mat-pick'; renderAll(); }
+      else if (pickId === '3') { state.matSubScreen = 'calc'; insertAtomsIntoTarget(['MatA'], false); }
+      else if (pickId === '4') { state.matSubScreen = 'calc'; insertAtomsIntoTarget(['MatB'], false); }
+      else if (pickId === '5') { state.matSubScreen = 'calc'; insertAtomsIntoTarget(['MatC'], false); }
+      else if (pickId === '6') { state.matSubScreen = 'calc'; insertAtomsIntoTarget(['MatAns'], false); }
+      else if (pickId === '7') { state.matSubScreen = 'calc'; insertAtomsIntoTarget(['det('], false); }
+      else if (pickId === '8') { state.matSubScreen = 'calc'; insertAtomsIntoTarget(['Trn('], false); }
+      return;
+    }
+    if (m === 'mat-pick') {
+      var mNames = { '1': 'A', '2': 'B', '3': 'C' };
+      if (!mNames[pickId]) { renderAll(); return; }
+      state.matActive = mNames[pickId];
+      if (state.matPickPurpose === 'dim') {
+        state.lcdMenu = 'mat-dim';
+      } else {
+        state.matSubScreen = 'edit';
+        loadMatCell(0, 0);
       }
       renderAll();
       return;
     }
-    if (dir === 'right') {
-      if (state.mode !== 'COMP' && state.mode !== 'CMPLX') return;
-      if (state.justEvaluated) {
-        state.justEvaluated = false;
-        state.cursor = 0;
-      } else if (state.cursor < state.tokens.length) {
-        state.cursor += 1;
+    if (m === 'mat-dim') {
+      var preset = null;
+      for (var i = 0; i < MAT_DIM_PRESETS.length; i += 1) {
+        if (MAT_DIM_PRESETS[i].id === pickId) {
+          preset = MAT_DIM_PRESETS[i];
+          break;
+        }
+      }
+      if (preset) {
+        state.matDims[state.matActive] = { rows: preset.rows, cols: preset.cols };
+        state.matSubScreen = 'edit';
+        loadMatCell(0, 0);
       }
       renderAll();
       return;
     }
-    if (dir === 'up' || dir === 'down') {
-      if (state.mode === 'TABLE') {
-        var tw = resultEl.querySelector('.calc-991-table-wrap');
-        if (tw) tw.scrollTop += dir === 'down' ? 40 : -40;
+    if (m === 'vector') {
+      if (pickId === '1') { state.vctPickPurpose = 'dim'; state.lcdMenu = 'vct-pick'; renderAll(); }
+      else if (pickId === '2') { state.vctPickPurpose = 'edit'; state.lcdMenu = 'vct-pick'; renderAll(); }
+      else if (pickId === '3') { state.vctSubScreen = 'calc'; insertAtomsIntoTarget(['VctA'], false); }
+      else if (pickId === '4') { state.vctSubScreen = 'calc'; insertAtomsIntoTarget(['VctB'], false); }
+      else if (pickId === '5') { state.vctSubScreen = 'calc'; insertAtomsIntoTarget(['VctC'], false); }
+      else if (pickId === '6') { state.vctSubScreen = 'calc'; insertAtomsIntoTarget(['VctAns'], false); }
+      else if (pickId === '7') { state.vctSubScreen = 'calc'; insertAtomsIntoTarget(['Dot'], true); }
+      return;
+    }
+    if (m === 'vct-pick') {
+      var vNames = { '1': 'A', '2': 'B', '3': 'C' };
+      if (!vNames[pickId]) { renderAll(); return; }
+      state.vctActive = vNames[pickId];
+      if (state.vctPickPurpose === 'dim') {
+        state.lcdMenu = 'vct-dim';
+      } else {
+        state.vctSubScreen = 'edit';
+        loadVctCell(0);
+      }
+      renderAll();
+      return;
+    }
+    if (m === 'vct-dim') {
+      if (pickId === '1' || pickId === '2') {
+        state.vctDims[state.vctActive] = pickId === '1' ? 3 : 2;
+        state.vctSubScreen = 'edit';
+        loadVctCell(0);
+      }
+      renderAll();
+    }
+  }
+
+  function handleEquals() {
+    if (state.promptFlow) {
+      var pf = state.promptFlow;
+      var valRes = parseAstField(pf.editAst);
+      if (!valRes.ok) {
+        state.promptFlow = null;
+        state.lastResult = { ok: false, error: valRes.error };
+        state.justEvaluated = true;
+        renderAll();
         return;
       }
-      if (state.history.length === 0) return;
-      if (dir === 'up') {
-        if (state.historyIdx === -1) state.historyIdx = state.history.length - 1;
-        else if (state.historyIdx > 0) state.historyIdx -= 1;
-      } else {
-        if (state.historyIdx === -1) return;
-        if (state.historyIdx < state.history.length - 1) state.historyIdx += 1;
-        else {
-          state.historyIdx = -1;
-          state.tokens = [];
-          state.cursor = 0;
-          state.lastResult = null;
-          state.justEvaluated = false;
+      if (pf.kind === 'solve') {
+        var eqStr;
+        try {
+          eqStr = listToExpr(pf.ast, { deg: state.deg, vars: state.vars });
+        } catch (e) {
+          state.promptFlow = null;
+          state.lastResult = { ok: false, error: (e && e.message) || 'Syntax ERROR' };
+          state.justEvaluated = true;
           renderAll();
           return;
         }
-      }
-      var item = state.history[state.historyIdx];
-      state.tokens = item.tokens.slice();
-      state.cursor = state.tokens.length;
-      state.lastResult = item.result;
-      state.justEvaluated = true;
-      state.statusNote = '';
-      renderAll();
-    }
-  }
-
-  function parseScalarField(rawStr) {
-    var trimmed = String(rawStr != null ? rawStr : '').trim();
-    if (!trimmed) return { ok: true, value: 0 };
-    var res = evaluateExpression(trimmed, { deg: state.deg, vars: state.vars });
-    if (!res.ok || typeof res.value !== 'number') {
-      return { ok: false, error: res.error || 'Syntax ERROR' };
-    }
-    return { ok: true, value: res.value };
-  }
-
-  function runEqnSolve() {
-    var inputs = state.eqnInputs[state.eqnType];
-    var nums = [];
-    for (var i = 0; i < inputs.length; i += 1) {
-      var parsed = parseScalarField(inputs[i]);
-      if (!parsed.ok) {
-        state.eqnResult = { ok: false, error: parsed.error };
-        renderAll();
-        return;
-      }
-      nums.push(parsed.value);
-    }
-    var out;
-    if (state.eqnType === 'linear2') {
-      out = solveLinear2x2(nums[0], nums[1], nums[2], nums[3], nums[4], nums[5]);
-      out.kind = 'linear2';
-    } else if (state.eqnType === 'linear3') {
-      out = solveLinear3x3([
-        nums.slice(0, 4),
-        nums.slice(4, 8),
-        nums.slice(8, 12)
-      ]);
-      out.kind = 'linear3';
-    } else if (state.eqnType === 'quad') {
-      out = solveQuadraticExact(nums[0], nums[1], nums[2]);
-      out.kind = 'quad';
-    } else {
-      out = solveCubic(nums[0], nums[1], nums[2], nums[3]);
-      out.kind = 'cubic';
-    }
-    state.eqnResult = out;
-    renderAll();
-  }
-
-  function buildNumericMatrix(key) {
-    var dim = state.matDims[key];
-    var rawMat = state.matrices[key];
-    var mat = [];
-    for (var r = 0; r < dim.rows; r += 1) {
-      var row = [];
-      for (var c = 0; c < dim.cols; c += 1) {
-        var parsed = parseScalarField(rawMat[r][c]);
-        if (!parsed.ok) return { error: parsed.error };
-        row.push(parsed.value);
-      }
-      mat.push(row);
-    }
-    return { data: mat };
-  }
-
-  function runMatrixOp(op) {
-    var needTwo = op === 'add' || op === 'sub' || op === 'mul';
-    if (needTwo) {
-      var mL = buildNumericMatrix(state.matLeft);
-      if (mL.error) {
-        state.matResult = { ok: false, error: mL.error };
-        renderAll();
-        return;
-      }
-      var mR = buildNumericMatrix(state.matRight);
-      if (mR.error) {
-        state.matResult = { ok: false, error: mR.error };
-        renderAll();
-        return;
-      }
-      var res2 = matrixOp(op, mL.data, mR.data);
-      res2.label = state.matLeft + ' ' + op + ' ' + state.matRight;
-      state.matResult = res2;
-      renderAll();
-      return;
-    }
-
-    var mA = buildNumericMatrix(state.matActive);
-    if (mA.error) {
-      state.matResult = { ok: false, error: mA.error };
-      renderAll();
-      return;
-    }
-    var res1 = matrixOp(op, mA.data);
-    res1.label = op + '(Mat' + state.matActive + ')';
-    state.matResult = res1;
-    renderAll();
-  }
-
-  function buildNumericVector(key) {
-    var dim = state.vctDims[key];
-    var raw = state.vectors[key];
-    var vec = [];
-    for (var i = 0; i < dim; i += 1) {
-      var parsed = parseScalarField(raw[i]);
-      if (!parsed.ok) return { error: parsed.error };
-      vec.push(parsed.value);
-    }
-    return { data: vec };
-  }
-
-  function runVectorOp(op) {
-    if (op === 'abs') {
-      var va = buildNumericVector(state.vctActive);
-      if (va.error) {
-        state.vctResult = { ok: false, error: va.error };
-        renderAll();
-        return;
-      }
-      var r1 = vectorOp('abs', va.data);
-      r1.label = 'Abs(Vct' + state.vctActive + ')';
-      state.vctResult = r1;
-      renderAll();
-      return;
-    }
-    var vL = buildNumericVector(state.vctLeft);
-    if (vL.error) {
-      state.vctResult = { ok: false, error: vL.error };
-      renderAll();
-      return;
-    }
-    var vR = buildNumericVector(state.vctRight);
-    if (vR.error) {
-      state.vctResult = { ok: false, error: vR.error };
-      renderAll();
-      return;
-    }
-    var r2 = vectorOp(op, vL.data, vR.data);
-    r2.label = state.vctLeft + ' ' + op + ' ' + state.vctRight;
-    state.vctResult = r2;
-    renderAll();
-  }
-
-  function runTableBuild() {
-    var ti = state.tableInputs;
-    var s = parseScalarField(ti.start);
-    var e = parseScalarField(ti.end);
-    var h = parseScalarField(ti.step);
-    if (!s.ok || !e.ok || !h.ok) {
-      state.tableResult = { ok: false, rows: [], error: 'Syntax ERROR' };
-      renderAll();
-      return;
-    }
-    state.tableResult = buildFunctionTable(ti.expr, s.value, e.value, h.value, {
-      deg: state.deg,
-      vars: state.vars
-    });
-    renderAll();
-  }
-
-  function guardCompToolsMode() {
-    if (state.mode === 'COMP') return true;
-    state.statusNote = COMP_TOOLS_ONLY_MSG;
-    state.activeDrawer = null;
-    state.modeMenuOpen = false;
-    state.rclOpen = false;
-    state.stoPending = false;
-    renderAll();
-    return false;
-  }
-
-  function runDerivDrawer() {
-    if (!guardCompToolsMode()) return;
-    var dExprEl = drawerEl.querySelector('[data-helper-field="deriv-expr"]');
-    var dXEl = drawerEl.querySelector('[data-helper-field="deriv-x"]');
-    var dExpr = dExprEl ? dExprEl.value : state.drawerDrafts.derivExpr;
-    var dXRaw = dXEl ? dXEl.value : state.drawerDrafts.derivX;
-    state.lastRawDeriv = { expr: dExpr, x: dXRaw };
-    state.lastEvalKind = 'deriv';
-    var dX = parseScalarField(dXRaw);
-    if (!dX.ok) {
-      state.lastResult = { ok: false, error: dX.error };
-      state.justEvaluated = true;
-      state.activeDrawer = null;
-      renderAll();
-      return;
-    }
-    state.tokens = ['d/dx(', dExpr, ',', dXRaw, ')'];
-    state.cursor = state.tokens.length;
-    state.lastResult = numericDerivative(dExpr, dX.value, { deg: state.deg, vars: state.vars });
-    state.justEvaluated = true;
-    state.displayMode = 'exact';
-    state.engExpOffset = 0;
-    state.activeDrawer = null;
-    if (state.lastResult.ok && typeof state.lastResult.value === 'number') {
-      state.preAns = state.ans;
-      state.ans = state.lastResult.value;
-    }
-    renderAll();
-  }
-
-  function runIntegralDrawer() {
-    if (!guardCompToolsMode()) return;
-    var iExprEl = drawerEl.querySelector('[data-helper-field="int-expr"]');
-    var iAEl = drawerEl.querySelector('[data-helper-field="int-a"]');
-    var iBEl = drawerEl.querySelector('[data-helper-field="int-b"]');
-    var iExpr = iExprEl ? iExprEl.value : state.drawerDrafts.intExpr;
-    var iARaw = iAEl ? iAEl.value : state.drawerDrafts.intA;
-    var iBRaw = iBEl ? iBEl.value : state.drawerDrafts.intB;
-    state.lastRawIntegral = { expr: iExpr, a: iARaw, b: iBRaw };
-    state.lastEvalKind = 'integral';
-    var aParsed = parseScalarField(iARaw);
-    var bParsed = parseScalarField(iBRaw);
-    if (!aParsed.ok || !bParsed.ok) {
-      state.lastResult = { ok: false, error: 'Syntax ERROR' };
-      state.justEvaluated = true;
-      state.activeDrawer = null;
-      renderAll();
-      return;
-    }
-    state.tokens = ['∫(', iExpr, ',', iARaw, ',', iBRaw, ')'];
-    state.cursor = state.tokens.length;
-    state.lastResult = numericIntegral(iExpr, aParsed.value, bParsed.value, { deg: state.deg, vars: state.vars });
-    state.justEvaluated = true;
-    state.displayMode = 'exact';
-    state.engExpOffset = 0;
-    state.activeDrawer = null;
-    if (state.lastResult.ok && typeof state.lastResult.value === 'number') {
-      state.preAns = state.ans;
-      state.ans = state.lastResult.value;
-    }
-    renderAll();
-  }
-
-  function runCalcDrawer() {
-    if (!guardCompToolsMode()) return;
-    var cInputs = drawerEl.querySelectorAll('[data-calc-var]');
-    for (var ci = 0; ci < cInputs.length; ci += 1) {
-      var vn = cInputs[ci].getAttribute('data-calc-var');
-      var vp = parseScalarField(cInputs[ci].value);
-      if (!vp.ok) {
-        state.lastResult = { ok: false, error: vp.error };
+        var guess = pf.editAst.length > 0 ? valRes.value : state.vars.X;
+        var sRes = solveScalarEquation(eqStr, guess, { deg: state.deg, vars: state.vars });
+        if (sRes.ok) {
+          sRes.solveMeta = true;
+          state.vars.X = sRes.value;
+          state.preAns = state.ans;
+          state.ans = sRes.value;
+        }
+        state.promptFlow = null;
+        state.lastResult = sRes;
         state.justEvaluated = true;
-        state.activeDrawer = null;
         renderAll();
         return;
       }
-      state.vars[vn] = vp.value;
+      var vName = pf.vars[pf.step];
+      var chosen = pf.editAst.length > 0 ? valRes.value : state.vars[vName];
+      state.vars[vName] = chosen;
+      if (pf.step + 1 < pf.vars.length) {
+        pf.step += 1;
+        pf.editAst = [];
+        pf.editPath = [];
+        pf.editCursor = 0;
+        renderAll();
+        return;
+      }
+      state.ast = cloneList(pf.ast);
+      state.cursorPath = [];
+      state.cursorIdx = state.ast.length;
+      state.promptFlow = null;
+      runMainEvaluation();
+      return;
     }
-    runEvaluation();
-  }
 
-  function runSolveDrawer() {
-    if (!guardCompToolsMode()) return;
-    var sEqEl = drawerEl.querySelector('[data-helper-field="solve-eq"]');
-    var sX0El = drawerEl.querySelector('[data-helper-field="solve-x0"]');
-    var eqText = sEqEl ? sEqEl.value : state.drawerDrafts.solveEq;
-    var x0Raw = sX0El ? sX0El.value : state.drawerDrafts.solveX0;
-    state.lastRawSolve = { eq: eqText, x0: x0Raw };
-    state.lastEvalKind = 'solve';
-    var x0Parsed = parseScalarField(x0Raw);
-    if (!x0Parsed.ok) {
-      state.lastResult = { ok: false, error: x0Parsed.error };
-      state.justEvaluated = true;
-      state.activeDrawer = null;
+    if (state.mode === 'EQN' && state.eqnSubScreen === 'grid') {
+      var sv = saveEqnCell();
+      if (!sv.ok) {
+        state.eqnResult = { ok: false, error: sv.error };
+        state.eqnSubScreen = 'result';
+        renderAll();
+        return;
+      }
+      var total = state.eqnInputs[state.eqnType].length;
+      if (state.eqnCellIdx + 1 < total) {
+        loadEqnCell(state.eqnCellIdx + 1);
+        renderAll();
+      } else {
+        solveEqnCurrent();
+      }
+      return;
+    }
+    if (state.mode === 'EQN' && state.eqnSubScreen === 'result') {
+      state.eqnSubScreen = 'grid';
+      loadEqnCell(0);
       renderAll();
       return;
     }
-    state.tokens = [eqText];
-    state.cursor = 1;
-    state.lastResult = solveScalarEquation(eqText, x0Parsed.value, { deg: state.deg, vars: state.vars });
-    state.justEvaluated = true;
-    state.displayMode = 'exact';
-    state.engExpOffset = 0;
-    state.activeDrawer = null;
-    if (state.lastResult.ok && typeof state.lastResult.value === 'number') {
-      state.vars.X = state.lastResult.value;
-      state.preAns = state.ans;
-      state.ans = state.lastResult.value;
-    }
-    renderAll();
-  }
 
-  function onRootClick(e) {
-    var target = e.target;
-    if (!target || !rootEl.contains(target)) return;
-
-    var btn = target.closest('button');
-    if (!btn || !rootEl.contains(btn)) return;
-
-    var action = btn.getAttribute('data-action');
-    if (action === 'close') {
-      if (typeof options.onClose === 'function') options.onClose();
+    if (state.mode === 'MATRIX' && state.matSubScreen === 'edit') {
+      var sm = saveMatCell();
+      if (!sm.ok) {
+        state.matResult = { ok: false, error: sm.error };
+        state.matSubScreen = 'calc';
+        renderAll();
+        return;
+      }
+      var md = state.matDims[state.matActive];
+      if (state.matCol + 1 < md.cols) loadMatCell(state.matRow, state.matCol + 1);
+      else if (state.matRow + 1 < md.rows) loadMatCell(state.matRow + 1, 0);
+      else loadMatCell(0, 0);
+      renderAll();
       return;
     }
-    if (action === 'toggle-angle') {
+    if (state.mode === 'MATRIX' && state.matSubScreen === 'calc') {
+      runMatrixCalcExpr();
+      return;
+    }
+
+    if (state.mode === 'VECTOR' && state.vctSubScreen === 'edit') {
+      var sv2 = saveVctCell();
+      if (!sv2.ok) {
+        state.vctResult = { ok: false, error: sv2.error };
+        state.vctSubScreen = 'calc';
+        renderAll();
+        return;
+      }
+      var vd = state.vctDims[state.vctActive];
+      loadVctCell((state.vctIdx + 1) % vd);
+      renderAll();
+      return;
+    }
+    if (state.mode === 'VECTOR' && state.vctSubScreen === 'calc') {
+      runVectorCalcExpr();
+      return;
+    }
+
+    if (state.mode === 'TABLE') {
+      if (state.tableSubScreen === 'fx') {
+        state.tableSubScreen = 'start';
+        state.tableEditAst = [];
+        state.tableEditPath = [];
+        state.tableEditCursor = 0;
+        renderAll();
+        return;
+      }
+      var pKey = state.tableSubScreen;
+      if (pKey === 'start' || pKey === 'end' || pKey === 'step') {
+        var pv = parseAstField(state.tableEditAst);
+        if (!pv.ok) {
+          state.tableResult = { ok: false, rows: [], error: pv.error };
+          state.tableSubScreen = 'view';
+          renderAll();
+          return;
+        }
+        if (state.tableEditAst.length > 0) state.tableParams[pKey] = formatNumCompact(pv.value);
+        if (pKey === 'start') {
+          state.tableSubScreen = 'end';
+          state.tableEditAst = [];
+          state.tableEditPath = [];
+          state.tableEditCursor = 0;
+        } else if (pKey === 'end') {
+          state.tableSubScreen = 'step';
+          state.tableEditAst = [];
+          state.tableEditPath = [];
+          state.tableEditCursor = 0;
+        } else {
+          var sRes2 = evaluateExpression(state.tableParams.start, { deg: state.deg });
+          var eRes2 = evaluateExpression(state.tableParams.end, { deg: state.deg });
+          var hRes2 = evaluateExpression(state.tableParams.step, { deg: state.deg });
+          if (!sRes2.ok || !eRes2.ok || !hRes2.ok) {
+            state.tableResult = { ok: false, rows: [], error: 'Syntax ERROR' };
+            state.tableSubScreen = 'view';
+            renderAll();
+            return;
+          }
+          var fxExpr;
+          try {
+            fxExpr = listToExpr(state.tableFxAst, { deg: state.deg, vars: state.vars });
+          } catch (err) {
+            state.tableResult = { ok: false, rows: [], error: (err && err.message) || 'Syntax ERROR' };
+            state.tableSubScreen = 'view';
+            renderAll();
+            return;
+          }
+          state.tableResult = buildFunctionTable(fxExpr, sRes2.value, eRes2.value, hRes2.value, { deg: state.deg, vars: state.vars });
+          state.tableSubScreen = 'view';
+        }
+        renderAll();
+        return;
+      }
+    }
+
+    runMainEvaluation();
+  }
+
+  function handleDmsPress(forceOnly) {
+    if (!forceOnly && !state.justEvaluated) {
+      var tgt = getActiveEditorTarget();
+      var textBefore = listToDisplayExpr(getListAtPath(tgt.getRoot(), tgt.getPath()).slice(0, tgt.getIdx()));
+      var lastDeg = textBefore.lastIndexOf('°');
+      var lastMin = textBefore.lastIndexOf('′');
+      var nextMark = '°';
+      if (lastDeg !== -1 && lastDeg > lastMin) nextMark = '′';
+      else if (lastMin !== -1 && lastMin > textBefore.lastIndexOf('″')) nextMark = '″';
+      insertAtomsIntoTarget([nextMark], false);
+      return;
+    }
+    if (state.mode === 'COMP' && state.lastResult && state.lastResult.ok && typeof state.lastResult.value === 'number') {
+      state.displayMode = forceOnly ? 'dms' : (state.displayMode === 'dms' ? 'exact' : 'dms');
+      renderAll();
+    }
+  }
+
+  function handleSdToggle() {
+    if (state.mode === 'COMP' || state.mode === 'CMPLX') {
+      if (state.lastResult && state.lastResult.ok) {
+        state.displayMode = state.displayMode === 'dec' ? 'exact' : 'dec';
+        renderAll();
+      }
+      return;
+    }
+    if (state.mode === 'EQN') { state.eqnExact = !state.eqnExact; renderAll(); return; }
+    if (state.mode === 'MATRIX') { state.matExact = !state.matExact; renderAll(); return; }
+    if (state.mode === 'VECTOR') { state.vctExact = !state.vctExact; renderAll(); }
+  }
+
+  function handleKeyId(keyId) {
+    if (keyId === 'shift') { state.shift = !state.shift; state.alpha = false; renderAll(); return; }
+    if (keyId === 'alpha') { state.alpha = !state.alpha; state.shift = false; renderAll(); return; }
+    if (keyId === 'mode') {
+      state.shift = false;
+      state.alpha = false;
+      state.stoPending = false;
+      state.rclOpen = false;
+      state.lcdMenu = state.lcdMenu === 'mode' ? null : 'mode';
+      renderAll();
+      return;
+    }
+    if (keyId === 'dr') {
+      state.shift = false;
+      state.alpha = false;
       state.deg = !state.deg;
       renderAll();
       return;
     }
-    if (action === 'copy') {
-      var txt = getPlainCopyText();
-      var prev = '📋 نسخ الناتج';
-      if (!txt) {
-        if (copyBtn) {
-          if (copyFeedbackTimer) clearTimeout(copyFeedbackTimer);
-          copyBtn.classList.remove('is-copied');
-          copyBtn.textContent = 'لا يوجد ناتج للنسخ';
-          copyFeedbackTimer = setTimeout(function () {
-            copyFeedbackTimer = null;
-            if (!destroyed && copyBtn) copyBtn.textContent = prev;
-          }, 1800);
-        }
+
+    if (keyId === 'up' || keyId === 'down' || keyId === 'left' || keyId === 'right') {
+      if (state.mode === 'TABLE' && state.tableSubScreen === 'view') {
+        var tw = lcdMainEl.querySelector('.calc-991-table-wrap');
+        if (tw) tw.scrollTop += keyId === 'down' ? 40 : -40;
         return;
       }
-      copyTextSafe(txt).then(function (ok) {
-        if (destroyed || !copyBtn) return;
-        if (copyFeedbackTimer) clearTimeout(copyFeedbackTimer);
-        copyBtn.classList.toggle('is-copied', Boolean(ok));
-        copyBtn.textContent = ok ? '✓ تم النسخ' : '⚠️ تعذر النسخ';
-        copyFeedbackTimer = setTimeout(function () {
-          copyFeedbackTimer = null;
-          if (!destroyed && copyBtn) {
-            copyBtn.classList.remove('is-copied');
-            copyBtn.textContent = prev;
+      if (state.mode === 'EQN' && state.eqnSubScreen === 'grid') {
+        var cols = state.eqnType === 'linear2' ? 3 : (state.eqnType === 'linear3' ? 4 : (state.eqnType === 'quad' ? 3 : 4));
+        var tot = state.eqnInputs[state.eqnType].length;
+        if (keyId === 'left' || keyId === 'right') {
+          var tgtE = getActiveEditorTarget();
+          var curIdx = tgtE.getIdx();
+          var curLen = getListAtPath(tgtE.getRoot(), tgtE.getPath()).length;
+          if ((keyId === 'left' && curIdx > 0) || (keyId === 'right' && curIdx < curLen)) {
+            moveCursorLeftRight(tgtE, keyId);
+          } else {
+            saveEqnCell();
+            loadEqnCell((state.eqnCellIdx + (keyId === 'right' ? 1 : tot - 1)) % tot);
           }
-        }, 2200);
-      });
-      return;
-    }
-    if (action === 'insert') {
-      var val = getInsertable();
-      if (val !== null && typeof options.onInsertScalar === 'function') {
-        options.onInsertScalar(val);
-        if (!destroyed && insertBtn) {
-          var prevInsertLabel = '📥 إدخال في خانة الحل';
-          if (insertFeedbackTimer) clearTimeout(insertFeedbackTimer);
-          insertBtn.textContent = '✓ تم الإدخال';
-          insertFeedbackTimer = setTimeout(function () {
-            insertFeedbackTimer = null;
-            if (!destroyed && insertBtn) insertBtn.textContent = prevInsertLabel;
-          }, 1400);
+        } else {
+          saveEqnCell();
+          loadEqnCell((state.eqnCellIdx + (keyId === 'down' ? cols : tot - cols)) % tot);
+        }
+        renderAll();
+        return;
+      }
+      if (state.mode === 'MATRIX' && state.matSubScreen === 'edit') {
+        var md = state.matDims[state.matActive];
+        saveMatCell();
+        var nr = state.matRow;
+        var nc = state.matCol;
+        if (keyId === 'right') nc = (nc + 1) % md.cols;
+        else if (keyId === 'left') nc = (nc + md.cols - 1) % md.cols;
+        else if (keyId === 'down') nr = (nr + 1) % md.rows;
+        else if (keyId === 'up') nr = (nr + md.rows - 1) % md.rows;
+        loadMatCell(nr, nc);
+        renderAll();
+        return;
+      }
+      if (state.mode === 'VECTOR' && state.vctSubScreen === 'edit') {
+        var vd = state.vctDims[state.vctActive];
+        saveVctCell();
+        if (keyId === 'right' || keyId === 'down') loadVctCell((state.vctIdx + 1) % vd);
+        else loadVctCell((state.vctIdx + vd - 1) % vd);
+        renderAll();
+        return;
+      }
+
+      var tgt = getActiveEditorTarget();
+      if (state.justEvaluated && (state.mode === 'COMP' || state.mode === 'CMPLX') && !state.promptFlow) {
+        if (keyId === 'left' || keyId === 'right') {
+          state.justEvaluated = false;
+          state.cursorPath = [];
+          state.cursorIdx = keyId === 'left' ? state.ast.length : 0;
+          renderAll();
+          return;
         }
       }
-      return;
-    }
-    if (action === 'close-drawer') {
-      state.modeMenuOpen = false;
-      state.activeDrawer = null;
-      state.rclOpen = false;
-      state.stoPending = false;
-      renderAll();
-      return;
-    }
-    if (action === 'cmplx-cycle') {
-      handleActionSpec({ action: 'cmplx-cycle' }, null);
-      return;
-    }
-    if (action === 'eqn-solve') {
-      runEqnSolve();
-      return;
-    }
-    if (action === 'table-run') {
-      runTableBuild();
-      return;
-    }
-    if (action === 'run-deriv') {
-      runDerivDrawer();
-      return;
-    }
-    if (action === 'run-integral') {
-      runIntegralDrawer();
-      return;
-    }
-    if (action === 'run-calc') {
-      runCalcDrawer();
-      return;
-    }
-    if (action === 'run-solve') {
-      runSolveDrawer();
-      return;
-    }
-
-    var modeId = btn.getAttribute('data-mode');
-    if (modeId) {
-      switchMode(modeId);
-      return;
-    }
-
-    var varPick = btn.getAttribute('data-var-pick');
-    if (varPick) {
-      if (state.stoPending) {
-        storeValueToVar(varPick);
-      } else {
-        state.rclOpen = false;
-        insertTokens([varPick], false);
-      }
-      return;
-    }
-
-    var cmplxTok = btn.getAttribute('data-cmplx-tok');
-    if (cmplxTok) {
-      insertTokens([cmplxTok], false);
-      return;
-    }
-
-    var eqnType = btn.getAttribute('data-eqn-type');
-    if (eqnType) {
-      state.eqnType = eqnType;
-      state.eqnResult = null;
-      renderWorkspace();
-      renderAll();
-      return;
-    }
-
-    var matTab = btn.getAttribute('data-mat-tab');
-    if (matTab) {
-      state.matActive = matTab;
-      renderWorkspace();
-      renderAll();
-      return;
-    }
-
-    var matOpBtn = btn.getAttribute('data-mat-op');
-    if (matOpBtn) {
-      runMatrixOp(matOpBtn);
-      return;
-    }
-
-    var vctTab = btn.getAttribute('data-vct-tab');
-    if (vctTab) {
-      state.vctActive = vctTab;
-      renderWorkspace();
-      renderAll();
-      return;
-    }
-
-    var vctDimBtn = btn.getAttribute('data-vct-dim');
-    if (vctDimBtn) {
-      state.vctDims[state.vctActive] = Number(vctDimBtn);
-      renderWorkspace();
-      renderAll();
-      return;
-    }
-
-    var vctOpBtn = btn.getAttribute('data-vct-op');
-    if (vctOpBtn) {
-      runVectorOp(vctOpBtn);
-      return;
-    }
-
-    var keyId = btn.getAttribute('data-key');
-    if (!keyId) return;
-
-    if (keyId === 'shift') {
-      state.shift = !state.shift;
-      if (state.shift) state.alpha = false;
-      renderAll();
-      return;
-    }
-    if (keyId === 'alpha') {
-      state.alpha = !state.alpha;
-      if (state.alpha) state.shift = false;
-      renderAll();
-      return;
-    }
-    if (keyId === 'mode') {
-      if (state.shift) {
-        state.shift = false;
-        state.deg = !state.deg;
+      if (keyId === 'left' || keyId === 'right') {
+        moveCursorLeftRight(tgt, keyId);
         renderAll();
-      } else {
-        state.modeMenuOpen = !state.modeMenuOpen;
-        state.activeDrawer = null;
-        state.rclOpen = false;
-        state.stoPending = false;
-        renderAll();
+        return;
       }
-      return;
-    }
-    if (keyId === 'dr') {
-      if (state.shift) {
-        state.shift = false;
-        reset();
-      } else {
-        state.deg = !state.deg;
-        renderAll();
+      if (!moveCursorUpDownInTemplate(tgt, keyId)) {
+        if ((state.mode === 'COMP' || state.mode === 'CMPLX') && state.history.length > 0 && !state.promptFlow) {
+          if (keyId === 'up') {
+            if (state.historyIdx === -1) state.historyIdx = state.history.length - 1;
+            else if (state.historyIdx > 0) state.historyIdx -= 1;
+          } else {
+            if (state.historyIdx === -1) return;
+            if (state.historyIdx < state.history.length - 1) {
+              state.historyIdx += 1;
+            } else {
+              state.historyIdx = -1;
+              state.ast = [];
+              state.cursorPath = [];
+              state.cursorIdx = 0;
+              state.lastResult = null;
+              state.justEvaluated = false;
+              renderAll();
+              return;
+            }
+          }
+          var hItem = state.history[state.historyIdx];
+          state.ast = cloneList(hItem.ast);
+          state.cursorPath = [];
+          state.cursorIdx = state.ast.length;
+          state.lastResult = hItem.result;
+          state.justEvaluated = true;
+          state.statusNote = '';
+        }
       }
-      return;
-    }
-    if (keyId === 'left' || keyId === 'right' || keyId === 'up' || keyId === 'down') {
-      handleReplay(keyId);
+      renderAll();
       return;
     }
 
-    var keyDef = findKeyDef(keyId);
+    if (state.lcdMenu && /^[1-9]$/.test(keyId)) {
+      state.shift = false;
+      state.alpha = false;
+      handleLcdMenuPick(keyId);
+      return;
+    }
+    if (state.mode === 'EQN' && state.eqnSubScreen === 'type' && /^[1-4]$/.test(keyId)) {
+      state.shift = false;
+      state.alpha = false;
+      var eMap = { '1': 'linear2', '2': 'linear3', '3': 'quad', '4': 'cubic' };
+      state.eqnType = eMap[keyId];
+      state.eqnSubScreen = 'grid';
+      loadEqnCell(0);
+      renderAll();
+      return;
+    }
+
+    var keyDef = null;
+    for (var i = 0; i < SCI_KEYS.length; i += 1) {
+      if (SCI_KEYS[i].id === keyId) { keyDef = SCI_KEYS[i]; break; }
+    }
+    if (!keyDef) {
+      for (var j = 0; j < NUM_KEYS.length; j += 1) {
+        if (NUM_KEYS[j].id === keyId) { keyDef = NUM_KEYS[j]; break; }
+      }
+    }
     if (!keyDef) return;
 
-    var chosenSpec = keyDef.primary;
-    if (state.shift && keyDef.shift) {
-      chosenSpec = keyDef.shift;
-    } else if (state.alpha && keyDef.alpha) {
-      chosenSpec = keyDef.alpha;
+    var wasShift = state.shift;
+    var wasAlpha = state.alpha;
+    state.shift = false;
+    state.alpha = false;
+
+    if (state.stoPending && keyDef.varName) {
+      storeValueToVar(keyDef.varName);
+      return;
     }
-    clearModifiers();
-    handleActionSpec(chosenSpec, keyDef);
+    if (state.rclOpen && keyDef.varName) {
+      state.rclOpen = false;
+      insertAtomsIntoTarget([keyDef.varName], false);
+      return;
+    }
+
+    var spec = wasShift && keyDef.shift ? keyDef.shift : (wasAlpha && keyDef.alpha ? keyDef.alpha : keyDef.primary);
+    if (!spec) { renderAll(); return; }
+
+    if (spec.tpl) { insertTemplateIntoTarget(spec.tpl); return; }
+    if (spec.token) {
+      var contOps = ['+', '-', '*', '÷', '^2', '^3', '^-1', '!', '%', 'nPr', 'nCr'];
+      insertAtomsIntoTarget([spec.token], contOps.indexOf(spec.token) !== -1);
+      return;
+    }
+    if (spec.tokens) {
+      insertAtomsIntoTarget(spec.tokens, spec.tokens[0] === '*');
+      return;
+    }
+    if (spec.trig) {
+      var fn = spec.trig;
+      if (state.hypMode === 'inv') {
+        fn = (fn === 'sin' || fn === 'cos' || fn === 'tan') ? ('a' + fn + 'h') : (fn + 'h');
+        state.hypMode = null;
+      } else if (state.hypMode === 'hyp') {
+        fn = fn + 'h';
+        state.hypMode = null;
+      }
+      insertAtomsIntoTarget([fn + '('], false);
+      return;
+    }
+
+    var act = spec.action;
+    if (act === 'equals') {
+      handleEquals();
+    } else if (act === 'del') {
+      state.statusNote = '';
+      if (state.justEvaluated && (state.mode === 'COMP' || state.mode === 'CMPLX') && !state.promptFlow) {
+        state.justEvaluated = false;
+        state.lastResult = null;
+        renderAll();
+        return;
+      }
+      deleteInTarget(getActiveEditorTarget());
+      renderAll();
+    } else if (act === 'ac') {
+      state.lcdMenu = null;
+      state.rclOpen = false;
+      state.stoPending = false;
+      state.statusNote = '';
+      if (state.promptFlow) { state.promptFlow = null; renderAll(); return; }
+      if (state.mode === 'EQN') {
+        if (state.eqnSubScreen === 'result') { state.eqnSubScreen = 'grid'; loadEqnCell(0); }
+        else { state.eqnSubScreen = 'type'; }
+        renderAll();
+        return;
+      }
+      if (state.mode === 'MATRIX') { state.matSubScreen = 'calc'; state.matCalcAst = []; state.matCalcCursor = 0; state.matResult = null; renderAll(); return; }
+      if (state.mode === 'VECTOR') { state.vctSubScreen = 'calc'; state.vctCalcAst = []; state.vctCalcCursor = 0; state.vctResult = null; renderAll(); return; }
+      if (state.mode === 'TABLE') { state.tableSubScreen = 'fx'; state.tableFxPath = []; state.tableFxCursor = state.tableFxAst.length; renderAll(); return; }
+      state.ast = [];
+      state.cursorPath = [];
+      state.cursorIdx = 0;
+      state.justEvaluated = false;
+      state.lastResult = null;
+      state.displayMode = 'exact';
+      state.engExpOffset = 0;
+      renderAll();
+    } else if (act === 'off') {
+      reset();
+      if (typeof options.onClose === 'function') options.onClose();
+    } else if (act === 'toggle-sd') {
+      handleSdToggle();
+    } else if (act === 'toggle-hyp') {
+      state.hypMode = state.hypMode === 'hyp' ? null : 'hyp';
+      renderAll();
+    } else if (act === 'toggle-hyp-inv') {
+      state.hypMode = state.hypMode === 'inv' ? null : 'inv';
+      renderAll();
+    } else if (act === 'toggle-sto') {
+      if (state.mode !== 'COMP') {
+        state.statusNote = COMP_MEM_ONLY_MSG;
+        state.stoPending = false;
+        renderAll();
+        return;
+      }
+      state.stoPending = !state.stoPending;
+      state.rclOpen = false;
+      state.lcdMenu = null;
+      renderAll();
+    } else if (act === 'toggle-rcl') {
+      state.rclOpen = !state.rclOpen;
+      state.stoPending = false;
+      state.lcdMenu = null;
+      renderAll();
+    } else if (act === 'menu-cmplx') {
+      if (state.mode !== 'CMPLX') switchMode('CMPLX');
+      else { state.lcdMenu = 'cmplx'; renderAll(); }
+    } else if (act === 'menu-matrix') {
+      if (state.mode !== 'MATRIX') switchMode('MATRIX');
+      else { state.lcdMenu = 'matrix'; renderAll(); }
+    } else if (act === 'menu-vector') {
+      if (state.mode !== 'VECTOR') switchMode('VECTOR');
+      else { state.lcdMenu = 'vector'; renderAll(); }
+    } else if (act === 'eng-or-i') {
+      if (state.mode === 'CMPLX') {
+        insertAtomsIntoTarget(['i'], false);
+      } else if (state.mode === 'COMP' && state.justEvaluated && state.lastResult && state.lastResult.ok && typeof state.lastResult.value === 'number') {
+        if (state.displayMode !== 'eng') { state.displayMode = 'eng'; state.engExpOffset = 0; }
+        else if (state.engExpOffset > -15) { state.engExpOffset -= 3; }
+        renderAll();
+      } else {
+        insertAtomsIntoTarget(['*', '1', '0', '^'], state.justEvaluated);
+      }
+    } else if (act === 'eng-back') {
+      if (state.mode === 'COMP' && state.justEvaluated && state.lastResult && state.lastResult.ok && typeof state.lastResult.value === 'number') {
+        if (state.displayMode !== 'eng') { state.displayMode = 'eng'; state.engExpOffset = 3; }
+        else if (state.engExpOffset < 15) { state.engExpOffset += 3; }
+        renderAll();
+      }
+    } else if (act === 'dms') {
+      handleDmsPress(false);
+    } else if (act === 'dms-force') {
+      handleDmsPress(true);
+    } else if (act === 'calc-prompt') {
+      if (state.mode !== 'COMP') { state.statusNote = COMP_TOOLS_ONLY_MSG; renderAll(); return; }
+      var astCopy = state.ast.length > 0 ? cloneList(state.ast) : [makeAtom('X')];
+      state.promptFlow = { kind: 'calc', ast: astCopy, vars: extractVarsFromList(astCopy), step: 0, editAst: [], editPath: [], editCursor: 0 };
+      renderAll();
+    } else if (act === 'solve-prompt') {
+      if (state.mode !== 'COMP') { state.statusNote = COMP_TOOLS_ONLY_MSG; renderAll(); return; }
+      var eqCopy = state.ast.length > 0 ? cloneList(state.ast) : [makeAtom('2'), makeAtom('X'), makeAtom('-'), makeAtom('6'), makeAtom('='), makeAtom('0')];
+      state.promptFlow = { kind: 'solve', ast: eqCopy, editAst: [], editPath: [], editCursor: 0 };
+      renderAll();
+    } else if (act === 'm-plus') {
+      adjustMemory(1);
+    } else if (act === 'm-minus') {
+      adjustMemory(-1);
+    }
   }
 
-  function onRootInput(e) {
-    var el = e.target;
-    if (!el || !rootEl.contains(el)) return;
-    var helperField = el.getAttribute('data-helper-field');
-    if (helperField) {
-      if (helperField === 'deriv-expr') state.drawerDrafts.derivExpr = el.value;
-      else if (helperField === 'deriv-x') state.drawerDrafts.derivX = el.value;
-      else if (helperField === 'int-expr') state.drawerDrafts.intExpr = el.value;
-      else if (helperField === 'int-a') state.drawerDrafts.intA = el.value;
-      else if (helperField === 'int-b') state.drawerDrafts.intB = el.value;
-      else if (helperField === 'solve-eq') state.drawerDrafts.solveEq = el.value;
-      else if (helperField === 'solve-x0') state.drawerDrafts.solveX0 = el.value;
-      return;
-    }
-    var calcVar = el.getAttribute('data-calc-var');
-    if (calcVar) {
-      state.drawerDrafts.calcVars[calcVar] = el.value;
-      return;
-    }
-    var eqnIdx = el.getAttribute('data-eqn-idx');
-    if (eqnIdx !== null) {
-      state.eqnInputs[state.eqnType][Number(eqnIdx)] = el.value;
-      return;
-    }
-    var matCell = el.getAttribute('data-mat-cell');
-    if (matCell !== null) {
-      var parts = matCell.split(',');
-      state.matrices[state.matActive][Number(parts[0])][Number(parts[1])] = el.value;
-      return;
-    }
-    var vctCell = el.getAttribute('data-vct-cell');
-    if (vctCell !== null) {
-      state.vectors[state.vctActive][Number(vctCell)] = el.value;
-      return;
-    }
-    var tblField = el.getAttribute('data-table-field');
-    if (tblField) {
-      state.tableInputs[tblField] = el.value;
-    }
-  }
+  function onRootClick(e) {
+    var menuBtn = e.target.closest('[data-menu-pick]');
+    if (menuBtn) { handleLcdMenuPick(menuBtn.getAttribute('data-menu-pick')); return; }
 
-  function onRootChange(e) {
-    var el = e.target;
-    if (!el || !rootEl.contains(el)) return;
-    var matDim = el.getAttribute('data-mat-dim');
-    if (matDim) {
-      state.matDims[state.matActive][matDim] = Number(el.value);
-      renderWorkspace();
+    var rclBtn = e.target.closest('[data-rcl-pick]');
+    if (rclBtn) {
+      state.rclOpen = false;
+      insertAtomsIntoTarget([rclBtn.getAttribute('data-rcl-pick')], false);
+      return;
+    }
+
+    var eqnCell = e.target.closest('[data-eqn-cell]');
+    if (eqnCell) {
+      saveEqnCell();
+      loadEqnCell(Number(eqnCell.getAttribute('data-eqn-cell')));
       renderAll();
       return;
     }
-    var matPair = el.getAttribute('data-mat-pair');
-    if (matPair === 'left') {
-      state.matLeft = el.value;
-      renderWorkspace();
+
+    var matCell = e.target.closest('[data-mat-cell]');
+    if (matCell) {
+      saveMatCell();
+      var pts = matCell.getAttribute('data-mat-cell').split(',');
+      loadMatCell(Number(pts[0]), Number(pts[1]));
+      renderAll();
       return;
     }
-    if (matPair === 'right') {
-      state.matRight = el.value;
-      renderWorkspace();
+
+    var vctCell = e.target.closest('[data-vct-cell]');
+    if (vctCell) {
+      saveVctCell();
+      loadVctCell(Number(vctCell.getAttribute('data-vct-cell')));
+      renderAll();
       return;
     }
-    var vctPair = el.getAttribute('data-vct-pair');
-    if (vctPair === 'left') {
-      state.vctLeft = el.value;
-      renderWorkspace();
+
+    var slotEl = e.target.closest('[data-slot-path]');
+    if (slotEl) {
+      e.stopPropagation();
+      var tgt = getActiveEditorTarget();
+      state.justEvaluated = false;
+      tgt.setPath(decodePath(slotEl.getAttribute('data-slot-path')));
+      tgt.setIdx(Number(slotEl.getAttribute('data-slot-idx') || '0'));
+      renderAll();
       return;
     }
-    if (vctPair === 'right') {
-      state.vctRight = el.value;
-      renderWorkspace();
+
+    var keyBtn = e.target.closest('[data-key]');
+    if (keyBtn) {
+      handleKeyId(keyBtn.getAttribute('data-key'));
+      return;
+    }
+
+    var actBtn = e.target.closest('[data-action]');
+    if (!actBtn) return;
+    var act = actBtn.getAttribute('data-action');
+    if (act === 'close') {
+      if (typeof options.onClose === 'function') options.onClose();
+    } else if (act === 'toggle-angle') {
+      state.deg = !state.deg;
+      renderAll();
+    } else if (act === 'mat-dim-pick') {
+      saveMatCell();
+      state.lcdMenu = 'mat-dim';
+      renderAll();
+    } else if (act === 'vct-dim-pick') {
+      saveVctCell();
+      state.lcdMenu = 'vct-dim';
+      renderAll();
+    } else if (act === 'eqn-type-pick') {
+      saveEqnCell();
+      state.eqnSubScreen = 'type';
+      renderAll();
+    } else if (act === 'copy') {
+      var txt = getPlainCopyText();
+      if (!txt) return;
+      copyTextSafe(txt).then(function (ok) {
+        if (destroyed || !copyBtn) return;
+        copyBtn.textContent = ok ? '✓ تم النسخ' : 'تعذر النسخ';
+        copyBtn.classList.toggle('is-copied', Boolean(ok));
+        clearTimeout(copyFeedbackTimer);
+        copyFeedbackTimer = setTimeout(function () {
+          if (!destroyed && copyBtn) {
+            copyBtn.textContent = '📋 نسخ الناتج';
+            copyBtn.classList.remove('is-copied');
+          }
+        }, 1400);
+      });
+    } else if (act === 'insert') {
+      var insVal = getInsertable();
+      if (insVal !== null && typeof options.onInsertScalar === 'function') {
+        options.onInsertScalar(insVal);
+        if (insertBtn) {
+          insertBtn.textContent = '✓ تم الإدخال';
+          clearTimeout(insertFeedbackTimer);
+          insertFeedbackTimer = setTimeout(function () {
+            if (!destroyed && insertBtn) insertBtn.textContent = '📥 إدخال في خانة الحل';
+          }, 1200);
+        }
+      }
     }
   }
 
   function onKeyDown(e) {
-    if (destroyed) return;
-    var active = document.activeElement;
-    if (!active || !rootEl.contains(active)) return;
-    var tag = active.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
-      if (e.key === 'Enter') {
-        if (active.hasAttribute('data-eqn-idx')) {
-          e.preventDefault();
-          runEqnSolve();
-        } else if (active.hasAttribute('data-table-field')) {
-          e.preventDefault();
-          runTableBuild();
-        } else if (active.hasAttribute('data-calc-var')) {
-          e.preventDefault();
-          runCalcDrawer();
-        } else if (active.hasAttribute('data-helper-field')) {
-          var hf = active.getAttribute('data-helper-field');
-          if (hf === 'deriv-expr' || hf === 'deriv-x') {
-            e.preventDefault();
-            runDerivDrawer();
-          } else if (hf === 'int-expr' || hf === 'int-a' || hf === 'int-b') {
-            e.preventDefault();
-            runIntegralDrawer();
-          } else if (hf === 'solve-eq' || hf === 'solve-x0') {
-            e.preventDefault();
-            runSolveDrawer();
-          }
-        }
-      }
-      return;
-    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    var tag = e.target && e.target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (tag === 'BUTTON' && (e.key === 'Enter' || e.key === ' ')) return;
 
     var k = e.key;
-    if (k === 'Escape') {
-      e.preventDefault();
-      if (state.modeMenuOpen || state.activeDrawer || state.rclOpen || state.stoPending) {
-        state.modeMenuOpen = false;
-        state.activeDrawer = null;
-        state.rclOpen = false;
-        state.stoPending = false;
-        renderAll();
-      } else if (typeof options.onClose === 'function') {
-        options.onClose();
-      }
-      return;
-    }
-
-    if (tag === 'BUTTON' && (k === 'Enter' || k === ' ')) {
-      return;
-    }
-
-    if (state.mode !== 'COMP' && state.mode !== 'CMPLX') return;
-
-    if (/^[0-9]$/.test(k) || k === '.' || k === '(' || k === ')' || k === ',') {
-      e.preventDefault();
-      insertTokens([k], false);
-    } else if (k === '+' || k === '-' || k === '*' || k === '/' || k === '^') {
-      e.preventDefault();
-      insertTokens([k], true);
-    } else if (k === 'Enter' || k === '=') {
-      e.preventDefault();
-      runEvaluation();
-    } else if (k === 'Backspace') {
-      e.preventDefault();
-      handleActionSpec({ action: 'del' }, null);
-    } else if (k === 'Delete') {
-      e.preventDefault();
-      handleActionSpec({ action: 'ac' }, null);
-    } else if (k === 'ArrowLeft') {
-      e.preventDefault();
-      handleReplay('left');
-    } else if (k === 'ArrowRight') {
-      e.preventDefault();
-      handleReplay('right');
-    } else if (k === 'ArrowUp') {
-      e.preventDefault();
-      handleReplay('up');
-    } else if (k === 'ArrowDown') {
-      e.preventDefault();
-      handleReplay('down');
-    }
+    if (/^[0-9]$/.test(k)) { e.preventDefault(); handleKeyId(k); return; }
+    if (k === '.') { e.preventDefault(); handleKeyId('dot'); return; }
+    if (k === '+') { e.preventDefault(); handleKeyId('add'); return; }
+    if (k === '-') { e.preventDefault(); handleKeyId('sub'); return; }
+    if (k === '*') { e.preventDefault(); handleKeyId('mul'); return; }
+    if (k === '/') { e.preventDefault(); insertTemplateIntoTarget('frac'); return; }
+    if (k === '^') { e.preventDefault(); insertTemplateIntoTarget('pow'); return; }
+    if (k === '(') { e.preventDefault(); handleKeyId('lparen'); return; }
+    if (k === ')') { e.preventDefault(); handleKeyId('rparen'); return; }
+    if (k === 'x' || k === 'X') { e.preventDefault(); insertAtomsIntoTarget(['X'], false); return; }
+    if (k === 'ArrowLeft') { e.preventDefault(); handleKeyId('left'); return; }
+    if (k === 'ArrowRight') { e.preventDefault(); handleKeyId('right'); return; }
+    if (k === 'ArrowUp') { e.preventDefault(); handleKeyId('up'); return; }
+    if (k === 'ArrowDown') { e.preventDefault(); handleKeyId('down'); return; }
+    if (k === 'Backspace' || k === 'Delete') { e.preventDefault(); handleKeyId('del'); return; }
+    if (k === 'Escape') { e.preventDefault(); handleKeyId('ac'); return; }
+    if (k === 'Enter' || k === '=') { e.preventDefault(); handleKeyId('eq'); return; }
   }
 
-  rootEl.addEventListener('click', onRootClick);
-  rootEl.addEventListener('input', onRootInput);
-  rootEl.addEventListener('change', onRootChange);
-  rootEl.addEventListener('keydown', onKeyDown);
-
-  renderWorkspace();
-  renderAll();
-
   function focus() {
-    if (!destroyed && rootEl && typeof rootEl.focus === 'function') {
+    try {
+      rootEl.focus({ preventScroll: true });
+    } catch (err) {
       rootEl.focus();
     }
   }
 
   function reset() {
-    if (insertFeedbackTimer) {
-      clearTimeout(insertFeedbackTimer);
-      insertFeedbackTimer = null;
-    }
-    if (copyFeedbackTimer) {
-      clearTimeout(copyFeedbackTimer);
-      copyFeedbackTimer = null;
-    }
-    if (insertBtn) insertBtn.textContent = '📥 إدخال في خانة الحل';
-    if (copyBtn) {
-      copyBtn.classList.remove('is-copied');
-      copyBtn.textContent = '📋 نسخ الناتج';
-    }
     state = buildDefaultState();
-    renderWorkspace();
+    renderKeypad();
     renderAll();
   }
 
   function destroy() {
     if (destroyed) return;
     destroyed = true;
-    if (insertFeedbackTimer) {
-      clearTimeout(insertFeedbackTimer);
-      insertFeedbackTimer = null;
-    }
-    if (copyFeedbackTimer) {
-      clearTimeout(copyFeedbackTimer);
-      copyFeedbackTimer = null;
-    }
+    clearTimeout(insertFeedbackTimer);
+    clearTimeout(copyFeedbackTimer);
     rootEl.removeEventListener('click', onRootClick);
-    rootEl.removeEventListener('input', onRootInput);
-    rootEl.removeEventListener('change', onRootChange);
     rootEl.removeEventListener('keydown', onKeyDown);
-    containerEl.innerHTML = '';
+    if (containerEl) containerEl.innerHTML = '';
   }
+
+  rootEl.addEventListener('click', onRootClick);
+  rootEl.addEventListener('keydown', onKeyDown);
+  renderKeypad();
+  renderAll();
 
   return {
     getInsertable: getInsertable,

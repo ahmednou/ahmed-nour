@@ -6,7 +6,8 @@
 // - Static JS/CSS/images/manifest: cache-first in bunyan-static cache (exact URL preserves ?v=).
 
 var VERSION = '20261227a';
-var STATIC_CACHE = 'bunyan-static-v' + VERSION;
+var CALC_VERSION = '20261228a';
+var STATIC_CACHE = 'bunyan-static-v' + CALC_VERSION;
 var DIAGRAM_CACHE = 'bunyan-diagrams-v' + VERSION;
 
 var PRECACHE_SHELL = [
@@ -17,7 +18,9 @@ var PRECACHE_SHELL = [
   './calc.html',
   './lessons.html',
   './manifest.webmanifest',
-  './assets/exam/exam.css?v=' + VERSION,
+  './assets/exam/exam.css?v=' + CALC_VERSION,
+  './assets/core/calc-engine.js?v=' + CALC_VERSION,
+  './assets/core/calc-ui.js?v=' + CALC_VERSION,
   './assets/logo.png',
   './assets/favicon.png',
   './assets/core/config.js?v=' + VERSION,
